@@ -184,6 +184,7 @@ const SPEC = {
     radar: { name: 'Lowrance 3G', diameter: 0.489, height: 0.28, kg: 7.4, aboveSpreader: 0.23, mastGap: 0.015,  // [B] maker's drawing; position is the owner's choice
       // Scanstrut SC20 mast mount [B]: pin = mast fixing pin, holes are measured forward from the pins
       mount: { name: 'Scanstrut SC20', length: 0.395, width: 0.263, pinSpacing: 0.105, armDrop: 0.112, height: 0.232, holeX: [0.159, 0.3005], holeWidth: 0.233,
+          foot: { height: 0.064, width: 0.030 },   // [D] hinged foot, a kite riveted to the mast at its top, bottom and point, scaled from the SC20 side view
         // Scanstrut 50100 mast mount adapter kit [M from the maker's STL of plate 1050100]: four 6 mm plates, two stacked at each arm end in the gap
         // between the arm's pin lugs. Each is a half ring r0-r1 round a centre on the new pin line, its tips round caps over the new pins
         // (6.5 mm holes 'pinSpacing' apart), with radial slots for the arm's pins that sit 'back' forward of the new pins at the SC20's 105 mm spacing.
