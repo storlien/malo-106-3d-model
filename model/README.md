@@ -40,7 +40,7 @@ The site is the static page `public/index.html`, which is committed. Vercel only
 - `spec.js`: all dimensions
 - `js/20-hull.js`: hull, livery, keel, rudder, propeller
 - `js/30-deck.js`: deck, cabin trunk, cockpit, windscreen, hatches, arch
-- `js/40-canvas-rig.js`: canvas, rig, rails, stern and bow gear
+- `js/40-canvas-rig.js`: canvas, rig, rails, stern and bow gear, and the radome on its Scanstrut SC20 mast mount with the 50100 adapter kit (the **Radar mount** view looks at it close)
 - `js/45-solar-arch.js`: builds the solar arch designs and measures them
 - `js/49-genoa-tack.js`: the genoa tacking past the mast and radome, animated, and how hard it works the radome at each height
 - `js/48-radar-beam.js`: the radar beam from the Lowrance installation guide, shadows from the rig, and mast heights to compare

@@ -171,7 +171,7 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
   [.2, .45, .7].forEach(f => { const r = cover[Math.round(f*nC)]; tube(coverGroup, r.map(p => [p[0], p[1], p[2]*1.035]).filter((_, k) => k%2 === 0), .005, mat.dark); });
 })();
 
-/* Lowrance 3G radome on a Scanstrut SC20 mount, on the front of the mast just above the lower spreaders. */
+/* Lowrance 3G radome on a Scanstrut SC20 mount with the 50100 adapter kit, on the front of the mast just above the lower spreaders. */
 const RADAR = (() => {
   const q = RG.radar, m = q.mount, k = q.diameter/.489, mx = RG.mastX, nose = mx + RG.mastSize[0]/2, cx0 = (m.holeX[0] + m.holeX[1])/2;
   const pinX = nose + q.mastGap + q.diameter/2 - cx0, y0 = RG.spreaders[0][0] + q.aboveSpreader, cx = pinX + cx0, g = new T.Group();
@@ -233,27 +233,55 @@ const RADAR = (() => {
     const d = gridGeo(rows); d.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); put(g, d, scMat, false).renderOrder = 3;
   });
 
+  // 50100 adapter kit: two plates stacked at each arm end, between the arm's pin lugs, carrying the feet on new pins further apart and aft
+  const AD = m.adapter, px = AD ? -AD.back : 0, ph = AD ? AD.pinSpacing/2 : h;
+  if (AD) {
+    // the plate in its own frame (X across, Y aft from the new pin line), as drawn in the maker's STL, then laid into the mount's frame
+    const ring = (r, a0, a1, n = 48) => seq(a0, a1, n).map(a => [r*Math.cos(a), r*Math.sin(a)]);
+    const P = ([X, Y]) => new T.Vector2(-AD.back - Y, -X), cap = (AD.r1 - AD.r0)/2, rc = (AD.r0 + AD.r1)/2;
+    const outline = [...ring(AD.r1, 0, -Math.PI), ...ring(cap, Math.PI, 0, 16).map(([a, b]) => [a - rc, -b]), ...ring(AD.r0, -Math.PI, 0), ...ring(cap, Math.PI, 0, 16).map(([a, b]) => [a + rc, -b])];
+    const plate = new T.Shape(outline.map(P));
+    const circle = (X, Y, r, n = 16) => new T.Path(seq(0, Math.PI*2, n).slice(0, -1).map(a => P([X + r*Math.cos(a), Y + r*Math.sin(a)])));
+    [1, -1].forEach(k => {
+      plate.holes.push(circle(k*AD.pinSpacing/2, 0, AD.hole/2));
+      const S = AD.slot, u = [k*S.x, -S.y], d = u.map(v => v/Math.hypot(...u)), r = AD.hole/2, pts = [];   // radial slot for the arm's pin
+      [[1, -Math.PI/2, Math.PI/2], [-1, Math.PI/2, Math.PI*1.5]].forEach(([e, a0, a1]) => seq(a0, a1, 8).forEach(a => {
+        const c = [u[0] + e*S.half*d[0], u[1] + e*S.half*d[1]], b = Math.atan2(d[1], d[0]) + a; pts.push(P([c[0] + r*Math.cos(b), c[1] + r*Math.sin(b)]));
+      }));
+      plate.holes.push(new T.Path(pts));
+    });
+    const tt = AD.thick, plGeo = new T.ExtrudeGeometry(plate, { depth: tt - .002, bevelEnabled: true, bevelSize: .001, bevelThickness: .001, bevelSegments: 2, curveSegments: 12 });
+    const cover = new T.SphereGeometry(.0065, 12, 8, 0, Math.PI*2, 0, Math.PI/2), stackH = AD.stack*tt;
+    [0, -m.armDrop].forEach(y => {
+      for (let i = 0; i < AD.stack; i++) { const pl = put(g, plGeo, mat.steel); pl.rotation.x = -Math.PI/2; pl.position.y = y - stackH/2 + i*tt + .001; }
+      [[0, h, .0285], [px, ph, .0335]].forEach(([x, z, e]) => [1, -1].forEach(s => {   // M6 bolts through lugs, plates and hinges, nut covers top and bottom
+        rod(g, [x, y - e - .006, s*z], [x, y + e, s*z], .003, mat.steel, 8);
+        [[1, y + e], [-1, y - e - .006]].forEach(([k, yy]) => { const c = put(g, cover, cast); c.position.set(x, yy, s*z); if (k < 0) c.rotation.x = Math.PI; });
+      }));
+    });
+  }
+
   // hinged diamond pads lying flat on the mast wall, tangent from each hinge pin
-  const yPad = (m.height - m.armDrop)/2, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX - mx;
-  const th = Math.atan2(h/b0, d0/a0) + Math.acos(1/Math.hypot(d0/a0, h/b0)), tx = -d0 + a0*Math.cos(th), tz = b0*Math.sin(th), reach = Math.hypot(tx, tz - h), padW = .048;
+  const yPad = (m.height - m.armDrop)/2, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX + px - mx;
+  const th = Math.atan2(ph/b0, d0/a0) + Math.acos(1/Math.hypot(d0/a0, ph/b0)), tx = -d0 + a0*Math.cos(th), tz = b0*Math.sin(th), reach = Math.hypot(tx, tz - ph), padW = .048;
   const dia = new T.Shape(); dia.moveTo(-padW + .006, .010); dia.lineTo(-.006, yPad - .007); dia.quadraticCurveTo(0, yPad, .006, yPad - .007); dia.lineTo(padW - .004, .007); dia.quadraticCurveTo(padW, 0, padW - .004, -.007); dia.lineTo(.006, -yPad + .007); dia.quadraticCurveTo(0, -yPad, -.006, -yPad + .007); dia.lineTo(-padW + .006, -.010); dia.closePath();
   const padGeo = new T.ExtrudeGeometry(dia, { depth: .005, bevelEnabled: true, bevelSize: .0015, bevelThickness: .0015, bevelSegments: 1, curveSegments: 6 });
   [1, -1].forEach(s => {
-    const u = new V3(tx/reach, 0, s*(tz - h)/reach), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v), n = new V3(-u.z, 0, u.x); if (n.z*s < 0) n.negate();
+    const u = new V3(tx/reach, 0, s*(tz - ph)/reach), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v), n = new V3(-u.z, 0, u.x); if (n.z*s < 0) n.negate();
     [0, -m.armDrop].forEach(y => {
-      const pin = new V3(0, y, s*h), mid = pin.clone().addScaledVector(u, reach - padW*.4);
+      const pin = new V3(px, y, s*ph), mid = pin.clone().addScaledVector(u, reach - padW*.4);
       const pad = put(g, padGeo, cast); pad.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, wN)); pad.position.copy(mid).addScaledVector(n, wN.dot(n) > 0 ? .0015 : .0065);
       [[0, yPad - .014], [0, -yPad + .014], [padW - .012, 0]].forEach(([a, b]) => { const q = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(g, q.addScaledVector(n, .006).toArray(), q.clone().addScaledVector(n, .004).toArray(), .0042, mat.steel, 10); });
       const L = Math.max(.012, reach - padW*1.3), leaf = new T.Shape();                    // flat hinge leaf from the pin to the pad
       leaf.moveTo(0, -.017); leaf.lineTo(L, -.026); leaf.lineTo(L, .026); leaf.lineTo(0, .017); leaf.closePath();
       const lf = put(g, new T.ExtrudeGeometry(leaf, { depth: .009, bevelEnabled: false }), cast); lf.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, wN)); lf.position.copy(pin).addScaledVector(wN, -.0045);
-      [-.019, .019].forEach(k => { const lobe = put(g, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });
-      const barrel = put(g, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(0, y, s*h);
-      const hpin = put(g, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h);
+      [-.019, .019].forEach(k => { const lobe = put(g, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
+      const barrel = put(g, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, AD ? y - AD.stack*AD.thick/2 - .0125 : y, s*ph);   // the foot's hinge, under the plates
+      if (!AD) { const hpin = put(g, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
     });
   });
   const bottom = y0, mountBottom = y0 - m.armDrop - yPad;
-  return { group: g, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.name, kg: q.kg, diameter: q.diameter, height: q.height };
+  return { group: g, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.adapter ? `${m.name} with the ${m.adapter.name}` : m.name, kg: q.kg, diameter: q.diameter, height: q.height };
 })();
 
 /* ---------- Guard rails ---------- */

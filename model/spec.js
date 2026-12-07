@@ -183,7 +183,13 @@ const SPEC = {
     coverAft: 2.684,           // [P] sail cover end
     radar: { name: 'Lowrance 3G', diameter: 0.489, height: 0.28, kg: 7.4, aboveSpreader: 0.23, mastGap: 0.015,  // [B] maker's drawing; position is the owner's choice
       // Scanstrut SC20 mast mount [B]: pin = mast fixing pin, holes are measured forward from the pins
-      mount: { name: 'Scanstrut SC20', length: 0.395, width: 0.263, pinSpacing: 0.105, armDrop: 0.112, height: 0.232, holeX: [0.159, 0.3005], holeWidth: 0.233 } },
+      mount: { name: 'Scanstrut SC20', length: 0.395, width: 0.263, pinSpacing: 0.105, armDrop: 0.112, height: 0.232, holeX: [0.159, 0.3005], holeWidth: 0.233,
+        // Scanstrut 50100 mast mount adapter kit [M from the maker's STL of plate 1050100]: four 6 mm plates, two stacked at each arm end in the gap
+        // between the arm's pin lugs. Each is a half ring r0-r1 round a centre on the new pin line, its tips round caps over the new pins
+        // (6.5 mm holes 'pinSpacing' apart), with radial slots for the arm's pins that sit 'back' forward of the new pins at the SC20's 105 mm spacing.
+        // M6 x 40 bolts with nyloc nuts under white nut covers [B]
+        adapter: { name: 'Scanstrut 50100 adapter kit', r0: 0.064, r1: 0.086, thick: 0.006, stack: 2, pinSpacing: 0.150, hole: 0.0065, back: 0.048,
+          slot: { x: 0.0549, y: 0.0507, half: 0.0044 } } } },
     // Lowrance Broadband 3G beam [B installation guide 2011-12-19]: full vertical beam ±25°, half power within ±12.5°, horizontal 5.2°, shortest range 200 ft.
     // plate: height of the mount plate (the radome's bottom); null = the owner's position, just above the lower spreaders.
     radarBeam: {

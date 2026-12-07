@@ -51,7 +51,7 @@ function shadowSectors(sh) {
 function buildRadarBeam() {
   disposeTree(G.radarBeam); G.radarBeam.clear();
   const c = radarCentre(radarState.pos), hw = c.y - SPEC.hull.floatSink, sh = radarShadow(c), R = RB.drawRadius;
-  // all round: sheets at 0° and ±12.5° (green) and ±25° (yellow); a sector is left open wherever the rig blocks
+  // all round: sheets at ±12.5° (green) and ±25° (yellow); a sector is left open wherever the rig blocks
   // any part of that band in that direction, so the blocked regions show as gaps
   const water = SPEC.hull.floatSink + .02, r0 = SPEC.rig.radar.diameter/2, na = sh.az;
   const elIdx = d => clamp(Math.round((d + RB.full)/(2*RB.full)*sh.el - .5), 0, sh.el - 1);
@@ -70,7 +70,6 @@ function buildRadarBeam() {
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: colour, transparent: true, opacity, side: T.DoubleSide, depthWrite: false })); m.renderOrder = 4; G.radarBeam.add(m);
   };
-  sheet(0, -RB.main, RB.main, RB.mainColour, .22);
   sheet(RB.main, -RB.main, RB.main, RB.mainColour, .14); sheet(-RB.main, -RB.main, RB.main, RB.mainColour, .14);
   sheet(RB.full, RB.main, RB.full, RB.fullColour, .16); sheet(-RB.full, -RB.full, -RB.main, RB.fullColour, .16);
   // rings on the water where the beam edges reach it
