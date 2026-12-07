@@ -260,20 +260,24 @@ const RADAR = (() => {
     });
   }
 
-  // hinged feet lying flat on the mast wall, tangent from each hinge pin: a small kite, its straight edge on the hinge, riveted at the top, bottom and point
-  const yPad = m.foot.height/2, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX + px - mx;
-  const th = Math.atan2(ph/b0, d0/a0) + Math.acos(1/Math.hypot(d0/a0, ph/b0)), tx = -d0 + a0*Math.cos(th), tz = b0*Math.sin(th), reach = Math.hypot(tx, tz - ph), padW = m.foot.width;
+  // hinged feet riveted flat to the mast right where each hinge pin meets it: the kite's straight edge lies under the pin, its point aft,
+  // and the hinge knuckle stands off the foot to the pin
+  const yPad = m.foot.height/2, padW = m.foot.width, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX + px - mx;
+  let tBest = 0, dBest = Infinity;                                                       // nearest point of the mast's elliptic section to the pin
+  for (let i = 0; i <= 2000; i++) { const t = i/2000*Math.PI, d = Math.hypot(a0*Math.cos(t) - d0, b0*Math.sin(t) - ph); if (d < dBest) { dBest = d; tBest = t; } }
+  const sx = a0*Math.cos(tBest) - (pinX + px - mx), sz = b0*Math.sin(tBest);             // surface point, in the mount's frame (x from the pins), starboard side
+  const nrm = new V3(Math.cos(tBest)/a0, 0, Math.sin(tBest)/b0).normalize(), aft = new V3(-a0*Math.sin(tBest), 0, b0*Math.cos(tBest)).normalize().negate();
   const e0 = -padW/2, dia = new T.Shape(); dia.moveTo(e0, -yPad + .007); dia.lineTo(e0, yPad - .007); dia.quadraticCurveTo(e0, yPad, e0 + .007, yPad - .003); dia.lineTo(padW/2 - .003, .005); dia.quadraticCurveTo(padW/2, 0, padW/2 - .003, -.005); dia.lineTo(e0 + .007, -yPad + .003); dia.quadraticCurveTo(e0, -yPad, e0, -yPad + .007); dia.closePath();
   const padGeo = new T.ExtrudeGeometry(dia, { depth: .005, bevelEnabled: true, bevelSize: .0015, bevelThickness: .0015, bevelSegments: 1, curveSegments: 6 });
   [1, -1].forEach(s => {
-    const u = new V3(tx/reach, 0, s*(tz - ph)/reach), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v), n = new V3(-u.z, 0, u.x); if (n.z*s < 0) n.negate();
+    const S = w => new V3(w.x, w.y, s*w.z), u = S(aft), n = S(nrm), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v); if (wN.dot(n) < 0) wN.negate();
+    const basis = new T.Matrix4().makeBasis(u, v, wN);
     [0, -m.armDrop].forEach(y => {
-      const pin = new V3(px, y, s*ph), mid = pin.clone().addScaledVector(u, reach);
-      const pad = put(g, padGeo, cast); pad.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, wN)); pad.position.copy(mid).addScaledVector(n, wN.dot(n) > 0 ? .0015 : .0065);
-      [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const q = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(g, q.addScaledVector(n, .006).toArray(), q.clone().addScaledVector(n, .004).toArray(), .0035, mat.steel, 10); });
-      const L = Math.max(.012, reach - padW/2), leaf = new T.Shape();                    // flat hinge leaf from the pin to the pad
-      leaf.moveTo(0, -.012); leaf.lineTo(L, -.016); leaf.lineTo(L, .016); leaf.lineTo(0, .012); leaf.closePath();
-      const lf = put(g, new T.ExtrudeGeometry(leaf, { depth: .009, bevelEnabled: false }), cast); lf.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, wN)); lf.position.copy(pin).addScaledVector(wN, -.0045);
+      const surf = new V3(px + sx, y, s*sz), mid = surf.clone().addScaledVector(u, padW/2 - .009), pin = new V3(px, y, s*ph);
+      const pad = put(g, padGeo, cast); pad.quaternion.setFromRotationMatrix(basis); pad.position.copy(mid).addScaledVector(n, .0015);
+      [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const q = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(g, q.clone().addScaledVector(n, .0095).toArray(), q.clone().addScaledVector(n, .007).toArray(), .0035, mat.steel, 10); });
+      const off = pin.clone().sub(surf), L = Math.max(.002, off.dot(n) - .007);              // web from the foot's face out to the hinge knuckle
+      if (L > .002) { const web = put(g, new T.BoxGeometry(.016, .022, L), cast); web.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, n)); web.position.copy(pin).addScaledVector(n, -L/2 - .006); web.position.y = AD ? y - AD.stack*AD.thick/2 - .0125 : y; }
       [-.019, .019].forEach(k => { const lobe = put(g, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
       const barrel = put(g, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, AD ? y - AD.stack*AD.thick/2 - .0125 : y, s*ph);   // the foot's hinge, under the plates
       if (!AD) { const hpin = put(g, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
