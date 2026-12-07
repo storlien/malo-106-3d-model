@@ -422,9 +422,9 @@ function antenna(parent, base, top) {
   tube(plat, [[ex, ey, ez], [ex + .025, ey + .05, ez + .02], [lerp(ex, tx0, .65), .8, lerp(ez, tz0, .65)], [tx0 - .012, .86, tz0]], .006, mat.wire, false, 6);
   box(plat, [tx0 - .012, .865, tz0], [.035, .055, .05], mat.white);
 
-  // transom fittings from the photo
+  // transom fitting from the photo: the one exhaust outlet, inboard of the port rear pipe of the solar arch
   const ring = (y, z, r) => { const x = transomX(y, z) - .004, m = put(G.hull, new T.TorusGeometry(r, r*.26, 8, 22), mat.steel); m.position.set(x, y, z); m.rotation.y = Math.PI/2; const d = put(G.hull, new T.CircleGeometry(r, 18), mat.dark, false); d.position.set(x + .001, y, z); d.rotation.y = -Math.PI/2; };
-  ring(.985, -.86, .024); ring(.985, -.72, .024);
+  ring(.985, -.72, .024);
   // exhaust outlet on the starboard quarter
   const ex2 = .24, ey2 = .36, ez2 = hullHalf(ex2, ey2) + .004;
   const out = put(G.hull, new T.TorusGeometry(.04, .011, 8, 24), mat.steel); out.position.set(ex2, ey2, ez2);

@@ -61,7 +61,7 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
     <div id="archOptions">
       <fieldset class="seg"><legend>Panels</legend><div id="archPanelPick"></div></fieldset>
       <fieldset class="seg"><legend>Panel orientation</legend><div id="archOrientPick"></div></fieldset>
-      <fieldset class="seg" id="archForeWrap"><legend>Fore pipe angle at toe rail</legend><div id="archForePick"></div></fieldset>
+      <fieldset class="seg" id="archForeWrap"><legend>Fore pipe top angle</legend><div id="archForePick"></div></fieldset>
       <fieldset class="seg" id="archRearWrap"><legend>Rear pipe top angle</legend><div id="archRearPick"></div></fieldset>
       <fieldset class="seg" id="archEdgeWrap"><legend>Pipe at the panel edge</legend><div id="archEdgePick"></div></fieldset>
       <fieldset class="seg" id="archHeightWrap"><legend>Headroom above toe rail</legend><div id="archHeightPick"></div></fieldset>
@@ -325,8 +325,19 @@ const SPEC = {
     panelCounts: [2, 3, 4],
     panelGap: 0.015,        // [E] between neighbouring panels
     pipes: [0.025, 0.032],  // [M] pipe sizes available to the owner, outer diameter
-    foreAngles: [60, 0],   // Angled arch: fore pipe angle to the toe rail it stands on, degrees; 0 = at the panel edge: the foot stays put and the pipe meets the forward panel edge
-    rearAngles: [0, 60],    // selectable rear pipe angles at the top frame, degrees; 0 = unfixed, the pipe meets the aft panel edge at whatever angle the height gives. Add values here to test more.
+    foreAngles: [60, 0],   // Angled arch: angle between the fore pipe and the frame tube it meets, degrees, as a Y fitting takes it; 0 = at the panel edge: the foot stays put and the pipe meets the forward panel edge
+    rearAngles: [0, 60],    // selectable rear pipe slopes from level, degrees: the rear pipes stand in fore-and-aft planes, so this is their angle to a rail they stand under; otherwise they meet a cross tube square. 0 = unfixed, the pipe meets the aft panel edge at whatever angle the height gives. Add values here to test more.
+    // Built from fittings, the rear pipes stand in bases on the transom, well aft of the fore pipes on the toe rail, and their slope follows from the base
+    // (50-fit-arch.js offers the choice). No seller makes a 32 mm base shallower than 60°, and a 60° base flat on the near-vertical transom would lay
+    // the pipe at about 30°, far too flat. So:
+    //   flat:  25 mm rear pipes in 30° bases on thin flat pads that only take out the curve of the transom (pad: thickness at the centre, m [E]).
+    //          With 32 mm pipe the rest of the frame stays 32 mm and each rear pipe is pinned to it with a 32 mm jaw slide and a 25 mm eye end.
+    //   wedge: rear pipes in the frame's size at 'slope', in 60° bases on wedge pads made to fit the transom; the wedge takes out the 30-odd degrees
+    //          between (minT: thickness at its thin edge, half: half the base plate plus a margin, m [E]).
+    rearFeet: [
+      { id: 'flat', name: '25 mm, 30° bases on flat pads', size: 0.025, base: 30, pad: 0.008 },
+      { id: 'wedge', name: '60° bases on wedge pads', base: 60, slope: 60, minT: 0.012, half: 0.053 },
+    ],
     // vertical and angled arch heights: headroom from the top of the stern toe rail to the underside of the frame.
     // The bimini top is 1.25 m above the helm bench [M], which is 0.10 m below the toe rail [M].
     archHeights: [{ id: 'bimini', name: 'Same as bimini', headroom: 1.15 }, { id: 'middle', name: 'Middle', headroom: 1.27 }, { id: 'highest', name: 'Highest', headroom: 1.47 }],
@@ -337,7 +348,6 @@ const SPEC = {
     strength: {
       E: 193e9, yield: 205e6, gamma: 1.25,   // 316L welded tube: the weld zone is annealed, so its yield is used; utilisation = stress / (yield / gamma)
       fatigueRange: 40,                      // MPa stress range for welded tube joints over millions of rolls (about FAT 40)
-      sleeveLength: 0.3,                     // m of inner sleeve at each foot
       colourScale: { avg: 0.6, max: 1.0 },  // stress colours: deep red at this share of the allowed stress
       panelFrame: 0.6,                       // panel end frames (aluminium, bolted) as a fraction of the pipe's bending stiffness
       warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, antenna, ensign
@@ -349,14 +359,21 @@ const SPEC = {
         person: { push: 1000, hang: 1500 },  // N: crew thrown against a corner; crew hanging from the aft tube (or a MOB hoist)
         fatigue: { side: 0.5 },              // ± g at the arch top in everyday rolling: ±13° at 4.2 s in 3 m seas (sea trial)
       },
-      // supporting pipes; presets combine them
-      braces: { knee: { down: 0.35, inboard: 0.32 }, side: { low: 0.55, along: 0.5 }, stays: { forward: 0.75, outboard: 0.10 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },   // aftBar: 1.8 m clear over the stern platform
-      braceNames: [['knee', 'Knee braces'], ['planX', 'X under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['sleeves', 'Foot sleeves'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
-      // presets from the analysis with 32 mm pipe (all vertical and angled layouts tried):
-      // coastal passes every case except someone hanging from the aft tube; offshore passes all, hanging at the limit; bluewater passes all with margin
-      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee', 'sleeves']], ['offshore', 'Offshore', ['knee', 'stays', 'sleeves']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays', 'sleeves']]],
+      // supporting pipes; presets combine them. Every one meets the pipes square or at 60°, so it can be built from tees and Ys:
+      // knee: equilateral, 'down' along the rear pipe and the side rail from their 60° corner; side: diagonal from about 'low' up the fore pipe;
+      // stays: on the vertical arch, the cross tube over the fore pipes runs on out over the toe rail; from each end a 90° elbow turns the stay
+      // straight forward and down at 60° below level onto a 60° 'base' taken as standing level on the wide stern toe rail [E] (nothing may stand on the
+      // raised coaming round the cockpit); aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
+      // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
+      // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
+      // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
+      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays']]],
     },
     backstaySlot: 0.09,     // half-width of the opening around the backstay in the split layout
+    crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
     warnGap: 0.05,          // clearances below this are flagged as tight
     contactGap: 0.01,       // clearances below this are treated as contact
     sidePanels: { counts: [0, 1, 2], startX: 0.84, standoff: 0.065, topAboveWire: 0.06 },  // hung outside the lifelines, just forward of the pushpit
@@ -365,14 +382,14 @@ const SPEC = {
     // To add a design, copy one entry and change its numbers. It appears on the page automatically.
     // fwdX is the forward edge of the panels. It must stay aft of the backstay unless layout is 'split'.
     designs: [
-      { id: 'vertical', name: 'Vertical arch', note: 'Straight, unbent pipes: vertical fore pipes on the side decks and rear pipes on the transom. The fore pipes stay in one place at every height; choose the rear angle, where it meets the frame and the height below.',
+      { id: 'vertical', name: 'Vertical arch', note: 'Straight, unbent pipes: vertical fore pipes on the stern toe rail and rear pipes on the transom, well aft of them. The fore pipes stay in one place at every height; choose the rear angle, where it meets the frame and the height below.',
         hoop: { footX: 0.60, footHalf: 1.06, topX: 0.60, topY: 2.60, half: 0.98, bend: 0.20 },
-        aftStrut: { footY: 1.00, footHalf: 0.88, standoff: 0.06, straight: true }, fwdX: 0.60 },
+        aftStrut: { footY: 1.00, footHalf: 0.88, standoff: 0.06, straight: true, underRail: [0.80, 0.93] }, fwdX: 0.60 },
 
       { id: 'angled', alias: 'low', name: 'Angled arch', note: 'Straight, unbent pipes: fore pipes leaning aft from the stern toe rail and rear pipes on the transom. Low weight and windage. You have to duck under the panels at the stern ladder.',
         hoop: { footX: 0.72, footHalf: 1.06, topX: 0.30, topY: 2.26, half: 0.98, bend: 0.18 },
         foreStraight: true,   // two straight fore pipes instead of a bent hoop; their angle is chosen on the page (foreAngles)
-        aftStrut: { footY: 1.00, footHalf: 0.85, standoff: 0.06 }, fwdX: 0.46 },
+        aftStrut: { footY: 1.00, footHalf: 0.85, standoff: 0.06, underRail: [0.80, 0.93] }, fwdX: 0.46 },
 
       { id: 'tall', name: 'Standing height', note: 'You can stand upright on the aft deck. More weight and windage up high, so the frame must be stiffer.',
         hoop: { footX: 0.72, footHalf: 1.06, topX: 0.62, topY: 2.99, half: 0.98, bend: 0.22 },
@@ -1571,9 +1588,9 @@ function antenna(parent, base, top) {
   tube(plat, [[ex, ey, ez], [ex + .025, ey + .05, ez + .02], [lerp(ex, tx0, .65), .8, lerp(ez, tz0, .65)], [tx0 - .012, .86, tz0]], .006, mat.wire, false, 6);
   box(plat, [tx0 - .012, .865, tz0], [.035, .055, .05], mat.white);
 
-  // transom fittings from the photo
+  // transom fitting from the photo: the one exhaust outlet, inboard of the port rear pipe of the solar arch
   const ring = (y, z, r) => { const x = transomX(y, z) - .004, m = put(G.hull, new T.TorusGeometry(r, r*.26, 8, 22), mat.steel); m.position.set(x, y, z); m.rotation.y = Math.PI/2; const d = put(G.hull, new T.CircleGeometry(r, 18), mat.dark, false); d.position.set(x + .001, y, z); d.rotation.y = -Math.PI/2; };
-  ring(.985, -.86, .024); ring(.985, -.72, .024);
+  ring(.985, -.72, .024);
   // exhaust outlet on the starboard quarter
   const ex2 = .24, ey2 = .36, ez2 = hullHalf(ex2, ey2) + .004;
   const out = put(G.hull, new T.TorusGeometry(.04, .011, 8, 24), mat.steel); out.position.set(ex2, ey2, ez2);
@@ -1804,11 +1821,23 @@ function panelLayout(d, count, orient) {
 /* Where the pipes and panels go on the 'straight' and 'angled' designs, for one choice of angles, panel edges and height.
    o = { rear, fore: angles in degrees, 0 = unfixed; edge: 'fore' | 'rear' | 'both' | 'none', the pipes that meet a panel edge; height: id }.
    An unfixed pipe always meets its panel edge. ok is false when the pipes cannot be placed that way. */
+/* Half-width of the middle of the wide stern toe rail at x, where the fore pipes of the vertical and angled arches stand. */
+const toeMid = x => halfB(x) - sternRail(x)/2;
+/* Where a forward stay of the vertical arch stands: it leaves the end of a cross tube at x0 (over the fore pipes, run on out over the toe rail)
+   with a 90° elbow and goes straight forward and down at the base's angle to the middle of the wide stern toe rail, where its base stands level.
+   Null when that lands past the wide part of the toe rail. Nothing may stand on the raised coaming round the cockpit. */
+function stayFoot(x0, yRail) {
+  const t = Math.tan(AC.strength.braces.stays.base*Math.PI/180); let x = x0 + 1;
+  for (let k = 0; k < 20; k++) x = x0 + (yRail - toeRailTop(x))/t;
+  return x <= SPEC.deck.toeRail.sternCapTo - .045 ? { x, z: toeMid(x) } : null;
+}
 function pipeLayout(d, count, D, orient, o) {
-  const A = d.aftStrut, raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
+  const A = rearStrut(d, count, orient), raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
   const h = AC.archHeights.find(q => q.id === o.height) || AC.archHeights[AC.archHeights.length - 1];
   const topY = railTopY + h.headroom - D/2, yRail = topY + D;                  // frame underside sits 'headroom' above the stern toe rail
-  const footAt = transomX(A.footY, A.footHalf) - A.standoff, Rt = o.rear ? footAt - (yRail - A.footY)/Math.tan(o.rear*Math.PI/180) : null;
+  // chosen angles are true 3D angles between the pipe and the frame tube it meets, the angle a tee or Y has to take
+  // the rear pipes stand in fore-and-aft planes, so their chosen angle is their slope from level
+  const footAt = rearFoot(A, 1, o.feet).f[0], Rt = o.rear ? footAt - (yRail - A.footY)/Math.tan(o.rear*Math.PI/180) : null;
   const fe = !o.fore || o.edge === 'fore' || o.edge === 'both', re = !o.rear || o.edge === 'rear' || o.edge === 'both';
   let F, foreTop, foreFoot, rearTop, ok = true;
   if (A.straight) {                                     // vertical fore pipes, always in the same place
@@ -1817,8 +1846,7 @@ function pipeLayout(d, count, D, orient, o) {
     else { F = foreTop; rearTop = o.rear ? Rt : F - depth; }
   } else {                                              // angled fore pipes from the forward end of the wide stern toe rail
     const capEnd = SPEC.deck.toeRail.sternCapTo - .075, H = d.hoop;
-    const sheerDeg = x => Math.atan2(sheerY(x + .05) - sheerY(x - .05), .1)*180/Math.PI;
-    const run = x => (yRail - standY(x, H.footHalf))/Math.tan((o.fore - sheerDeg(x))*Math.PI/180);
+    const run = x => Math.hypot(yRail - toeRailTop(x), toeMid(x) - H.half)/Math.tan(o.fore*Math.PI/180);   // the foot on the middle of the toe rail
     const F0 = d.fwdX + Math.min(0, stayXAt(yRail) - stayXAt(H.topY + D));      // a lower frame moves aft, keeping its distance to the backstay
     if (o.rear && re) {
       F = Rt + depth; rearTop = Rt;
@@ -1831,26 +1859,66 @@ function pipeLayout(d, count, D, orient, o) {
   }
   if (!o.rear && rearTop > footAt - .05) ok = false;    // and the rear pipe too
   if (foreTop - rearTop < .3) ok = false;
+  if (!A.straight && !A.onRail && o.rear && F - depth < rearTop - .01) ok = false;   // on the angled arch a rear pipe not under a rail lands on the aft cross tube, so no panel may reach aft of it
   return { topY, yRail, shift: F - rawFwd, foreTop, foreFoot, rearTop, ok };
+}
+/* The transom's outward normal (facing aft) at height y, z across. */
+function transomNormal(y, z) {
+  const e = .01, n = [-1, (transomX(y + e, z) - transomX(y - e, z))/(2*e), (transomX(y, z + e) - transomX(y, z - e))/(2*e)], l = Math.hypot(...n);
+  return n.map(v => v/l);
+}
+/* Where a rear pipe stands on the transom, well aft of the fore pipes on the toe rail so the pair spreads the load.
+   Welded: on a short stand-off pipe from a plate. Built from fittings (feet: an id in AC.rearFeet): in a base on a thin flat pad,
+   or in a base on a wedge pad that tilts it to the pipe's slope. */
+/* How far out the rear pipes stand. A rear pipe stands right under a panel-edge rail where one lies over the transom (aftStrut.underRail:
+   from, to [E]) and meets it with a Y; otherwise at footHalf, meeting a cross tube square. */
+function rearHalf(d, count, orient) {
+  const A = d.aftStrut, R = A.underRail;
+  const zs = R ? panelLayout(d, count, orient).flatMap(q => [Math.abs(q[2]), Math.abs(q[3])]).filter(z => z >= R[0] && z <= R[1]) : [];
+  return zs.length ? { z: zs.sort((p, q) => Math.abs(p - A.footHalf) - Math.abs(q - A.footHalf))[0], onRail: true } : { z: A.footHalf, onRail: false };
+}
+function rearStrut(d, count, orient) { const RH = rearHalf(d, count, orient); return Object.assign({}, d.aftStrut, { footHalf: RH.z, onRail: RH.onRail }); }
+function rearFoot(A, s, feet) {
+  const tz = s*A.footHalf, tx = transomX(A.footY, tz), at = [tx, A.footY, tz], F = feet && AC.rearFeet.find(q => q.id === feet);
+  if (!F) return { f: [tx - A.standoff, A.footY, tz], at, kind: 'transom', standoff: true };
+  const n = transomNormal(A.footY, tz);
+  if (F.slope) {                                       // wedge: as thick at the middle as its tilt and thin edge make it
+    const e = F.slope*Math.PI/180, pa = Math.asin(Math.abs(-Math.cos(e)*n[0] + Math.sin(e)*n[1]))*180/Math.PI, w = Math.abs(F.base - pa)*Math.PI/180;
+    return { f: at.map((v, i) => v + n[i]*(F.minT + F.half*Math.tan(w))), at, kind: 'transom', normal: n, wedge: true, F };
+  }
+  return { f: at.map((v, i) => v + n[i]*F.pad), at, kind: 'transom', normal: n, F };
+}
+/* The rear pipe's slope from level, degrees, when it stands in a base (feet set). On a wedge pad it is the wedge's slope. On the flat pad it is the
+   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless tees and Ys of its own size have to meet it at 60°:
+   the rail it stands under; or when knee braces, level rungs or side diagonals have to meet it at 60° (in any size).
+   Then it is 60° and the pad tilts by the few degrees between. */
+function rearSlope(d, feet, D, braces = [], count = 3, orient = 'across') {
+  const F = AC.rearFeet.find(q => q.id === feet); if (!F) return null;
+  if (F.slope) return F.slope;
+  const size = F.size || D, same = Math.abs(size - D) < 1e-6;
+  const A = rearStrut(d, count, orient);
+  if (same && A.onRail || braces.some(k => k.startsWith('rungs') || k === 'side' || k === 'knee')) return 60;
+  const n = transomNormal(A.footY, A.footHalf), R = Math.hypot(n[0], n[1]), phi = Math.atan2(n[1], -n[0]);
+  return (phi + Math.acos(Math.sin(F.base*Math.PI/180)/R))*180/Math.PI;   // u = (-cos e, sin e, 0) with u·n = sin(base)
 }
 function buildArch(d, count, D, orient, o = {}) {
   const group = new T.Group(), frame = new T.Group(), extras = new T.Group();
   group.add(frame, extras); group.visible = false; G.arch.add(group);
   let steelKg = 0, steelM = 0, braceM = 0, rear = null, fore = null, foreLength = 0;
-  const kgPerM = Math.PI*(D - AC.pipeWall)*AC.pipeWall*7980, members = [], supports = [], legs = [];   // the frame as built, for the strength analysis
-  const pipe = (pts, seg = 12) => {
-    members.push(pts.map(p => p.slice()));
-    for (let i = 0; i < pts.length - 1; i++) steelM += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]);
-    return pts.length === 2 ? rod(frame, pts[0], pts[1], D/2, mat.steel, seg) : tube(frame, pts, D/2, mat.steel, false, seg);
+  const kgOf = d => Math.PI*(d - AC.pipeWall)*AC.pipeWall*7980, members = [], memberD = [], supports = [], legs = [];   // the frame as built, for the strength analysis
+  const pipe = (pts, seg = 12, Dm = D) => {          // Dm: a member of another size (25 mm rear pipes on a 32 mm frame)
+    members.push(pts.map(p => p.slice())); memberD.push(Dm);
+    for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]); steelM += l; steelKg += l*kgOf(Dm); }
+    return pts.length === 2 ? rod(frame, pts[0], pts[1], Dm/2, mat.steel, seg) : tube(frame, pts, Dm/2, mat.steel, false, seg);
   };
-  const footPlate = p => {
-    supports.push({ p: p.slice(), kind: 'deck' });
+  const footPlate = (p, more) => {                   // more: { base: degrees, level: true } for a base taken as standing level
+    supports.push(Object.assign({ p: p.slice(), kind: 'deck' }, more));
     const plate = put(frame, new T.CylinderGeometry(.062, .068, .012, 22), mat.steel); plate.position.set(p[0], p[1] + .006, p[2]);
     const socket = put(frame, new T.CylinderGeometry(D/2 + .006, D/2 + .009, .06, 18), mat.steel); socket.position.set(p[0], p[1] + .035, p[2]);
   };
 
   // main hoop, or two straight fore pipes on the 'straight' designs
-  const A = d.aftStrut, straight = !!A.straight, rawPanels = panelLayout(d, count, orient);
+  const A = rearStrut(d, count, orient), straight = !!A.straight, rawPanels = panelLayout(d, count, orient);
   const depth = Math.max(...rawPanels.map(q => q[0])) - Math.min(...rawPanels.map(q => q[1]));
   let H = d.hoop, shift = 0;
   const foreStraight = !!d.foreStraight, LY = straight || foreStraight ? pipeLayout(d, count, D, orient, o) : null;
@@ -1870,46 +1938,71 @@ function buildArch(d, count, D, orient, o = {}) {
   const panels = rawPanels.map(q => [q[0] + shift, q[1] + shift, q[2], q[3]]), yRail = H.topY + D, panelY = yRail + D/2 + AC.panel.thick/2;
   const fwd = Math.max(...panels.map(q => q[0])), aft = Math.min(...panels.map(q => q[1]));
   const halfW = Math.max(...panels.flatMap(q => [Math.abs(q[2]), Math.abs(q[3])]));
-  const frameHalf = straight ? Math.max(halfW, A.footHalf) : foreStraight ? Math.max(halfW, H.half) : d.foreStrut ? Math.max(halfW, H.half) : halfW,   // fore struts must land outside the bimini
-     footX = transomX(A.footY, A.footHalf) - A.standoff;
+  // the vertical fore pipes stand on the middle of the wide stern toe rail, outboard of the rear pipes on the transom
+  const foreHalf = straight ? toeMid(H.topX) : null;
+  const frameHalf = straight ? Math.max(halfW, foreHalf) : foreStraight ? Math.max(halfW, H.half) : d.foreStrut ? Math.max(halfW, H.half) : halfW,   // fore struts must land outside the bimini
+     footX = rearFoot(A, 1, o.feet).f[0];
   // a chosen rear angle fixes where the pipe reaches the frame; the frame extends aft to meet it
   const strutTop = LY ? LY.rearTop : Math.min(aft, -.04);
-  const railFwd = Math.max(fwd, straight || foreStraight ? H.topX : H.topX + .01), railAft = Math.min(aft, strutTop);
+  // a leaning fore pipe meets the side rail with a Y, which needs the rail to run on past it to the forward cross tube
+  // on the vertical arch, forward stays hang from a cross tube over the fore pipes that runs on out over the toe rail (stayFoot)
+  const stayOut = straight && (o.braces || []).includes('stays') ? stayFoot(H.topX, yRail) : null;
+  // and where a panel-edge rail runs just inboard of the fore pipes, it does the side rail's work: the fore pipes meet a cross tube over them instead
+  const noSide = straight && panels.some(q => [q[2], q[3]].some(z => Math.abs(z) < foreHalf && foreHalf - Math.abs(z) < .15));
+  const overFore = stayOut || noSide;
+  // (with stays, panels may overhang that cross tube by up to 15 cm rather than have a second cross tube right beside it)
+  const railFwd = Math.max(fwd, foreStraight ? H.topX + AC.crossLead : straight ? H.topX : H.topX + .01) - (overFore && fwd - H.topX < .15 ? Math.max(0, fwd - H.topX) : 0);
+  // the rear pipes stand inboard of the side rails (the transom is narrower than the toe rail where the fore pipes stand).
+  // Under a rail they meet it with a Y, so the rails run on past them to the aft cross tube; otherwise they meet a cross tube square, whatever
+  // their slope: the aft one, or on the vertical arch one under the panels where the panels reach more than 15 cm further aft
+  const railAft = A.onRail ? Math.min(aft, strutTop - AC.crossLead) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
   // each rail runs under the panels it carries; the outer pair also ties the hoop to the struts
   const rails = [];
   panels.forEach(([f, a, z0, z1]) => [z0, z1].forEach(z => {
     const r = rails.find(q => Math.abs(q.z - z) < .06);
     if (r) { r.z = (r.z*r.n + z)/(r.n + 1); r.n++; r.f = Math.max(r.f, f); r.a = Math.min(r.a, a); } else rails.push({ z, n: 1, f, a });
   }));
-  if (straight || foreStraight) [1, -1].forEach(k => {                // side rails directly above the fore (and rear) pipes
-    const z = k*(straight ? A.footHalf : H.half), r = rails.find(q => Math.abs(q.z - z) < .06);
+  if (straight && !noSide || foreStraight) [1, -1].forEach(k => {                // side rails directly above the fore (and rear) pipes
+    const z = k*(straight ? foreHalf : H.half), r = rails.find(q => Math.abs(q.z - z) < .06);
     if (r) { r.frame = true; r.z = z; } else rails.push({ z, n: 1, f: railFwd, a: railAft, frame: true });   // the side rail sits right over the pipes
   });
+  // cross tubes; every rail runs from one to another, so no tube under the panels ends in mid-air
+  const foreFoot = foreStraight ? { x: LY.foreFoot, topX: LY.foreTop } : null;
+  const crossAt = (straight ? [railFwd, railAft, ...(A.onRail ? [] : [strutTop]), ...(overFore ? [H.topX] : [])] : foreStraight ? [railFwd, railAft] : [railFwd, railAft, ...(halfW > H.half - .02 ? [H.topX] : [])])
+    .filter((x, i, l) => l.findIndex(q => Math.abs(q - x) < 1e-6) === i);
   rails.forEach(r => {
-    const outer = r.frame || Math.abs(Math.abs(r.z) - halfW) < .001, f = outer ? railFwd : r.f, a = outer ? railAft : r.a;
-    pipe([[f, yRail, r.z], [a, yRail, r.z]]);
+    const outer = r.frame || Math.abs(Math.abs(r.z) - halfW) < .001;
+    const ahead = crossAt.filter(x => x >= r.f - 1e-6), behind = crossAt.filter(x => x <= r.a + 1e-6);   // panels may overhang the end cross tubes a little
+    const f = r.frame && stayOut ? H.topX : outer ? railFwd : ahead.length ? Math.min(...ahead) : Math.max(...crossAt), a = outer ? railAft : behind.length ? Math.max(...behind) : Math.min(...crossAt);
+    pipe([[f, yRail, r.z], [a, yRail, r.z]]); r.from = f; r.to = a;
     if (!straight && !foreStraight && H.topX <= f && H.topX >= a && Math.abs(r.z) <= H.half) { const y = hoopYAt(r.z); pipe([[onHoop(y), y, r.z], [H.topX, yRail, r.z]], 10); }  // saddle on the hoop
   });
   // panels wider than the hoop get a third cross tube resting on it
-  const foreFoot = foreStraight ? { x: LY.foreFoot, topX: LY.foreTop } : null;
-  const crossAt = straight ? [railFwd, railAft, strutTop] : foreStraight ? [railFwd, railAft, foreFoot.topX] : [railFwd, railAft, ...(halfW > H.half - .02 ? [H.topX] : [])];
-  crossAt.filter((x, i, l) => l.findIndex(q => Math.abs(q - x) < 1e-6) === i).forEach(x => pipe([[x, yRail, -frameHalf], [x, yRail, frameHalf]]));
+  // with stays the side rails start at the stays' cross tube, so a cross tube forward of it spans only the panels' rails
+  // on the vertical arch each cross tube is as wide as the rails it carries, and the one over the fore pipes reaches them (and the stays)
+  const crossHalf = x => {
+    if (!straight) return frameHalf;
+    const w = Math.max(.1, ...rails.filter(r => x >= Math.min(r.from, r.to) - 1e-6 && x <= Math.max(r.from, r.to) + 1e-6).map(r => Math.abs(r.z)));
+    return Math.abs(x - H.topX) < 1e-6 ? Math.max(w, foreHalf, stayOut ? stayOut.z : 0) : w;
+  };
+  crossAt.forEach(x => { const w = crossHalf(x); pipe([[x, yRail, -w], [x, yRail, w]]); });
 
   [1, -1].forEach(s => {
-    // aft strut stands off the transom, outside the pushpit
-    // a 'straight' rear pipe stays in one fore-and-aft plane and lands on the aft cross tube
-    const tz = s*A.footHalf, tx = transomX(A.footY, tz), f = [tx - A.standoff, A.footY, tz];
-    const strutEnd = [strutTop, yRail, A.straight ? tz : s*halfW];
-    pipe([f, strutEnd]); legs.push({ kind: 'rear', s, base: f, top: strutEnd });
+    // rear pipe from the transom, outside the pushpit, in a fore-and-aft plane up to a cross tube of the frame, which it meets square
+    const tz = s*A.footHalf, RF = rearFoot(A, s, o.feet), f = RF.f, rD = (RF.F && RF.F.size) || D;
+    const strutEnd = [strutTop, yRail, tz];
+    pipe([f, strutEnd], 12, rD); legs.push({ kind: 'rear', s, base: f, top: strutEnd, D: rD });
     if (s === 1) rear = { foot: f, top: strutEnd };
-    pipe([[tx, A.footY, tz], f], 10); supports.push({ p: [tx, A.footY, tz], kind: 'transom' });
-    const plate = put(frame, new T.CylinderGeometry(.055, .055, .01, 22), mat.steel); plate.rotation.z = Math.PI/2; plate.position.set(tx - .004, A.footY, tz);
+    if (RF.standoff) {                                 // welded: a short stand-off pipe from a plate on the transom
+      pipe([RF.at, f], 10); supports.push({ p: RF.at.slice(), kind: 'transom' });
+      const plate = put(frame, new T.CylinderGeometry(.055, .055, .01, 22), mat.steel); plate.rotation.z = Math.PI/2; plate.position.set(RF.at[0] - .004, A.footY, tz);
+    } else supports.push({ p: f.slice(), kind: RF.kind, normal: RF.normal, base: RF.F.base, flat: !RF.wedge, wedge: !!RF.wedge, at: RF.at });
     if (straight) {
-      const onRail = H.topX < HS.transomCurve*tz*tz + SPEC.cockpit.aftRail, base = [H.topX, onRail ? PP.railTop : standY(H.topX, tz), tz];
-      pipe([base, [H.topX, yRail, tz]]); footPlate(base); foreLength = yRail - base[1]; legs.push({ kind: 'fore', s, base, top: [H.topX, yRail, tz] });
+      const fz = s*foreHalf, base = [H.topX, toeRailTop(H.topX), fz];   // on the toe rail
+      pipe([base, [H.topX, yRail, fz]]); footPlate(base); foreLength = yRail - base[1]; legs.push({ kind: 'fore', s, base, top: [H.topX, yRail, fz] });
     } else if (foreStraight) {
       // straight fore pipe from the toe rail up to the frame, leaning aft at the chosen angle to the frame
-      const base = [foreFoot.x, standY(foreFoot.x, s*H.footHalf), s*H.footHalf], top = [foreFoot.topX, yRail, s*H.half];
+      const base = [foreFoot.x, toeRailTop(foreFoot.x), s*toeMid(foreFoot.x)], top = [foreFoot.topX, yRail, s*H.half];
       pipe([base, top]); footPlate(base); legs.push({ kind: 'fore', s, base, top });
       if (s === 1) { fore = { foot: base, top }; foreLength = Math.hypot(top[0] - base[0], top[1] - base[1], top[2] - base[2]); }
     } else footPlate([H.footX, fy, s*H.footHalf]);
@@ -1921,10 +2014,9 @@ function buildArch(d, count, D, orient, o = {}) {
   // optional supporting pipes on the straight-piped designs (46-arch-strength.js)
   if ((straight || foreStraight) && o.braces && o.braces.length) {
     const before = steelM;
-    archBraces({ list: o.braces, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt });
+    archBraces({ list: o.braces, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
     braceM = steelM - before;
   }
-  steelKg = steelM*kgPerM;
 
   // panels in anodised aluminium frames
   panels.forEach(([f, a, z0, z1]) => {
@@ -1940,7 +2032,7 @@ function buildArch(d, count, D, orient, o = {}) {
   rod(extras, [railFwd, yRail, -frameHalf], [railFwd, yRail, az], .012, mat.steel);
   antenna(extras, [railFwd, yRail, az], [railFwd, yRail + .42, az]);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
-    braceKg: braceM*kgPerM, members, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [] };
+    braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [] };
 }
 
 /* ---------- Measurements ----------
@@ -2146,7 +2238,8 @@ function measureSides(sb, b) {
 
 /* ---------- Selection and page panel ---------- */
 const archBuilt = {}, sideBuilt = {};
-const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off' };
+const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
+const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -2190,6 +2283,7 @@ function setArch(id, opts = {}) {
   if (AC.sidePanels.counts.includes(opts.sides)) archState.sides = opts.sides;
   if (AC.rearAngles.includes(opts.rear)) archState.rear = opts.rear;
   if (AC.foreAngles.includes(opts.fore)) archState.fore = opts.fore;
+  if ('feet' in opts && (opts.feet === null || AC.rearFeet.some(q => q.id === opts.feet))) archState.feet = opts.feet;
   if (['off', 'avg', 'max'].includes(opts.stress)) archState.stress = opts.stress;
   if (Array.isArray(opts.braces)) archState.braces = ST.braceNames.map(q => q[0]).filter(k => opts.braces.includes(k));
   const oldHeight = { fit: 'highest', current: 'highest', higher: 'highest', lower: 'middle' }, oldMount = { edge: 'rear', free: 'fore' };
@@ -2203,7 +2297,8 @@ function setArch(id, opts = {}) {
   document.getElementById('archOptions').hidden = !d;
   // angles and panel edges on the 'straight' (vertical) and 'angled' designs
   const vertical = !!(d && d.aftStrut.straight), angled = !!(d && d.foreStraight), piped = vertical || angled;
-  const o = { rear: piped ? archState.rear : 0, fore: angled ? archState.fore : 0 };
+  const feet = piped ? archState.feet : null;          // built from fittings: the rear pipes' feet set their slope
+  const o = { rear: piped ? (feet ? rearSlope(d, feet, archState.pipe, archState.braces, archState.panels, archState.orient) : archState.rear) : 0, fore: angled ? archState.fore : 0, feet };
   // which pipes may meet a panel edge: an unfixed pipe always does; on the vertical arch only a 60 degree rear pipe gives a choice
   const names = { rear: 'Rear pipe', fore: 'Fore pipe', both: 'Both', none: 'Neither' };
   let edges = [];
@@ -2224,10 +2319,10 @@ function setArch(id, opts = {}) {
   edges.forEach(e => { const el = document.querySelector(`input[name="archEdge"][value="${e}"]`); if (el) el.disabled = !anyHeight(e); });
   AC.archHeights.forEach(q => { const el = document.querySelector(`input[name="archHeight"][value="${q.id}"]`); if (el) el.disabled = piped && !feasible(o.edge, q.id); });
   document.getElementById('archForeWrap').hidden = !angled; document.getElementById('archEdgeWrap').hidden = edges.length < 2;
-  document.getElementById('archRearWrap').hidden = !piped; document.getElementById('archHeightWrap').hidden = !piped;
+  document.getElementById('archRearWrap').hidden = !piped || !!feet; document.getElementById('archHeightWrap').hidden = !piped;
   if (d) {
     lastArch = id; archState.design = id;
-    const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}`;
+    const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}|${feet}`;
     const b = archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, o), { key }));
     b.group.visible = true; currentBuilt = b;
   }
@@ -2242,6 +2337,7 @@ function setArch(id, opts = {}) {
   document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff and antenna in their original places.';
   [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
   try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}`); } catch (e) { /* not available in some file:// contexts */ }
+  archHooks.forEach(f => f(currentBuilt));
   archKick();
 }
 function archReport() {
@@ -2288,39 +2384,72 @@ function initArchUI(kick) {
    and the feet give the loads the deck and transom fittings must carry. Load cases and limits live in SPEC.solarArches.strength. */
 const ST = AC.strength;
 
-/* ---------- Supporting pipes ---------- */
-function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt }) {
+/* ---------- Supporting pipes ----------
+   Every brace meets the pipes at its ends square or at 60°, so it can be built from tees and Ys (fittings/) as well as welded:
+   a brace across a square corner cannot, so the knee braces sit in the 60° corner between the rear pipe and the side rail. */
+function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
   const on = id => list.includes(id), at = (leg, t) => leg.base.map((v, i) => lerp(v, leg.top[i], t));
-  const crossed = new Set(crossAt.map(x => x.toFixed(3)));
-  const cross = x => {                                   // a cross tube where a leg meets the frame, if there is none
-    if (crossAt.some(c => Math.abs(c - x) < .02) || crossed.has(x.toFixed(3))) return;
-    crossed.add(x.toFixed(3)); pipe([[x, yRail, -frameHalf], [x, yRail, frameHalf]]);
-  };
-  const B = ST.braces;
-  if (on('knee')) legs.forEach(l => {                    // knee in the top corner of each leg, in the leg's own athwartships plane
-    cross(l.top[0]);
-    pipe([at(l, 1 - B.knee.down/Math.hypot(l.top[0] - l.base[0], l.top[1] - l.base[1], l.top[2] - l.base[2])), [l.top[0], yRail, l.top[2] - l.s*B.knee.inboard]]);
+  const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map(v => v*k);
+  const unit = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, ang = (a, b) => Math.acos(clamp(unit(a).reduce((s, v, i) => s + v*unit(b)[i], 0), -1, 1))*180/Math.PI;
+  const railAt = z => rails.find(r => Math.abs(r.z - z) < .01);
+  const B = ST.braces, taken = [];                       // where braces already meet the legs: another brace keeps 15 cm clear for its fitting
+  const near = (p, r = .15) => taken.some(q => Math.hypot(...sub(p, q)) < r);
+  if (on('knee')) legs.forEach(l => {                    // equilateral knee in the 60° corner between a leg and the rail it meets
+    const down = unit(sub(l.base, l.top)), r = railAt(l.top[2]); if (!r) return;
+    [[1, 0, 0], [-1, 0, 0]].forEach(dir => {
+      if (Math.abs(ang(down, dir) - 60) > 1.5) return;
+      const a = add(l.top, mul(dir, B.knee.down)); if (a[0] > Math.max(r.from, r.to) - .1 || a[0] < Math.min(r.from, r.to) + .1) return;
+      pipe([add(l.top, mul(down, B.knee.down)), a]); taken.push(add(l.top, mul(down, B.knee.down)), a);
+    });
   });
-  if (on('side')) [1, -1].forEach(s => {                 // diagonal from low on the fore leg up to the side of the frame, halfway aft
-    const f = legs.find(l => l.kind === 'fore' && l.s === s), r = legs.find(l => l.kind === 'rear' && l.s === s);
-    const xm = lerp(f.top[0], r.top[0], B.side.along), zm = lerp(f.top[2], r.top[2], B.side.along);
-    pipe([at(f, B.side.low), [xm, yRail, zm]]);
+  const pairs = [1, -1].map(s => [legs.find(l => l.kind === 'fore' && l.s === s), legs.find(l => l.kind === 'rear' && l.s === s)]);
+  const onLeg = (l, y) => at(l, (y - l.base[1])/(l.top[1] - l.base[1]));
+  const rungs = list.find(id => id.startsWith('rungs')), rungY = [];
+  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, evenly up the legs
+    const kneeY = on('knee') ? r.top[1] - B.knee.down*Math.abs(unit(sub(r.top, r.base))[1]) - .12 : Infinity;   // the top rung stays under the knee
+    const n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = Math.min(yRail - B.rungs.below, kneeY);
+    for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
   });
-  if (on('stays')) legs.filter(l => l.kind === 'fore').forEach(l => {   // stay from the frame corner forward and down to the side deck
-    const fx = l.base[0] + B.stays.forward, fz = l.s*(Math.abs(l.base[2]) + B.stays.outboard), foot = [fx, standY(fx, fz), fz];
-    pipe([at(l, .97), foot]); footPlate(foot);
+  if (on('stays') && stayOut) [1, -1].forEach(k => {
+    // from the end of the cross tube over the fore pipes, run on out over the toe rail: a 90° elbow, then straight forward and down
+    // at 60° below level onto a 60° base taken as standing level on the wide stern toe rail
+    const s = [foreX, yRail, k*stayOut.z], foot = [stayOut.x, toeRailTop(stayOut.x), k*stayOut.z];
+    pipe([s, foot]); footPlate(foot, { base: B.stays.base, level: true });
   });
-  if (on('aftBar')) {                                    // rear truss: a cross bar between the rear pipes above head height, and a V up to the middle of the aft tube
-    const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), [a, b] = rl.map(l => at(l, B.aftBar.up)), tx = (rl[0].top[0] + rl[1].top[0])/2;
-    cross(tx); pipe([a, b]); pipe([a, [tx, yRail, 0]]); pipe([b, [tx, yRail, 0]]);
+  if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
+    const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;
+    const up = on('knee') && Math.abs(B.aftBar.up - knee)*L < .15 ? knee + .15/L : B.aftBar.up;   // clear of the knee's Y, higher rather than lower
+    const [a, b] = rl.map(l => at(l, up));
+    // in the middle, or beside it where a rail ends on the aft tube there
+    const zs = rails.map(r => r.z).sort((p, q) => p - q), clear = z => zs.every(r => Math.abs(r - z) > .1);
+    const z = [0, ...zs.slice(1).map((r, i) => (r + zs[i])/2)].filter(clear).sort((p, q) => Math.abs(p) - Math.abs(q))[0] ?? 0, t = (z - a[2])/(b[2] - a[2]);
+    const bD = rl[0].D;                                  // the truss in the rear pipes' own size, so it joins them with plain tees
+    pipe([a, b], 12, bD); pipe([a.map((v, i) => lerp(v, b[i], t)), [railAft, yRail, z]], 12, bD); taken.push(a, b);
   }
-  const rungs = list.find(id => id.startsWith('rungs'));
-  if (rungs) [1, -1].forEach(s => {                      // horizontal pipes between the fore and rear pipe on each side, evenly up the legs
-    const f = legs.find(l => l.kind === 'fore' && l.s === s), r = legs.find(l => l.kind === 'rear' && l.s === s), n = +rungs.slice(5);
-    const y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = yRail - B.rungs.below, onLeg = (l, y) => at(l, (y - l.base[1])/(l.top[1] - l.base[1]));
-    for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); }
+  if (on('side')) pairs.forEach(([f, r]) => {            // diagonal between the fore and rear pipe, square or at 60° to both, sloping at least 20°
+    let best = null;
+    for (let i = 0; i <= 140; i++) for (let j = 0; j <= 140; j++) {
+      const t1 = .15 + .7*i/140, t2 = .15 + .7*j/140, p = at(f, t1), q = at(r, t2), d = sub(q, p);
+      const slope = Math.abs(Math.atan2(d[1], Math.hypot(d[0], d[2])))*180/Math.PI; if (slope < 20) continue;
+      if (rungY.some(y => y > Math.min(p[1], q[1]) - .15 && y < Math.max(p[1], q[1]) + .15)) continue;   // between the rungs, never across one
+      if (near(p) || near(q)) continue;
+      const e1 = Math.min(...[60, 90, 120].map(t => Math.abs(ang(d, sub(f.top, f.base)) - t))), e2 = Math.min(...[60, 90, 120].map(t => Math.abs(ang(d, sub(r.top, r.base)) - t)));
+      const score = e1 + e2 + Math.abs(t1 - B.side.low)*.5;
+      if (e1 < .5 && e2 < .5 && (!best || score < best.score)) best = { p, q, score };
+    }
+    if (best) pipe([best.p, best.q]);
   });
-  if (on('planX')) [1, -1].forEach(s => pipe([[railFwd, yRail, s*frameHalf], [railAft, yRail, -s*frameHalf]]));   // X under the panels
+  if (on('planX')) {                                     // under the panels: a diagonal at 60° to the rails between each pair of neighbouring rails, all parallel, so no two meet a rail at one point
+    const rs = rails.slice().sort((p, q) => p.z - q.z), tan60 = Math.tan(Math.PI/3);
+    for (let i = 0; i < rs.length - 1; i++) {
+      const p = rs[i], q = rs[i + 1], dx = (q.z - p.z)/tan60, lo = Math.max(Math.min(p.from, p.to), Math.min(q.from, q.to)) + .3, hi = Math.min(Math.max(p.from, p.to), Math.max(q.from, q.to)) - .3;   // clear of the pipes' Ys near the ends
+      if (dx < .15) continue;
+      for (let x = hi; x - dx >= lo; x -= .02) {         // clear of the knees' Ys on the side rails
+        const e0 = [x, yRail, p.z], e1 = [x - dx, yRail, q.z];
+        if (!near(e0) && !near(e1)) { pipe([e0, e1]); taken.push(e0, e1); break; }
+      }
+    }
+  }
 }
 
 /* ---------- Frame analysis ---------- */
@@ -2328,18 +2457,20 @@ function archStrength(b) {
   if (b.strength !== undefined) return b.strength;
   if (!b.members || !b.supports) return b.strength = null;
   const D = b.D, t = AC.pipeWall, E = ST.E, Gm = E/(2*(1 + .3));
-  const A = Math.PI*(D - t)*t, I = Math.PI/64*(D**4 - (D - 2*t)**4), J = 2*I, W = I/(D/2), kgPerM = A*7980;
-  // foot sleeves: a tube welded inside the bottom of each pipe, sliding fit, same wall
-  const sleeve = (b.braces || []).includes('sleeves'), di = D - 2*t - .001, As = Math.PI*(di - t)*t, Is = Math.PI/64*(di**4 - (di - 2*t)**4);
+  // a tube's section; members may differ in size (b.memberD, m), the rest are D
+  const sec = d => ({ A: Math.PI*(d - t)*t, I: Math.PI/64*(d**4 - (d - 2*t)**4) });
+  const memberD = b.memberD || [];
 
   // 1. straight segments, split wherever another pipe's end lands on them, then into short elements
-  const segs = []; b.members.forEach(pts => { for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i].slice(), pts[i + 1].slice(), 1]); });
+  const segs = []; b.members.forEach((pts, mi) => { for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i].slice(), pts[i + 1].slice(), 1, memberD[mi] || D]); });
   // the panels' aluminium frames are bolted across the rails under them and tie those rails together
   const railZ = segs.filter(([a, c]) => Math.abs(a[1] - b.yRail) < .005 && Math.abs(c[1] - b.yRail) < .005 && Math.abs(a[2] - c[2]) < .001).map(([a]) => a[2]);
   const snap = z => { let best = z, bd = .07; railZ.forEach(r => { if (Math.abs(r - z) < bd) { bd = Math.abs(r - z); best = r; } }); return best; };
-  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); [f, a].forEach(x => segs.push([[x, b.yRail, p0], [x, b.yRail, p1], ST.panelFrame])); });
+  // (a panel overhanging an end cross tube is bolted to the rails at their ends)
+  const xIn = x => b.railFwd === undefined ? x : clamp(x, Math.min(b.railFwd, b.railAft), Math.max(b.railFwd, b.railAft));
+  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); [f, a].forEach(x => segs.push([[xIn(x), b.yRail, p0], [xIn(x), b.yRail, p1], ST.panelFrame, D])); });
   // pipe ends that touch another pipe (centres within a diameter) are welded to it: move them onto its centre line
-  const weld = D;
+  const weld = Math.max(D, ...memberD.filter(Boolean));
   segs.forEach((sg, si) => [0, 1].forEach(e => {
     const p = sg[e]; let best = null, bd = weld;
     segs.forEach((o, oi) => {
@@ -2352,7 +2483,7 @@ function archStrength(b) {
   }));
   const ends = segs.flatMap(s => [s[0], s[1]]);
   const pieces = [];
-  segs.forEach(([a, c, ef]) => {
+  segs.forEach(([a, c, ef, sd]) => {
     const d = c.map((v, i) => v - a[i]), L2 = d[0]*d[0] + d[1]*d[1] + d[2]*d[2], ts = [0, 1];
     ends.forEach(p => {
       const q = ((p[0] - a[0])*d[0] + (p[1] - a[1])*d[1] + (p[2] - a[2])*d[2])/L2;
@@ -2365,7 +2496,7 @@ function archStrength(b) {
       const p0 = a.map((v, k) => v + d[k]*ts[i]), p1 = a.map((v, k) => v + d[k]*ts[i + 1]), len = Math.sqrt(L2)*(ts[i + 1] - ts[i]);
       if (len < .003) continue;
       const n = Math.max(1, Math.ceil(len/ST.element));
-      for (let k = 0; k < n; k++) pieces.push([p0.map((v, j) => lerp(v, p1[j], k/n)), p0.map((v, j) => lerp(v, p1[j], (k + 1)/n)), ef]);
+      for (let k = 0; k < n; k++) pieces.push([p0.map((v, j) => lerp(v, p1[j], k/n)), p0.map((v, j) => lerp(v, p1[j], (k + 1)/n)), ef, sd]);
     }
   });
   // 2. nodes, merged within 6 mm
@@ -2378,9 +2509,35 @@ function archStrength(b) {
     }
     nodes.push(p.slice()); grid.set(key(p), nodes.length - 1); return nodes.length - 1;
   };
-  const els = pieces.map(([p, q, ef]) => [node(p), node(q), ef]).filter(([i, j]) => i !== j);
+  const els = pieces.map(([p, q, ef, sd]) => [node(p), node(q), ef, sd]).filter(([i, j]) => i !== j);
+  // fitted frames (fittings/40-fit-assembly.js fitFrame): every tube end in a socket, and every fitting a tube runs through.
+  // A socket's load is the tube's axial force and twist there. A socket whose screws let the tube turn (release) is a hinge about the tube:
+  // its tube gets a node of its own, tied to the fitting in every direction but that turn.
+  const nodeAt = p => { let best = -1, bd = .012; nodes.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (d < bd) { bd = d; best = i; } }); return best; };
+  const endOf = (nd, dir) => {   // the steel element leaving node nd along dir, and which of its ends sits there
+    let best = null, bc = .97;
+    els.forEach(([i, j, ef], ei) => {
+      if (ef !== 1 || (i !== nd && j !== nd)) return;
+      const o = nodes[i === nd ? j : i], p = nodes[nd], L = Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]);
+      const c = ((o[0] - p[0])*dir[0] + (o[1] - p[1])*dir[1] + (o[2] - p[2])*dir[2])/L;
+      if (c > bc) { bc = c; best = { ei, at: i === nd ? 0 : 6 }; }
+    });
+    return best;
+  };
+  const sockets = (b.sockets || []).map(q => {
+    const nd = nodeAt(q.p); if (nd < 0) return null;
+    const a = endOf(nd, q.dir), c = q.kind === 'pass' ? endOf(nd, q.dir.map(v => -v)) : null;
+    return a && (q.kind !== 'pass' || c) ? Object.assign({}, q, { nd, ends: c ? [a, c] : [a] }) : null;
+  }).filter(Boolean);
+  const links = [];
+  sockets.forEach(q => {
+    if (!q.release) return;
+    const nn = nodes.push(nodes[q.nd].slice()) - 1;
+    q.ends.forEach(({ ei, at }) => { els[ei][at ? 1 : 0] = nn; });
+    q.link = { a: q.nd, b: nn }; links.push({ a: q.nd, b: nn, axis: q.axis || q.dir });   // a pin turns about its own axis, a tube in grub screws about the tube
+  });
   const n = nodes.length, N = n*6;
-  // 3. supports: welded base plates and transom plates, fixed in all six directions
+  // 3. supports: base plates and transom plates, through-bolted to a backing plate on every option, so fixed in all six directions
   const fixed = new Set();
   b.supports.forEach(s => {
     let best = -1, bd = .04; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - s.p[0], p[1] - s.p[1], p[2] - s.p[2]); if (d < bd) { bd = d; best = i; } });
@@ -2388,11 +2545,9 @@ function archStrength(b) {
   });
   // 4. element stiffness in global axes
   const K = new Float64Array(N*N), mass = new Float64Array(n), Ts = [];
-  const supP = b.supports.map(s => s.p);
-  els.forEach(([i, j, ef]) => {
-    const a = nodes[i], c = nodes[j], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-    const mid = a.map((v, k) => (v + c[k])/2), sl = sleeve && ef === 1 && supP.some(p => Math.hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]) < ST.sleeveLength);
-    const Ae = sl ? A + As : A, Ie = sl ? I + Is : I, Je = 2*Ie;
+  els.forEach(([i, j, ef, De]) => {
+    const a = nodes[i], c = nodes[j], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), S = sec(De);
+    const Ae = S.A, Ie = S.I, Je = 2*Ie;
     const ex = [(c[0] - a[0])/L, (c[1] - a[1])/L, (c[2] - a[2])/L], ref = Math.abs(ex[1]) < .9 ? [0, 1, 0] : [1, 0, 0];
     let ez = [ex[1]*ref[2] - ex[2]*ref[1], ex[2]*ref[0] - ex[0]*ref[2], ex[0]*ref[1] - ex[1]*ref[0]]; const nz = Math.hypot(...ez); ez = ez.map(v => v/nz);
     const ey = [ez[1]*ex[2] - ez[2]*ex[1], ez[2]*ex[0] - ez[0]*ex[2], ez[0]*ex[1] - ez[1]*ex[0]], R = [ex, ey, ez];
@@ -2411,8 +2566,19 @@ function archStrength(b) {
     }
     const dof = [...[0, 1, 2, 3, 4, 5].map(d => i*6 + d), ...[0, 1, 2, 3, 4, 5].map(d => j*6 + d)];
     for (let r = 0; r < 12; r++) for (let q = 0; q < 12; q++) K[dof[r]*N + dof[q]] += kg[r*12 + q];
-    Ts.push({ i, j, L, R, k, dof, steel: ef === 1, A: Ae, W: Ie/(D/2) });
-    if (ef === 1) { const kgm = kgPerM*Ae/A; mass[i] += kgm*L/2; mass[j] += kgm*L/2; }
+    Ts.push({ i, j, L, R, k, dof, steel: ef === 1, A: Ae, W: Ie/(De/2), D: De });
+    if (ef === 1) { const kgm = Ae*7980; mass[i] += kgm*L/2; mass[j] += kgm*L/2; }
+  });
+  // hinge links: stiff in every direction but the turn about the tube
+  // about the tube, the friction of the screws: about 1° of slip before the grub's twist hold, so a tube held only that way cannot spin free
+  const kT = 1e10, kR = 1e8, kF = 1e3;
+  links.forEach(({ a, b: c, axis }) => {
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) {
+      const t = r === q ? kT : 0, rr = ((r === q ? 1 : 0) - axis[r]*axis[q])*kR + axis[r]*axis[q]*kF;
+      [[a, a, 1], [c, c, 1], [a, c, -1], [c, a, -1]].forEach(([x, y, sg]) => {
+        K[(x*6 + r)*N + y*6 + q] += sg*t; K[(x*6 + 3 + r)*N + y*6 + 3 + q] += sg*rr;
+      });
+    }
   });
   // panels: each panel's weight and wind load go to the frame nodes nearest its four corners
   const panelNodes = b.panels.map(([f, a, z0, z1]) => [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => {
@@ -2429,7 +2595,7 @@ function archStrength(b) {
   let dMax = 0; for (let j = 0; j < m; j++) dMax = Math.max(dMax, Lc[j*m + j]);
   for (let j = 0; j < m; j++) {
     let d = Lc[j*m + j]; for (let k = 0; k < j; k++) d -= Lc[j*m + k]**2;
-    if (d <= 1e-9*dMax) return b.strength = { unstable: true };            // a part that is not held: no answer
+    if (d <= 1e-9*dMax) return b.strength = { unstable: true, at: nodes[Math.floor(free[j]/6)], dof: free[j]%6 };   // a part that is not held: no answer, and where
     d = Math.sqrt(d); Lc[j*m + j] = d;
     for (let r = j + 1; r < m; r++) { let v = Lc[r*m + j]; for (let k = 0; k < j; k++) v -= Lc[r*m + k]*Lc[j*m + k]; Lc[r*m + j] = v/d; }
   }
@@ -2442,11 +2608,12 @@ function archStrength(b) {
   const g = 9.81;
   const evaluate = (F, perEl) => {
     const u = solve(F); let sMax = 0, where = null;
-    const reac = new Map();
+    const reac = new Map(), endF = new Map();
     Ts.forEach((e, ei) => {
       const ue = e.dof.map(d => u[d]), ul = new Float64Array(12);
       for (let blk = 0; blk < 4; blk++) for (let r = 0; r < 3; r++) { let v = 0; for (let q = 0; q < 3; q++) v += e.R[r][q]*ue[blk*3 + q]; ul[blk*3 + r] = v; }
       const f = new Float64Array(12); for (let r = 0; r < 12; r++) { let v = 0; for (let q = 0; q < 12; q++) v += e.k[r*12 + q]*ul[q]; f[r] = v; }
+      if (sockets.length) endF.set(ei, f);
       if (e.steel) [0, 6].forEach(o => {
         const Nx = f[o], Tq = f[o + 3], M = Math.hypot(f[o + 4], f[o + 5]), sig = Math.abs(Nx)/e.A + M/e.W, tau = Math.abs(Tq)/(2*e.W), vm = Math.sqrt(sig*sig + 3*tau*tau);
         if (vm > sMax) { sMax = vm; where = nodes[o ? e.j : e.i]; }
@@ -2460,7 +2627,14 @@ function archStrength(b) {
       });
     });
     let fMax = 0, mMax = 0; reac.forEach(r => { fMax = Math.max(fMax, Math.hypot(r[0], r[1], r[2])); mMax = Math.max(mMax, Math.hypot(r[3], r[4], r[5])); });
-    return { u, stress: sMax/1e6, where, foot: fMax, footM: mMax };
+    // tension in the tube, and its twist about the direction leaving the node; a tube running through twists the same way on both sides
+    const NT = ({ ei, at }) => { const f = endF.get(ei); return at ? [f[6], -f[9]] : [-f[0], -f[3]]; };
+    const sock = sockets.map(q => {
+      const [a, c] = q.ends.map(NT), N = c ? Math.abs(a[0] - c[0]) : Math.abs(a[0]);
+      const Tq = q.link ? kF*Math.abs([0, 1, 2].reduce((v, k) => v + (u[q.link.b*6 + 3 + k] - u[q.link.a*6 + 3 + k])*(q.axis || q.dir)[k], 0)) : c ? Math.abs(a[1] + c[1]) : Math.abs(a[1]);
+      return { N, T: Tq, util: Math.max(N/q.hold, Tq/q.holdT) };
+    });
+    return { u, stress: sMax/1e6, where, foot: fMax, footM: mMax, sock };
   };
   const inertia = (ax, ay, az) => { const F = new Float64Array(N); for (let i = 0; i < n; i++) { F[i*6] = mass[i]*ax*g; F[i*6 + 1] = mass[i]*ay*g; F[i*6 + 2] = mass[i]*az*g; } return F; };
   const add = (F, i, v) => { F[i*6] += v[0]; F[i*6 + 1] += v[1]; F[i*6 + 2] += v[2]; return F; };
@@ -2470,7 +2644,14 @@ function archStrength(b) {
   const C = ST.cases, out = [], allow = ST.yield/ST.gamma;
   const q = .5*1.225*C.wind.speed**2*C.wind.cn, area = b.panels.length*AC.panel.length*AC.panel.width;
   const perCase = [];                                   // each case's stress in every element, as a fraction of what it may carry
-  const run = (id, name, F, factor = 1) => { const el = new Float64Array(Ts.length), r = evaluate(F, el); perCase.push(el.map(v => v*factor/(allow/1e6))); out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where }); return r; };
+  const sockMax = sockets.map(() => ({ util: 0, N: 0, T: 0, case: null }));
+  const run = (id, name, F, factor = 1) => {
+    const el = new Float64Array(Ts.length), r = evaluate(F, el); perCase.push(el.map(v => v*factor/(allow/1e6)));
+    const su = r.sock.reduce((m, q) => Math.max(m, q.util*factor), 0);
+    r.sock.forEach((q, k) => { if (q.util*factor > sockMax[k].util) Object.assign(sockMax[k], { util: q.util*factor, N: q.N*factor, T: q.T*factor, case: name }); });
+    out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where, sockUtil: su, sockOver: r.sock.filter(q => q.util*factor > 1).length });
+    return r;
+  };
   run('knock', `Knockdown, ${C.knock.side} g sideways`, inertia(0, -C.knock.down, C.knock.side));
   run('slam', `Slamming, ${C.slam.down} g down`, inertia(0, -C.slam.down, C.slam.side));
   run('pitch', `Pitching, ${C.pitch.fore} g fore and aft`, inertia(C.pitch.fore, -C.pitch.down, 0));
@@ -2481,14 +2662,15 @@ function archStrength(b) {
   // fatigue: stress range from everyday rolling, both ways
   const fatEl = new Float64Array(Ts.length), fatR = evaluate(inertia(0, 0, C.fatigue.side), fatEl), fat = fatR.stress*2;
   perCase.push(fatEl.map(v => v*2/ST.fatigueRange));
-  const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
+  const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], D: e.D, avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
   // sway: 1 kN at the top corner, and natural frequencies by Rayleigh's method
   const push = evaluate(add(new Float64Array(N), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, 1000])).u, cn = near(b.railFwd, b.yRail, b.frameHalf);
   const freq = (ax, az) => { const u = solve(inertia(ax, 0, az)); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const d = ax ? u[i*6] : u[i*6 + 2]; s1 += mass[i]*d; s2 += mass[i]*d*d; } return Math.sqrt(9.81*Math.abs(s1)/s2)/(2*Math.PI); };
   const gov = out.reduce((a, c) => c.util > a.util ? c : a, out[0]);
   return b.strength = {
     cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000,
-    freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: (b.braceKg || 0) + (sleeve ? b.supports.length*ST.sleeveLength*As*7980 : 0), sleeves: sleeve,
+    freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: b.braceKg || 0,
+    sockets: sockets.map((q, k) => Object.assign({}, q, sockMax[k], { ends: undefined, link: undefined })),
     stressMap: elements, footF: Math.max(...out.map(c => c.foot))/1000, footM: Math.max(...out.map(c => c.footM))/1000, nodes: n, elements: els.length, section: { D, t },
   };
 }
@@ -2505,7 +2687,7 @@ function strengthRows(s) {
     ['Sway frequency, athwartships', `${num(s.freqSide, 1)} Hz`, s.freqSide < ST.minFreq ? 'warn' : ''],
     ['Sway frequency, fore and aft', `${num(s.freqFore, 1)} Hz`, s.freqFore < ST.minFreq ? 'warn' : ''],
     ['Largest foot load', `${num(s.footF, 1)} kN, ${num(s.footM, 2)} kN·m`],
-    ['Supporting pipes and sleeves', s.braceKg ? `${num(s.braceKg, 1)} kg` : 'None'],
+    ['Supporting pipes', s.braceKg ? `${num(s.braceKg, 1)} kg` : 'None'],
   ];
 }
 
@@ -2526,7 +2708,7 @@ function showStress(b, mode) {
   if (!s) return;
   if (!b.stressViews[mode]) {
     const g = new T.Group(), full = ST.colourScale[mode];
-    s.forEach(e => rod(g, e.a, e.b, b.D/2 + .0012, stressColour(e[mode]/full), 10));
+    s.forEach(e => rod(g, e.a, e.b, (e.D || b.D)/2 + .0012, stressColour(e[mode]/full), 10));
     b.group.add(g); b.stressViews[mode] = g;
   }
   b.stressViews[mode].visible = true;
@@ -4643,6 +4825,1302 @@ const HFMoM = hfMoMFactory();
   };
   document.addEventListener('alizee:mode', () => { if (on) window.alizee.setLayer('hf', false); });
   window.hfAntenna = { state: st, layout: () => layout(), swr, tunerLoss };   // for scripted checks
+})();
+
+/* ===== Fittings, part 1: catalog =====
+   316 stainless tube fittings for 25 and 32 mm tube that are sold on AliExpress, one entry per listing and size,
+   because sellers' drawings of the "same" part differ by several millimetres. Read from the sellers' dimension
+   drawings in December 2026; research/fittings-dimensions.md has the tables and research/fittings-notes.md the raw readings.
+
+   Units are MILLIMETRES here (as drawn); fitPorts() and the builders convert to metres.
+   Source tags on drawn values:
+     [L] read off the listing's drawing      [E] estimate (no drawing, or a value the drawing does not show)
+     [M] measured on a part in hand: replace [L]/[E] with [M] and the date as parts arrive.
+
+   Every entry keeps the seller's numbers in `drawn`. Ports, where tubes go in, are worked out from them by the
+   rules in FIT_RULES below, so a corrected drawn value carries through to every tube length.
+
+   Local frame of a fitting (before it is placed):
+     junctions (elbows, tees, crosses, corners): origin where the tube axes meet; the run lies along x,
+       the branch points to +y, a third direction (3D 4-way, corner) to +z.
+     bases: origin where the socket axis meets the underside of the plate; plate in the x-z plane, y up,
+       an angled socket leans towards +x.
+     inline parts (couplers, swivels, end caps, jaw slides): the tube axis is x, origin at the middle (end cap: at the mouth).
+
+   A port: { name, at: where its axis starts (usually the origin), dir: unit vector out of the fitting, c2e: from `at` to the socket mouth along dir,
+             depth: how far the tube goes in from the mouth, kind: 'socket' | 'through' | 'clamp' | 'tab' }.
+     socket   a tube end goes in and stops `depth` past the mouth. Tube cut length between two fittings
+              = distance between their origins along the tube - (c2e - depth) at each end.
+     through  the bore is open: one continuous tube can pass right through (tee runs, saddle bases, brackets).
+     clamp    clamps round a tube anywhere along it (jaw slide).
+     tab      a pinned eye or jaw for a strap, cap or another tab, not a tube. */
+
+/* Wall/outside sizes the drawings rarely show [E], from the drawn outside diameters of the swivels and couplers. */
+const FIT_OD = {
+  cast: { 25: 32.0, 32: 39.0 },       // [E] swivels drawn 31.6-32 / 38.6-39 on 25.5-25.9 / 32.5-32.8 bores
+  split: { 25: 34.0, 32: 41.0 },      // [E] split clamp bodies are a little fatter than the sockets
+  pressed: { 25: 28.0, 32: 35.0 },    // [L] 1005009812026643
+  plate: { 25: 5.0, 32: 6.0 },        // [L] 5.0 on ZB1805/ZB1807-25; 32 [E]
+};
+
+/* How ports are worked out from drawn sizes. Each rule is one line so it can be checked against a part in hand.
+   R = outside radius of the socket (FIT_OD / 2), r = bore / 2. */
+const FIT_RULES = {
+  elbow: 'c2e = overall leg (outside corner to mouth) - R; depth = c2e - r (the tube stops against the other bore)',
+  tee: 'run c2e = run / 2, through; branch c2e = height - R, depth = c2e - r (stops on the run tube)',
+  tee60: 'run c2e = run / 2, through; branch at 60° to the run: width = R + c2e·sin60 + R·cos60, so c2e = (width - 1.5R)/sin60; depth = c2e - r/sin60',
+  cross: 'c2e = across / 2 on every arm; depth = c2e - r (four tube ends meet at the middle)',
+  fourway3d: 'run c2e = across / 2, through; up c2e = height - R; side arm = up arm [E]; depth = c2e - r',
+  corner: 'c2e = height (or drawn leg) - R on all three legs; depth = c2e - r',
+  coupler: 'c2e = length / 2; depth = c2e (the two tubes meet in the middle)',
+  base: 'axis crosses the plate top at the plate centre [E]; mouth centre height yc = H - R·cos(a), c2e = yc / sin(a) from the plate underside; the tube stops where its lowest rim touches the plate: depth = c2e - (t + r·cos(a)) / sin(a)',
+};
+
+/* Entry helpers: write the drawn numbers once, the kind of part says how they become ports. */
+const fitSrc = (listing, variant) => ({ listing, variant });
+const FITTINGS = [];
+function fitAdd(e) { FITTINGS.push(e); return e; }
+
+/* ---------- cast junctions ---------- */
+// elbows 90°: drawn = { leg: outside corner to mouth, bore, sock: socket length as drawn }
+fitAdd({ id: 'elbow90-25-luban', type: 'elbow', angle: 90, size: 25, family: 'cast', ...fitSrc('1005002655014492', 'L for 25mm tube'),
+  drawn: { leg: [48, 'L'], bore: [25.8, 'L'], sock: [18, 'L'] }, fix: '2 x M6 grub per leg' });
+fitAdd({ id: 'elbow90-25-cast51', type: 'elbow', angle: 90, size: 25, family: 'cast', ...fitSrc('1005008450835978', '25mm'),
+  drawn: { leg: [51, 'L'], bore: [25.5, 'L'] }, fix: '1 grub per leg' });
+fitAdd({ id: 'elbow90-32-luban', type: 'elbow', angle: 90, size: 32, family: 'cast', ...fitSrc('1005002655014492', 'L for 32mm tube'),
+  drawn: { leg: [57, 'L'], bore: [32.5, 'L'] } });
+fitAdd({ id: 'elbow90-32-sailpole', type: 'elbow', angle: 90, size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Narrow 2-way'),
+  drawn: { leg: [57, 'L'], bore: [33, 'L'], sock: [18, 'L'] } });
+fitAdd({ id: 'elbow90-32-cast55', type: 'elbow', angle: 90, size: 32, family: 'cast', ...fitSrc('1005008450835978', '32mm'),
+  drawn: { leg: [55, 'L'], bore: [32.5, 'L'] } });
+// obtuse elbows: no drawing. A bent sleeve; c2e from photos [E]
+for (const a of [110, 120, 140]) fitAdd({ id: `elbow${a}-25`, type: 'elbow', angle: a, size: 25, family: 'cast', ...fitSrc('1005007499281444', `2pcs ${a} Degree 25mm`),
+  drawn: { c2e: [40, 'E'], bore: [25.5, 'E'] }, fix: '2 grub per leg', note: 'no drawing: c2e estimated from photos, measure before use' });
+
+// straight couplers ("180° elbow")
+fitAdd({ id: 'coupler-25-cast', type: 'coupler', size: 25, family: 'cast', ...fitSrc('1005007642985533', '25MM'),
+  drawn: { length: [69.5, 'L'], bore: [25.5, 'L'] }, fix: '2 x 2 grub' });
+fitAdd({ id: 'coupler-32-cast', type: 'coupler', size: 32, family: 'cast', ...fitSrc('1005007642985533', '32MM'),
+  drawn: { length: [99.5, 'L'], bore: [32.5, 'L'] }, fix: '2 x 2 grub' });
+
+// tees 90°: drawn = { run, height (outside of run to branch mouth), bore }
+fitAdd({ id: 'tee90-25-luban', type: 'tee', size: 25, family: 'cast', ...fitSrc('1005002655014492', 'T for 25mm tube'),
+  drawn: { run: [53, 'L'], height: [52, 'L'], bore: [26, 'L'] } });
+fitAdd({ id: 'tee90-25-cast51', type: 'tee', size: 25, family: 'cast', ...fitSrc('1005006049255632', '90 Degree 25MM'),
+  drawn: { run: [53, 'L'], height: [51, 'L'], bore: [25.5, 'L'] }, fix: 'M5 grub' });
+fitAdd({ id: 'tee90-32-sailpole', type: 'tee', size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Flat 3-way'),
+  drawn: { run: [69, 'L'], height: [67, 'L'], bore: [33, 'L'] } });
+fitAdd({ id: 'tee90-32-luban', type: 'tee', size: 32, family: 'cast', ...fitSrc('1005002655014492', 'T for 32mm tube'),
+  drawn: { run: [68, 'L'], height: [67, 'E'], bore: [32.5, 'L'] }, note: 'height not drawn; taken from the SAILPOLE flat 3-way' });
+fitAdd({ id: 'teeLong-32-cast88', type: 'tee', long: true, size: 32, family: 'cast', ...fitSrc('1005006049255632', '90 Degree 32MM'),
+  drawn: { run: [76, 'L'], height: [88, 'L'], bore: [32.5, 'L'] }, fix: 'M5 grub' });
+fitAdd({ id: 'teeLong-32-sailpole', type: 'tee', long: true, size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Long flat 3-way'),
+  drawn: { run: [76, 'L'], height: [86, 'L'], bore: [33, 'L'], sock: [46, 'L'] } });
+fitAdd({ id: 'teeLong-32-alt', type: 'tee', long: true, size: 32, family: 'cast', ...fitSrc('1005010079975683', 'Long 32mm 316'),
+  drawn: { run: [76.45, 'L'], height: [86.32, 'L'], bore: [32.23, 'L'] } });
+
+// split (open) tees: the run is a clamp that opens, so it goes onto a tube already in place
+fitAdd({ id: 'teeSplit-25-n3dt', type: 'tee', split: true, size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM T SPLIT'),
+  drawn: { run: [49, 'L'], height: [65, 'L'], bore: [25.5, 'L'] }, fix: '1 cap screw closes the run' });
+fitAdd({ id: 'teeSplit-25-open', type: 'tee', split: true, size: 25, family: 'cast', ...fitSrc('1005006049255632', 'Open Type 25MM'),
+  drawn: { run: [52, 'L'], height: [55, 'L'], bore: [25.5, 'L'] } });
+fitAdd({ id: 'teeSplit-25-diyang', type: 'tee', split: true, size: 25, family: 'cast', ...fitSrc('1005012879769880', '90 degrees 25mm'),
+  drawn: { run: [50, 'L'], height: [66, 'L'], bore: [25.5, 'E'] }, note: 'drawn 66 from the far side of the run to the branch mouth' });
+fitAdd({ id: 'teeHinged-25', type: 'tee', split: true, hinged: true, size: 25, family: 'cast', ...fitSrc('1005011900616339', 'Connectors'),
+  drawn: { run: [50, 'L'], height: [65, 'L'], bore: [25, 'L'] }, fix: '1 button-head screw' });
+fitAdd({ id: 'teeSplit-32-sailpole', type: 'tee', split: true, size: 32, family: 'cast', ...fitSrc('1005008837360236', 'open 3-way'),
+  drawn: { run: [51, 'L'], height: [65, 'L'], bore: [32.2, 'L'] } });
+
+// 60° tees: the branch leaves at 60° to the run. drawn = { run, width (far side of the run to the branch mouth, across the run) }
+for (const hand of ['left', 'right']) fitAdd({ id: `tee60${hand[0].toUpperCase()}-25-alastin`, type: 'tee60', hand, size: 25, family: 'cast', ...fitSrc('1005007131287817', `${hand} 25mm`),
+  drawn: { run: [52, 'L'], width: [60, 'L'], bore: [25.5, 'L'] }, note: 'left and right are mirror images' });
+fitAdd({ id: 'tee60-25-andy', type: 'tee60', size: 25, family: 'cast', ...fitSrc('1005012977186890', '25mm'),
+  drawn: { run: [52, 'L'], width: [60, 'L'], bore: [25.5, 'L'] } });
+fitAdd({ id: 'tee60-32-andy', type: 'tee60', size: 32, family: 'cast', ...fitSrc('1005012977186890', '32mm'),
+  drawn: { run: [76, 'L'], width: [76, 'L'], bore: [32.6, 'L'] } });
+fitAdd({ id: 'tee60Split-25', type: 'tee60', split: true, size: 25, family: 'cast', ...fitSrc('1005008323573296', '25mm'),
+  drawn: { run: [52, 'L'], width: [60, 'L'], bore: [25.5, 'L'] }, fix: '1 cap screw closes the run' });
+fitAdd({ id: 'teeY-25-n3dt', type: 'tee60', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM Y'),
+  drawn: { run: [53, 'L'], width: [63, 'L'], bore: [26, 'L'] } });
+
+// 3-way corners (all legs at 90°)
+fitAdd({ id: 'corner-25-luban', type: 'corner', size: 25, family: 'cast', ...fitSrc('1005002655014492', 'F for 25mm tube'),
+  drawn: { height: [56, 'L'], bore: [25.8, 'L'], sock: [23, 'L'] } });
+fitAdd({ id: 'corner-25-c49', type: 'corner', size: 25, family: 'cast', ...fitSrc('1005011819398821', '25mm'),
+  drawn: { leg: [49, 'L'], bore: [25.5, 'L'] }, note: 'the 49 is read as outside of the body to the mouth, like the elbow legs: the 32 mm version then matches the SAILPOLE corner exactly' });
+fitAdd({ id: 'corner-32-sailpole', type: 'corner', size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Solid 3-way'),
+  drawn: { height: [57, 'L'], bore: [33, 'L'] } });
+fitAdd({ id: 'corner-32-c57', type: 'corner', size: 32, family: 'cast', ...fitSrc('1005011819398821', '32mm'),
+  drawn: { leg: [57, 'L'], bore: [32.5, 'L'] }, note: 'leg read as outside of the body to the mouth' });
+
+// flat crosses
+fitAdd({ id: 'cross-25-luban', type: 'cross', size: 25, family: 'cast', ...fitSrc('1005002655014492', 'X for 25mm tube'),
+  drawn: { across: [71, 'L'], bore: [25.8, 'L'], sock: [20, 'L'] } });
+fitAdd({ id: 'cross-25-n3dt', type: 'cross', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM CROSS'),
+  drawn: { across: [83, 'L'], bore: [25.8, 'L'], sock: [25, 'L'] } });
+fitAdd({ id: 'cross-32-luban', type: 'cross', size: 32, family: 'cast', ...fitSrc('1005002655014492', 'X for 32mm tube'),
+  drawn: { across: [76, 'L'], bore: [32.5, 'L'] } });
+fitAdd({ id: 'cross-32-sailpole', type: 'cross', size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Flat 4-way'),
+  drawn: { across: [76, 'L'], bore: [33, 'L'], sock: [18, 'L'] } });
+
+// 3D 4-way (a tee with a fourth arm square to both)
+fitAdd({ id: 'fourway-25-luban', type: 'fourway3d', size: 25, family: 'cast', ...fitSrc('1005002655014492', 'W for 25mm tube'),
+  drawn: { across: [68, 'L'], height: [48, 'L'], bore: [25.8, 'L'], sock: [18, 'L'] } });
+fitAdd({ id: 'fourway-32-luban', type: 'fourway3d', size: 32, family: 'cast', ...fitSrc('1005002655014492', 'W for 32mm tube'),
+  drawn: { across: [76, 'L'], height: [57, 'L'], bore: [32.5, 'L'] } });
+fitAdd({ id: 'fourway-32-sailpole', type: 'fourway3d', size: 32, family: 'cast', ...fitSrc('1005008837360236', 'Solid 4-way'),
+  drawn: { across: [76, 'L'], height: [58, 'L'], bore: [33, 'L'], sock: [18, 'L'] } });
+
+/* ---------- pressed thin-wall series (1.2 mm sheet over the tube, cross-head screws), 1005009812026643 ---------- */
+const FIT_PR = '1005009812026643';
+fitAdd({ id: 'p-elbow-25', type: 'elbow', angle: 90, size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM A'), drawn: { leg: [44.5, 'L'], bore: [26, 'L'] }, g: 47.8 });
+fitAdd({ id: 'p-tee-25', type: 'tee', size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM B'), drawn: { run: [56, 'L'], height: [42.5, 'L'], bore: [26, 'L'], sock: [14.5, 'L'] }, g: 53.2 });
+fitAdd({ id: 'p-corner-25', type: 'corner', size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM C'), drawn: { height: [41, 'L'], bore: [26, 'L'], sock: [13, 'L'] }, g: 47.9 });
+fitAdd({ id: 'p-fourway-25', type: 'fourway3d', size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM D'), drawn: { across: [56, 'L'], height: [42, 'L'], bore: [26, 'L'], sock: [14, 'L'] }, g: 60.8 });
+fitAdd({ id: 'p-cross-25', type: 'cross', size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM E'), drawn: { across: [56, 'L'], bore: [26, 'L'], sock: [14, 'L'] }, g: 63.1 });
+fitAdd({ id: 'p-coupler-25', type: 'coupler', size: 25, family: 'pressed', ...fitSrc(FIT_PR, '25MM 80MM'), drawn: { length: [80, 'L'], bore: [26, 'L'], od: [30, 'L'] }, g: 104 });
+fitAdd({ id: 'p-elbow-32', type: 'elbow', angle: 90, size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM A'), drawn: { leg: [53.8, 'L'], bore: [33, 'L'], sock: [16, 'L'] }, g: 58 });
+fitAdd({ id: 'p-tee-32', type: 'tee', size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM B'), drawn: { run: [68.5, 'L'], height: [51.5, 'L'], bore: [33, 'L'], sock: [17, 'L'] }, g: 66 });
+fitAdd({ id: 'p-corner-32', type: 'corner', size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM C'), drawn: { height: [51.7, 'L'], bore: [33, 'L'], sock: [17, 'L'] }, g: 79.5 });
+fitAdd({ id: 'p-cross-32', type: 'cross', size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM D'), drawn: { across: [68.6, 'L'], bore: [32.7, 'L'], sock: [17, 'L'] }, g: 87.5 });
+fitAdd({ id: 'p-fourway-32', type: 'fourway3d', size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM E'), drawn: { across: [69.5, 'L'], height: [51.3, 'L'], bore: [33, 'L'], sock: [16.5, 'L'] }, g: 76 });
+fitAdd({ id: 'p-coupler-32', type: 'coupler', size: 32, family: 'pressed', ...fitSrc(FIT_PR, '32MM 100MM'), drawn: { length: [100, 'L'], bore: [33.5, 'L'], od: [38, 'L'] }, g: 197 });
+
+/* ---------- bases ---------- drawn = { angle, H: plate underside to the highest point of the mouth, plate, bore } */
+const fitPlateR = (d, holes, circle) => ({ shape: 'round', d, holes, circle });
+const fitPlateQ = (l, w, holes, hx, hz) => ({ shape: 'rect', l, w, holes, hx, hz });   // l along the lean (x), w across; hole spacing hx by hz
+fitAdd({ id: 'baseR90-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM R FLANGE'),
+  drawn: { angle: [90, 'L'], H: [42, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateR([70, 'L'], 3, [46, 'L']), fix: '2 x M6 grub' });
+fitAdd({ id: 'baseR60-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM 60DEG RF'),
+  drawn: { angle: [60, 'L'], H: [45, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateR([70, 'L'], 3, [38, 'L']), note: 'hole size 38 as drawn, may be the hole-to-socket distance' });
+fitAdd({ id: 'baseR45-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM 45DEG RF'),
+  drawn: { angle: [45, 'L'], H: [45, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateR([73, 'L'], 3, [46, 'L']) });
+fitAdd({ id: 'baseR30-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005012711548913', '30- 25mm'),
+  drawn: { angle: [30, 'L'], H: [38, 'E'], bore: [25.8, 'E'], t: [5, 'E'] }, plate: fitPlateR([73, 'E'], 3, [46, 'E']), note: 'no 25 drawing: sizes from the 45° and the 22 mm version' });
+fitAdd({ id: 'baseR90-32', type: 'base', size: 32, family: 'cast', ...fitSrc('1005007183615612', '90 degree 32mm'),
+  drawn: { angle: [90, 'L'], H: [43.2, 'L'], bore: [32.5, 'L'], t: [6, 'E'] }, plate: fitPlateR([75, 'L'], 3, [56, 'E']) });
+fitAdd({ id: 'baseR60-32', type: 'base', size: 32, family: 'cast', ...fitSrc('1005007183615612', '60 degree 32mm'),
+  drawn: { angle: [60, 'L'], H: [46, 'L'], bore: [32.5, 'L'], t: [6, 'E'] }, plate: fitPlateR([71.5, 'L'], 3, [54, 'E']) });
+fitAdd({ id: 'baseQ90-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM S F'),
+  drawn: { angle: [90, 'L'], H: [48, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateQ([82, 'L'], [47, 'L'], 4, [67, 'L'], [30, 'L']) });
+fitAdd({ id: 'baseQ60-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM 60DEG SF'),
+  drawn: { angle: [60, 'L'], H: [48, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateQ([82, 'L'], [46, 'L'], 4, [67, 'L'], [30, 'L']) });
+fitAdd({ id: 'baseQ60-25-zb1807', type: 'base', size: 25, family: 'cast', ...fitSrc('1005012941011022', 'ZB1807-25'),
+  drawn: { angle: [60, 'L'], H: [40, 'L'], bore: [25.8, 'L'], t: [5, 'L'] }, plate: fitPlateQ([82, 'L'], [47, 'L'], 4, [65, 'L'], [30, 'L']), fix: 'M6 grub, 5.5x19 screws', g: 170 });
+fitAdd({ id: 'baseQ45-25', type: 'base', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM 45DEG SF'),
+  drawn: { angle: [45, 'L'], H: [45, 'L'], bore: [25.8, 'L'], t: [5, 'E'] }, plate: fitPlateQ([82, 'L'], [46, 'L'], 4, [67, 'L'], [30, 'L']) });
+fitAdd({ id: 'baseQ30-25-zb1805', type: 'base', size: 25, family: 'cast', ...fitSrc('1005012941011022', 'ZB1805-25'),
+  drawn: { angle: [30, 'L'], H: [37.5, 'L'], bore: [25.8, 'L'], t: [5, 'L'] }, plate: fitPlateQ([82, 'L'], [47, 'L'], 2, [0, 'E'], [30, 'L']),
+  fix: 'M6 grub, 5.5x19 + 4.8x38 screws', g: 180, note: 'two holes at the back end only' });
+fitAdd({ id: 'baseQ90-32', type: 'base', size: 32, family: 'cast', ...fitSrc('1005007590987626', '90 degree 32mm'),
+  drawn: { angle: [90, 'L'], H: [53, 'L'], bore: [32.5, 'L'], t: [6, 'E'] }, plate: fitPlateQ([87, 'L'], [52, 'L'], 4, [70, 'E'], [35, 'E']) });
+fitAdd({ id: 'baseQ60-32', type: 'base', size: 32, family: 'cast', ...fitSrc('1005007590987626', '60 degree 32mm'),
+  drawn: { angle: [60, 'L'], H: [54.1, 'L'], bore: [32.5, 'L'], t: [6, 'E'] }, plate: fitPlateQ([86, 'L'], [52, 'L'], 4, [70, 'E'], [35, 'E']) });
+
+// saddle base: the tube lies along the plate and runs through (or ends blind inside)
+fitAdd({ id: 'saddle-25-wf', type: 'saddle', size: 25, family: 'cast', ...fitSrc('1005006020990281', '25MM WF'),
+  drawn: { length: [61, 'L'], width: [45, 'L'], height: [33, 'L'], bore: [26, 'L'] }, fix: 'M5 grub', note: 'through and blind types from 1005012905000204 have the same shape' });
+
+// stanchion brackets: a ring on a stem from a small plate. drawn H = plate underside to the ring top
+fitAdd({ id: 'bracketBack-25', type: 'bracket', lean: 'back', size: 25, family: 'cast', ...fitSrc('1005012195637235', 'Back-25'),
+  drawn: { H: [56, 'L'], bore: [25.8, 'L'], ringLen: [30, 'E'], plateL: [28, 'L'], plateW: [41.5, 'L'], holes: [27, 'L'] }, note: 'ring tilted, ends closed one side' });
+for (const pos of ['forward', 'center', 'end']) fitAdd({ id: `bracket-${pos}-25`, type: 'bracket', lean: pos, size: 25, family: 'cast', ...fitSrc('1005012847840776', `25mm ${pos}`),
+  drawn: { H: [56, 'E'], bore: [25.8, 'E'], ringLen: [30, 'E'], plateL: [28, 'E'], plateW: [41.5, 'E'], holes: [27, 'E'] }, note: 'no drawing; sizes from the Back-25 bracket' });
+for (const [v, pos] of [['A', 'end'], ['B', 'center']]) fitAdd({ id: `bracket-${pos}-32`, type: 'bracket', lean: pos, size: 32, family: 'cast', ...fitSrc('1005013043177617', v),
+  drawn: { H: [74.7, 'L'], bore: [33, 'L'], ringOD: [40, 'L'], ringLen: [40, 'L'], plateL: [40, 'L'], plateW: [75, 'L'], holes: [55.8, 'L'] },
+  note: pos === 'end' ? 'one end of the ring closed (front / rear)' : 'ring open through (middle)' });
+
+/* ---------- hinges, clamps, ends ---------- */
+// length = across the tube, ring outside to jaw tip; width = along the tube (drawn 28 / 29)
+for (const [s, l, h, b] of [[25, 70, 28, 25.5], [32, 78, 29, 32.5]]) {
+  fitAdd({ id: `jawSlide-${s}`, type: 'jaw', size: s, family: 'cast', ...fitSrc('1005007242602345', `${s}mm x 4pcs`),
+    drawn: { length: [l, 'L'], bore: [b, 'L'], width: [h, 'L'] }, fix: 'hex set screw; slotted cross bolt for the jaw' });
+  fitAdd({ id: `jawHinged-${s}`, type: 'jaw', hinged: true, size: s, family: 'cast', ...fitSrc('1005013603377219', `${s}MM`),
+    drawn: { length: [l, 'L'], bore: [b, 'L'], width: [h, 'L'] }, note: 'opens round a tube already in place; with a spring pin: 1005009277726053' });
+}
+fitAdd({ id: 'eyeEnd-25', type: 'eyeEnd', size: 25, family: 'cast', ...fitSrc('1005010783514964', '25mm'),
+  drawn: { length: [58, 'L'], bore: [25.6, 'L'], tab: [3.4, 'L'], screwAt: [6.9, 'L'], sock: [30, 'E'] } });
+fitAdd({ id: 'eyeEnd-32', type: 'eyeEnd', size: 32, family: 'cast', ...fitSrc('1005010783514964', '32mm'),
+  drawn: { length: [60.5, 'L'], bore: [32.5, 'L'], tab: [3.6, 'L'], screwAt: [7.3, 'L'], sock: [32, 'E'] } });
+// inline folding swivels (pin-locked; fold through 90-180° when the pin is pulled)
+fitAdd({ id: 'swivel-25', type: 'swivel', size: 25, family: 'cast', ...fitSrc('1005013642383969', '25mm'),
+  drawn: { length: [76, 'L'], od: [31.6, 'L'], bore: [25.9, 'L'], split: [32, 'L'] } });
+fitAdd({ id: 'swivel-32', type: 'swivel', size: 32, family: 'cast', ...fitSrc('1005013642383969', '32mm'),
+  drawn: { length: [84, 'L'], od: [38.6, 'L'], bore: [32.6, 'L'], split: [35.5, 'L'] } });
+fitAdd({ id: 'swivel-25-b', type: 'swivel', size: 25, family: 'cast', ...fitSrc('1005012535968644', '25mm B 316'),
+  drawn: { length: [75.8, 'L'], od: [31.5, 'L'], bore: [25.5, 'L'], split: [38, 'E'] } });
+fitAdd({ id: 'swivel-32-b', type: 'swivel', size: 32, family: 'cast', ...fitSrc('1005012535968644', '32mm B 316'),
+  drawn: { length: [83.5, 'L'], od: [39, 'L'], bore: [32.5, 'L'], split: [42, 'E'] } });
+fitAdd({ id: 'swivelSide-25', type: 'swivelSide', size: 25, family: 'cast', ...fitSrc('1005012535968644', '25mm A 316'),
+  drawn: { length: [80, 'L'], height: [50, 'L'], bore: [25.5, 'L'] }, note: 'two sockets side by side on a pivot, folds through 180°' });
+
+/* ---------- derived ports ---------- */
+const fitV = (fitting, key) => fitting.drawn[key] && fitting.drawn[key][0];
+function fitPorts(f) {
+  const r = fitV(f, 'bore')/2, fam = f.family === 'pressed' ? 'pressed' : f.split ? 'split' : 'cast';
+  const R = (fitV(f, 'od') || FIT_OD[fam][f.size])/2, Rs = FIT_OD.cast[f.size]/2;   // split bodies: the branch socket is still cast size
+  const P = (name, dir, c2e, depth, kind = 'socket', at = [0, 0, 0]) => ({ name, dir, c2e, depth, kind, at });
+  const d2r = Math.PI/180;
+  switch (f.type) {
+    case 'elbow': {
+      const a = (f.angle || 90)*d2r, c = fitV(f, 'c2e') || fitV(f, 'leg') - R;
+      return [P('a', [-1, 0, 0], c, c - r), P('b', [-Math.cos(a), Math.sin(a), 0], c, c - r)];   // angle between the two tubes' directions = 180 - bend
+    }
+    case 'coupler': { const c = fitV(f, 'length')/2; return [P('a', [-1, 0, 0], c, c), P('b', [1, 0, 0], c, c)]; }
+    case 'tee': {
+      const run = fitV(f, 'run')/2, br = fitV(f, 'height') - R;
+      return [P('run', [1, 0, 0], run, run, 'through'), P('runB', [-1, 0, 0], run, run, 'through'), P('branch', [0, 1, 0], br, br - r)];
+    }
+    case 'tee60': {
+      const run = fitV(f, 'run')/2, s = Math.sin(60*d2r), c = (fitV(f, 'width') - 1.5*Rs)/s, sgn = f.hand === 'right' ? -1 : 1;
+      return [P('run', [1, 0, 0], run, run, 'through'), P('runB', [-1, 0, 0], run, run, 'through'), P('branch', [sgn*Math.cos(60*d2r), s, 0], c, c - r/s)];
+    }
+    case 'cross': { const c = fitV(f, 'across')/2; return [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]].map((d, i) => P('abcd'[i], d, c, c - r)); }
+    case 'fourway3d': {
+      const run = fitV(f, 'across')/2, up = fitV(f, 'height') - R;
+      return [P('run', [1, 0, 0], run, run, 'through'), P('runB', [-1, 0, 0], run, run, 'through'), P('up', [0, 1, 0], up, up - r), P('side', [0, 0, 1], up, up - r)];
+    }
+    case 'corner': { const c = (fitV(f, 'leg') || fitV(f, 'height')) - R; return [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((d, i) => P('xyz'[i], d, c, c - r)); }
+    case 'base': {
+      const a = fitV(f, 'angle')*d2r, t = fitV(f, 't'), yc = fitV(f, 'H') - R*Math.cos(a), c = yc/Math.sin(a);
+      const at = [-t/Math.tan(a), 0, 0];   // [E] the socket's footprint is centred on the plate: its axis crosses the plate top at the plate centre
+      return [P('socket', [Math.cos(a), Math.sin(a), 0], c, c - (t + r*Math.cos(a))/Math.sin(a), 'socket', at)];
+    }
+    case 'saddle': {   // the tube runs along the plate; its axis sits the body height less the outside radius above the underside
+      const c = fitV(f, 'length')/2, at = [0, fitV(f, 'height') - R, 0];
+      return [P('run', [1, 0, 0], c, c, 'through', at), P('runB', [-1, 0, 0], c, c, 'through', at)];
+    }
+    case 'bracket': {   // the ring's axis sits above the plate: H less the ring's outside radius
+      const c = fitV(f, 'ringLen')/2, at = [0, fitV(f, 'H') - (fitV(f, 'ringOD') || 2*Rs)/2, 0];
+      if (f.lean === 'center') return [P('run', [1, 0, 0], c, c, 'through', at), P('runB', [-1, 0, 0], c, c, 'through', at)];
+      return [P('run', [1, 0, 0], c, 2*c - 3, 'socket', at)];   // end brackets: the ring is closed at the far end [E 3 mm wall]
+    }
+    case 'jaw': return [P('tube', [1, 0, 0], fitV(f, 'width')/2, 0, 'clamp'), P('tab', [0, -1, 0], fitV(f, 'length') - r - 3.5, 0, 'tab')];   // ring wall 3.5 [E]
+    case 'eyeEnd': return [P('socket', [-1, 0, 0], 0, fitV(f, 'sock')), P('tab', [1, 0, 0], fitV(f, 'length'), 0, 'tab')];
+    case 'swivel': { const L = fitV(f, 'length'), s = fitV(f, 'split'); return [P('a', [-1, 0, 0], s, s), P('b', [1, 0, 0], L - s, L - s)]; }
+    case 'swivelSide': {   // folded flat: both sockets point the same way, side by side; opened, they turn about the pivot at the closed end [E]
+      const c = fitV(f, 'length')/2, z = Rs + 1;
+      return [P('a', [-1, 0, 0], c, c - 10, 'socket', [0, 0, -z]), P('b', [-1, 0, 0], c, c - 10, 'socket', [0, 0, z])];
+    }
+  }
+  throw new Error('no port rule for ' + f.type);
+}
+for (const f of FITTINGS) {
+  f.ports = fitPorts(f);
+  f.estimated = Object.entries(f.drawn).filter(([, v]) => v[1] === 'E').map(([k]) => k);   // which numbers are not from a drawing
+  f.url = `https://www.aliexpress.com/item/${f.listing}.html`;
+}
+const fitById = id => FITTINGS.find(f => f.id === id);
+
+if (typeof module !== 'undefined') module.exports = { FITTINGS, FIT_OD, FIT_RULES, fitPorts, fitById };
+
+/* ===== Fittings, part 2: 3D shapes =====
+   buildFitting(f) turns one catalog entry (10-fit-data.js) into a THREE.Group in metres, in the fitting's local frame
+   (see the top of 10-fit-data.js). Shapes follow the drawn sizes: every socket mouth sits where its port says,
+   with the bore open to the depth a tube goes in. Cosmetic details (screw heads, plate holes, split lines) are
+   placed by eye from the listing photos.
+   fitPortsM(f) gives the ports in metres with their mouth and tube-stop points, for joining tubes to fittings.
+   Needs T, M, mat and roundRect from js/10-core.js. Builds nothing until called. */
+
+const FIT_MM = 0.001;
+let fitMats = null;
+const fitMat = () => fitMats || (fitMats = {
+  steel: mat.steel,
+  cast: M('#d9dee2', { roughness: .2, metalness: .92 }),          // polished casting, a touch duller than tube
+  bore: M('#6d747a', { roughness: .45, metalness: .8 }),
+  screw: M('#2b2f33', { roughness: .45, metalness: .6 }),
+  hole: M('#15181b', { roughness: .8 }),
+});
+
+/* Ports in metres. mouth: where the tube enters; stop: where its end sits. */
+function fitPortsM(f) {
+  const k = FIT_MM;
+  return f.ports.map(p => {
+    const at = p.at.map(v => v*k), pt = s => at.map((v, i) => v + p.dir[i]*s*k);
+    return { name: p.name, kind: p.kind, dir: p.dir.slice(), at, mouth: pt(p.c2e), stop: pt(p.c2e - p.depth), c2e: p.c2e*k, depth: p.depth*k };
+  });
+}
+
+/* A lathe profile along +y, turned to point along dir and moved to at. Profile points are [radius, s] in mm. */
+function fitLathe(g, prof, at, dir, m, seg = 40) {
+  const geo = new T.LatheGeometry(prof.map(([r, s]) => new T.Vector2(r*FIT_MM, s*FIT_MM)), seg);
+  geo.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(...dir).normalize())));
+  geo.translate(...at.map(v => v*FIT_MM));
+  geo.computeVertexNormals();
+  return put(g, geo, m);
+}
+/* Profiles. e = small chamfer at the rims. */
+const fitE = .7;
+// a socket: outside from s0 to the mouth at s1, bore r down to the floor at f (a disk closes the bore there)
+const fitSocketProf = (s0, s1, R, r, f) => [[0, f], [r, f], [r, s1 - fitE], [r + fitE, s1], [R - fitE, s1], [R, s1 - fitE], [R, s0]];
+// open both ends
+const fitThroughProf = (s0, s1, R, r) => [[R, s0 + fitE], [R - fitE, s0], [r + fitE, s0], [r, s0 + fitE], [r, s1 - fitE], [r + fitE, s1], [R - fitE, s1], [R, s1 - fitE], [R, s0 + fitE]];
+// solid, closed both ends, with a rounded far end
+const fitClosedProf = (s0, s1, R, dome = 0) => {
+  const p = [[0, s0], [R - fitE, s0], [R, s0 + fitE], [R, s1 - dome]];
+  for (let i = 1; i <= 6; i++) { const a = i/6*Math.PI/2; p.push([R*Math.cos(a), s1 - dome + dome*Math.sin(a)]); }
+  if (!dome) p.splice(-6, 6, [R - fitE, s1], [0, s1]);
+  return p;
+};
+
+/* A screw head flush on the outside of a cylinder: axis along dir, at distance s from at, on the side n. */
+function fitScrew(g, at, dir, s, R, n, rHead = 2.8, m) {
+  const d = new T.Vector3(...dir).normalize(), side = new T.Vector3(...n).normalize();
+  const c = new T.Vector3(...at).addScaledVector(d, s).addScaledVector(side, R);
+  const head = put(g, new T.CylinderGeometry(rHead*FIT_MM, rHead*FIT_MM, .8*FIT_MM, 16), m || fitMat().screw, false);
+  head.position.copy(c.multiplyScalar(FIT_MM));
+  head.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), side);
+  return head;
+}
+// a side square to dir, preferring the given hint
+const fitSide = (dir, hint = [0, 0, 1]) => {
+  const d = new T.Vector3(...dir), h = new T.Vector3(...hint);
+  if (Math.abs(d.dot(h)) > .95) h.set(0, 1, 0);
+  return h.sub(d.clone().multiplyScalar(d.dot(h))).normalize().toArray();
+};
+
+/* One socket arm of a junction, from inside the body (s0) to its mouth, with its grub screws. */
+function fitArm(g, f, p, R, r, s0, cast = true) {
+  const m = fitMat();
+  fitLathe(g, fitSocketProf(s0, p.c2e, R, r, p.c2e - p.depth), p.at, p.dir, cast ? m.cast : m.steel);
+  const sock = Math.min(p.depth, p.c2e - s0), n = fitSide(p.dir, [0, 0, 1]);
+  if (cast) fitScrew(g, p.at, p.dir, p.c2e - Math.min(9, sock/2), R, n);
+  else fitScrew(g, p.at, p.dir, p.c2e - Math.min(7, sock/2), R + .4, n, 2.6, m.steel);   // pressed: cross-head pan screws
+}
+function fitThroughArm(g, p, q, R, r, cast = true) {   // one tube-wide body from port q's mouth to port p's mouth
+  const m = fitMat();
+  fitLathe(g, fitThroughProf(-q.c2e, p.c2e, R, r), p.at, p.dir, cast ? m.cast : m.steel);
+  const n = fitSide(p.dir, [0, 0, 1]);
+  [p.c2e - 9, -q.c2e + 9].forEach(s => fitScrew(g, p.at, p.dir, s, R, n, cast ? 2.8 : 2.6, cast ? m.screw : m.steel));
+}
+
+/* Plates for bases and brackets: underside at y = 0. */
+function fitPlate(g, plate, t, holeR = 3.2) {
+  const m = fitMat(), v = x => Array.isArray(x) ? x[0] : x;
+  let holes;
+  if (plate.shape === 'round') {
+    const d = v(plate.d), rc = Math.min(v(plate.circle), d - 14)/2;
+    const disk = put(g, new T.CylinderGeometry(d/2*FIT_MM, d/2*FIT_MM, t*FIT_MM, 48), m.cast); disk.position.y = t/2*FIT_MM;
+    holes = [0, 1, 2].map(i => { const a = Math.PI/6 + i*2*Math.PI/3; return [rc*Math.cos(a), rc*Math.sin(a)]; });   // three screws, one at the back
+    holes = holes.map(([x, z]) => [-x, z]);
+  } else {
+    const l = v(plate.l), w = v(plate.w), hx = v(plate.hx), hz = v(plate.hz);
+    const geo = new T.ExtrudeGeometry(roundRect(l*FIT_MM, w*FIT_MM, 5*FIT_MM), { depth: t*FIT_MM, bevelEnabled: false, curveSegments: 6 });
+    geo.rotateX(Math.PI/2); geo.translate(0, t*FIT_MM, 0); put(g, geo, m.cast);
+    holes = plate.holes === 2 ? [[-l/2 + 8, -hz/2], [-l/2 + 8, hz/2]] : [[-hx/2, -hz/2], [-hx/2, hz/2], [hx/2, -hz/2], [hx/2, hz/2]];
+  }
+  holes.forEach(([x, z]) => {   // countersunk screw holes, drawn as dark rings on the top
+    const h = put(g, new T.CylinderGeometry(holeR*FIT_MM, holeR*1.6*FIT_MM, .6*FIT_MM, 20), m.hole, false);
+    h.position.set(x*FIT_MM, (t + .05)*FIT_MM, z*FIT_MM);
+  });
+}
+
+/* A socket rising from a plate at any angle: built as a straight arm, then everything below the plate's top is
+   pressed onto it, which gives the flared foot the castings have. */
+function fitBaseSocket(g, p, R, r, t) {
+  const a = Math.asin(p.dir[1]), s0 = (t - R*Math.cos(a))/Math.sin(a) - 1;
+  const mesh = fitLathe(g, fitSocketProf(Math.min(0, s0), p.c2e, R, r, p.c2e - p.depth), p.at, p.dir, fitMat().cast, 48);
+  const pos = mesh.geometry.attributes.position, top = t*FIT_MM;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) < top) pos.setY(i, top);
+  pos.needsUpdate = true; mesh.geometry.computeVertexNormals();
+  fitScrew(g, p.at, p.dir, p.c2e - 10, R, fitSide(p.dir, [0, 0, 1]));
+}
+
+/* ---------- the builder ---------- */
+function buildFitting(f) {
+  const g = new T.Group(); g.name = f.id; g.userData.fitting = f;
+  const m = fitMat(), v = k => fitV(f, k), r = v('bore')/2, cast = f.family !== 'pressed';
+  const R = (v('od') || FIT_OD[f.family === 'pressed' ? 'pressed' : 'cast'][f.size])/2, Rs = (FIT_OD.split[f.size])/2;
+  const port = n => f.ports.find(p => p.name === n), sphere = rad => {
+    const s = put(g, new T.SphereGeometry(rad*FIT_MM, 40, 20), cast ? m.cast : m.steel); return s;
+  };
+  switch (f.type) {
+    case 'elbow': case 'corner': case 'cross':
+      sphere(R); f.ports.forEach(p => fitArm(g, f, p, R, r, 0, cast)); break;
+    case 'coupler': { const a = port('a'), b = port('b');
+      fitLathe(g, fitThroughProf(-a.c2e, b.c2e, R, r), [0, 0, 0], [1, 0, 0], cast ? m.cast : m.steel);
+      [-1, 1].forEach(sg => [9, cast ? 20 : 9].forEach((s, i) => { if (cast || i === 0) fitScrew(g, [0, 0, 0], [sg, 0, 0], (sg > 0 ? b : a).c2e - (cast ? s : 11.5), R, [0, 0, 1], cast ? 2.8 : 2.6, cast ? m.screw : m.steel); }));
+      break; }
+    case 'tee': case 'tee60': case 'fourway3d': {
+      const run = port('run'), runB = port('runB'), Rr = f.split ? Rs : R;
+      fitThroughArm(g, run, runB, Rr, r, cast);
+      const branches = f.ports.filter(p => p.kind === 'socket');
+      branches.forEach(p => fitArm(g, f, p, f.type === 'tee60' || f.split ? (cast ? FIT_OD.cast[f.size]/2 : R) : R, r, r/Math.max(.5, p.dir[1] || 1)*.9, cast));
+      if (f.split) {   // the run is split lengthwise on the side away from the branch, closed by a cap screw
+        const line = put(g, new T.BoxGeometry(run.c2e*2*FIT_MM, .9*FIT_MM, 1.2*FIT_MM), m.hole, false); line.position.set(0, -Rr*FIT_MM, 0);
+        const boss = put(g, new T.CylinderGeometry(4.5*FIT_MM, 4.5*FIT_MM, 6*FIT_MM, 20), m.cast); boss.rotation.x = Math.PI/2; boss.position.set(0, -(Rr - 5)*FIT_MM, (Rr + 1)*FIT_MM);
+        const head = put(g, new T.CylinderGeometry(3.6*FIT_MM, 3.6*FIT_MM, 2*FIT_MM, 16), m.screw, false); head.rotation.x = Math.PI/2; head.position.set(0, -(Rr - 5)*FIT_MM, (Rr + 4.5)*FIT_MM);
+        if (f.hinged) { const kn = put(g, new T.CylinderGeometry(3*FIT_MM, 3*FIT_MM, run.c2e*1.6*FIT_MM, 16), m.cast); kn.rotation.z = Math.PI/2; kn.position.set(0, -(Rr - 2)*FIT_MM, -(Rr + .5)*FIT_MM); }
+      }
+      break; }
+    case 'base': fitPlate(g, f.plate, v('t')); fitBaseSocket(g, f.ports[0], R, r, v('t')); break;
+    case 'saddle': {
+      const p = port('run'), q = port('runB'), t = FIT_OD.plate[f.size], L = v('length'), W = v('width'), y = p.at[1];
+      fitPlate(g, { shape: 'rect', l: L, w: W, holes: 4, hx: L - 14, hz: W - 12 }, t);
+      fitThroughArm(g, p, q, R, r);
+      box(g, [0, (t + y)/2*FIT_MM, 0], [L*FIT_MM, (y - t)*FIT_MM, R*1.3*FIT_MM], m.cast);
+      break; }
+    case 'bracket': {
+      const p = port('run'), q = port('runB'), t = FIT_OD.plate[f.size], Rg = (v('ringOD') || FIT_OD.cast[f.size])/2, y = p.at[1];
+      const L = v('ringLen'), pl = Math.max(v('plateL'), v('plateW')), pw = Math.min(v('plateL'), v('plateW'));
+      fitPlate(g, { shape: 'rect', l: pl, w: pw, holes: 4, hx: v('holes'), hz: 0 }, t);
+      rod(g, [0, t*FIT_MM, 0], [0, (y - Rg + 2)*FIT_MM, 0], (f.size === 25 ? 6 : 8)*FIT_MM, m.cast, 20, (f.size === 25 ? 4.5 : 6)*FIT_MM);
+      if (q) fitLathe(g, fitThroughProf(-L/2, L/2, Rg, r), p.at, [1, 0, 0], m.cast);
+      else fitLathe(g, fitSocketProf(-L/2, L/2, Rg, r, L/2 - p.depth), p.at, [1, 0, 0], m.cast);
+      if (!q) fitLathe(g, [[0, -L/2 - 3], [Rg - 4, -L/2 - 2.2], [Rg, -L/2]], p.at, [1, 0, 0], m.cast);   // domed closed end
+      fitScrew(g, p.at, [1, 0, 0], 0, Rg, [0, 0, 1]);
+      break; }
+    case 'jaw': {
+      const W = v('width'), Rg = r + 3.5, tab = port('tab'), gap = 6, cheek = 4.5;
+      fitLathe(g, fitThroughProf(-W/2, W/2, Rg, r), [0, 0, 0], [1, 0, 0], m.cast);
+      [-1, 1].forEach(sg => {   // two cheeks running out from the ring to the jaw's end, with the pin between them
+        const geo = new T.ExtrudeGeometry(roundRect(W*.72*FIT_MM, (tab.c2e - Rg*.4)*FIT_MM, 7*FIT_MM), { depth: cheek*FIT_MM, bevelEnabled: false });
+        geo.translate(0, -(Rg*.4 + (tab.c2e - Rg*.4)/2)*FIT_MM, sg > 0 ? gap/2*FIT_MM : -(gap/2 + cheek)*FIT_MM); put(g, geo, m.cast);
+      });
+      const pin = put(g, new T.CylinderGeometry(2.6*FIT_MM, 2.6*FIT_MM, (gap + 2*cheek + 2)*FIT_MM, 16), m.steel); pin.rotation.x = Math.PI/2; pin.position.set(0, -(tab.c2e - 6)*FIT_MM, 0);
+      const slot = put(g, new T.CylinderGeometry(4.5*FIT_MM, 4.5*FIT_MM, 1.6*FIT_MM, 20), m.cast); slot.rotation.x = Math.PI/2; slot.position.set(0, -(tab.c2e - 6)*FIT_MM, (gap/2 + cheek + 1)*FIT_MM);
+      fitScrew(g, [0, 0, 0], [0, -1, 0], Rg + 7, 2.2, [0, 0, 1], 3.2);   // hex set screw that locks the ring on the tube
+      if (f.hinged) { const kn = put(g, new T.CylinderGeometry(2.5*FIT_MM, 2.5*FIT_MM, W*FIT_MM, 16), m.cast); kn.rotation.z = Math.PI/2; kn.position.set(0, Rg*FIT_MM, 0); }
+      break; }
+    case 'eyeEnd': {
+      const L = v('length'), s = v('sock') + 3, th = v('tab'), Rc = r + 2.2;
+      fitLathe(g, [[0, s], [r, s], [r, fitE], [r + fitE, 0], [Rc - fitE, 0], [Rc, fitE], [Rc, s - 4], [Rc - 4, s], [6, s + 2], [0, s + 2]], [0, 0, 0], [1, 0, 0], m.cast);
+      const ty = new T.Shape(); ty.moveTo(s - 2, -7); ty.lineTo(L - 7, -7); ty.absarc(L - 7, 0, 7, -Math.PI/2, Math.PI/2, false); ty.lineTo(s - 2, 7); ty.lineTo(s - 2, -7);
+      const hole = new T.Path(); hole.absarc(L - 7, 0, 3.2, 0, Math.PI*2, true); ty.holes.push(hole);
+      const geo = new T.ExtrudeGeometry(ty, { depth: th, bevelEnabled: false, curveSegments: 16 }); geo.translate(0, 0, -th/2); geo.scale(FIT_MM, FIT_MM, FIT_MM); put(g, geo, m.cast);
+      fitScrew(g, [0, 0, 0], [1, 0, 0], v('screwAt'), Rc, [0, 1, 0], 2);
+      break; }
+    case 'swivel': {
+      const a = port('a'), b = port('b'), Ro = R;
+      fitLathe(g, fitSocketProf(-1.5, b.c2e, Ro, r, b.c2e - b.depth + 1.5), [0, 0, 0], [1, 0, 0], m.cast);
+      fitLathe(g, fitSocketProf(-1.5, a.c2e, Ro, r, a.c2e - a.depth + 1.5), [0, 0, 0], [-1, 0, 0], m.cast);
+      const split = put(g, new T.CylinderGeometry((Ro + .2)*FIT_MM, (Ro + .2)*FIT_MM, .8*FIT_MM, 40, 1, true), m.hole, false); split.rotation.z = Math.PI/2 - .5;   // slanted split
+      const ring = put(g, new T.TorusGeometry(9*FIT_MM, 1.1*FIT_MM, 10, 32), m.steel); ring.position.set(0, -(Ro + 9)*FIT_MM, 0);
+      const pin = put(g, new T.CylinderGeometry(2*FIT_MM, 2*FIT_MM, 12*FIT_MM, 12), m.steel); pin.position.set(0, -(Ro + 2)*FIT_MM, 0);
+      break; }
+    case 'swivelSide': {
+      f.ports.forEach(p => fitLathe(g, fitSocketProf(-6, p.c2e, Rs - 1, r, p.c2e - p.depth), p.at, p.dir, m.cast));
+      const z = Math.abs(f.ports[0].at[2]), piv = put(g, new T.CylinderGeometry(6*FIT_MM, 6*FIT_MM, 2*z*FIT_MM, 20), m.cast);
+      piv.rotation.x = Math.PI/2; piv.position.set(-2*FIT_MM, -(Rs - 6)*FIT_MM, 0);
+      break; }
+    default: throw new Error('no shape for ' + f.type);
+  }
+  g.userData.ports = fitPortsM(f);
+  return g;
+}
+
+/* ===== Fittings, part 3: the library viewer =====
+   A "Fittings" button in the view bar hides the boat and shows one fitting at a time, life size, with its ports,
+   the seller's drawn numbers and where they came from. "Side by side" lines up every seller's version of the
+   same part in the chosen size, because their drawings differ by several millimetres. A link such as
+   #fit=tee90-32-luban opens one fitting. Nothing here is built until the button is pressed. */
+(function fittingsViewer() {
+  const A = window.alizee, HOME = [0, 1.2, 0];
+  const GROUPS = [
+    ['elbow', 'Elbows'], ['tee', 'Tees'], ['tee60', '60° tees and Y'], ['corner', 'Corners'], ['cross', 'Crosses'],
+    ['fourway3d', '3D 4-ways'], ['coupler', 'Couplers'], ['base', 'Bases'], ['saddle', 'Saddles'], ['bracket', 'Brackets'],
+    ['jaw', 'Jaw slides'], ['eyeEnd', 'Eye ends'], ['swivel', 'Swivels'],
+  ];
+  const groupOf = f => f.type === 'swivelSide' ? 'swivel' : f.type;
+  const state = { size: 25, group: 'elbow', id: null, ports: true, tubes: false, side: false };
+  let on = false, saved = null, lib = null, extra = [];   // extra: materials made here, freed on leaving (the fitting materials are shared)
+
+  /* ---------- Panel ---------- */
+  const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'fitPanel'; panel.open = true; panel.hidden = true;
+  panel.innerHTML = `<summary>Fittings <span id="fitCurrent"></span></summary><div class="arch-body">
+    <fieldset class="seg"><legend>Tube</legend><div id="fitSizePick"></div></fieldset>
+    <label class="fit-type">Kind of fitting <select id="fitGroup"></select></label>
+    <fieldset class="pick fit-list" id="fitPick"><legend>Fitting</legend></fieldset>
+    <fieldset class="seg"><legend>Show</legend><div id="fitShowPick" class="chips"></div></fieldset>
+    <div class="stats" id="fitStats" aria-live="polite"></div>
+    <p class="fine">Green dot: where the tube enters. Red dot: where its end stops. Blue: a tab for a pin or strap. Numbers are the seller's drawing <b>L</b>, an estimate <b>E</b> or measured on a part in hand <b>M</b>.</p>
+</div>`;
+  document.body.append(panel);
+  const st = document.createElement('style');
+  st.textContent = `.fit-type{display:flex;flex-direction:column;gap:4px;margin:10px 2px 0;font-size:12px;font-weight:600;color:var(--ink2)}
+.fit-type select{font:500 13.5px inherit;font-family:inherit;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+.fit-list{grid-template-columns:1fr;margin-top:8px}.fit-list label{justify-content:space-between}.fit-list small{font-size:11.5px;opacity:.75;text-align:right}
+.fit-tag{display:inline-block;min-width:15px;margin-left:5px;padding:0 3px;border-radius:4px;font-size:10.5px;font-weight:700;text-align:center;background:rgba(20,39,95,.1);color:var(--ink2)}
+.fit-tag.E{background:#f6dccb;color:#93400f}.fit-tag.M{background:#cfe9d6;color:#1d6a33}
+.stats a{color:var(--focus)}.fit-ports{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.fit-ports th{text-align:left;font-weight:600;color:var(--ink2);padding:3px 2px}.fit-ports td{padding:3px 2px;border-top:1px solid var(--line)}
+.fit-ports td:nth-child(n+2):nth-child(-n+3),.fit-ports th:nth-child(n+2):nth-child(-n+3){text-align:right}`;
+  document.head.append(st);
+
+  const seg = (host, name, opts, get, set, type = 'radio') => opts.forEach(([v, label]) => {
+    const l = document.createElement('label'), i = document.createElement('input'); i.type = type; i.name = name; i.value = v;
+    i.checked = type === 'radio' ? get() === v : !!state[v];
+    i.addEventListener('change', () => set(v, i.checked)); l.append(i, document.createTextNode(label)); host.append(l);
+  });
+  seg(panel.querySelector('#fitSizePick'), 'fitSize', [[25, '25 mm'], [32, '32 mm']], () => state.size, v => { state.size = v; state.id = null; fillList(); show(); });
+  seg(panel.querySelector('#fitShowPick'), 'fitShow', [['ports', 'Ports'], ['tubes', 'Tubes in ports'], ['side', 'Side by side']], null,
+    (k, c) => { state[k] = c; show(); }, 'checkbox');
+  const sel = panel.querySelector('#fitGroup');
+  GROUPS.forEach(([g]) => { const o = document.createElement('option'); o.value = g; sel.append(o); });
+  const counts = () => GROUPS.forEach(([g, label], i) => { sel.options[i].textContent = `${label} (${FITTINGS.filter(f => groupOf(f) === g && f.size === state.size).length})`; });
+  sel.addEventListener('change', () => { state.group = sel.value; state.id = null; fillList(); show(); });
+
+  const listed = () => FITTINGS.filter(f => groupOf(f) === state.group && f.size === state.size);
+  function fillList() {
+    counts();
+    const host = panel.querySelector('#fitPick'); host.querySelectorAll('label, p').forEach(n => n.remove());
+    const fs = listed();
+    if (!fs.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = `None found for ${state.size} mm tube.`; host.append(p); return; }
+    if (!fs.some(f => f.id === state.id)) state.id = fs[0].id;
+    fs.forEach(f => {
+      const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('small');
+      i.type = 'radio'; i.name = 'fitId'; i.value = f.id; i.checked = f.id === state.id;
+      i.addEventListener('change', () => { state.id = f.id; show(); });
+      s.textContent = f.family + (f.estimated.length ? ', est.' : '');
+      const span = document.createElement('span'); span.style.cssText = 'display:flex;gap:7px;align-items:center'; span.append(i, document.createTextNode(f.id));
+      l.append(span, s); host.append(l);
+    });
+  }
+
+  /* ---------- 3D ---------- */
+  const material = (o) => { const m = new T.MeshBasicMaterial(o); extra.push(m); return m; };
+  function marks(f) {
+    const g = new T.Group(), ps = fitPortsM(f);
+    const green = material({ color: 0x18a050, depthTest: false }), red = material({ color: 0xd03020, depthTest: false }), blue = material({ color: 0x2050d0, depthTest: false });
+    const lineG = new T.LineBasicMaterial({ color: 0x18a050, depthTest: false }), lineB = new T.LineBasicMaterial({ color: 0x2050d0, depthTest: false }); extra.push(lineG, lineB);
+    const dot = (q, m) => { const s = new T.Mesh(new T.SphereGeometry(.0018, 10, 6), m); s.position.set(...q); s.renderOrder = 9; g.add(s); };
+    ps.forEach(p => {
+      if (p.kind === 'socket' || p.kind === 'through') { dot(p.mouth, green); dot(p.stop, red); }
+      if (p.kind === 'tab') dot(p.mouth, blue);
+      const out = p.mouth.map((v, i) => v + p.dir[i]*.014), ln = new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(...p.mouth), new T.Vector3(...out)]), p.kind === 'tab' ? lineB : lineG);
+      ln.renderOrder = 9; g.add(ln);
+    });
+    return g;
+  }
+  function tubes(f) {   // a short glassy tube stub sitting where a real tube would, so the fit can be judged
+    const g = new T.Group(), m = material({ color: 0x8fb4d8, transparent: true, opacity: .32, depthWrite: false }), R = f.size/2*FIT_MM, stub = .05, up = new T.Vector3(0, 1, 0);
+    fitPortsM(f).forEach(p => {
+      if (p.kind === 'tab') return;
+      const d = new T.Vector3(...p.dir), a = p.kind === 'clamp' ? new T.Vector3(...p.at).addScaledVector(d, -p.c2e - stub) : new T.Vector3(...p.stop);
+      const b = new T.Vector3(...p.mouth).addScaledVector(d, stub), len = a.distanceTo(b);
+      const c = new T.Mesh(new T.CylinderGeometry(R, R, len, 32, 1, true), m);
+      c.position.copy(a).add(b).multiplyScalar(.5); c.quaternion.setFromUnitVectors(up, d); g.add(c);
+    });
+    return g;
+  }
+  function nameTag(text, bold, width) {   // the id under each part when they stand side by side
+    const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = 512; cv.height = 64;
+    x.font = `${bold ? 700 : 500} 38px system-ui, sans-serif`; const w = Math.min(500, x.measureText(text).width + 40);
+    x.fillStyle = bold ? '#14275f' : 'rgba(247,249,250,.92)'; x.beginPath(); x.roundRect ? x.roundRect(256 - w/2, 4, w, 56, 28) : x.rect(256 - w/2, 4, w, 56); x.fill();
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = bold ? '#fff' : '#14275f'; x.fillText(text, 256, 34);
+    const tex = new T.CanvasTexture(cv), m = new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true }); extra.push(m, tex);
+    const sp = new T.Sprite(m); sp.scale.set(width, width/8, 1); sp.renderOrder = 10; return sp;
+  }
+  function piece(f) {
+    const g = buildFitting(f); g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    if (state.ports) g.add(marks(f)); if (state.tubes) g.add(tubes(f));
+    return g;
+  }
+  function clear() {
+    if (!lib) return;
+    lib.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    extra.forEach(m => m.dispose()); extra = [];
+    A.scene.remove(lib); lib = null;
+  }
+  function show(keepView) {
+    panel.querySelector('#fitCurrent').textContent = state.id || '';
+    if (!on) return;
+    clear(); fillStats();
+    const f = fitById(state.id); if (!f) { A.wake(); return; }
+    lib = new T.Group(); lib.position.set(...HOME); A.scene.add(lib);
+    const fs = state.side ? listed() : [f], parts = fs.map(piece), boxes = parts.map(p => new T.Box3().setFromObject(p));
+    const gap = .03, widths = boxes.map(b => b.max.x - b.min.x), total = widths.reduce((s, w) => s + w, 0) + gap*(fs.length - 1);
+    let x = -total/2, focus = null;
+    parts.forEach((p, i) => {   // stand each on the same floor, side by side along x, ids underneath
+      const b = boxes[i]; p.position.set(x - b.min.x, -b.min.y, -(b.min.z + b.max.z)/2); x += widths[i] + gap;
+      lib.add(p); if (fs[i].id === f.id) focus = { p, b };
+      if (state.side) { const n = nameTag(fs[i].id, fs[i].id === f.id, Math.max(...widths) + gap); n.position.set(p.position.x + (b.min.x + b.max.x)/2, -(Math.max(...widths) + gap)/12, 0); lib.add(n); }
+    });
+    const sz = focus.b.getSize(new T.Vector3()), big = Math.max(sz.x, sz.y, sz.z);
+    const c = focus.p.position.clone().add(focus.b.getCenter(new T.Vector3())).add(new T.Vector3(...HOME));
+    const r = state.side ? Math.max(big*5.5, total*1.6) : big*5.5;
+    if (!keepView) Object.assign(A.view, { tx: state.side ? HOME[0] + total*.2 : c.x, ty: c.y, tz: c.z, r, th: state.side ? .22 : .7, ph: state.side ? 1.25 : 1.12 });
+    Object.assign(A.view, { ortho: false, fov: 30, near: .005, rMin: .04, phMax: 3.05 });
+    A.renderer.shadowMap.needsUpdate = true; A.wake();
+  }
+
+  /* ---------- Numbers ---------- */
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const tag = t => `<span class="fit-tag ${t}">${t}</span>`;
+  const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  function fillStats() {
+    const f = fitById(state.id), host = panel.querySelector('#fitStats');
+    if (!f) { host.innerHTML = ''; return; }
+    const drawn = Object.entries(f.drawn).map(([k, [v, t]]) => row(esc(k), `${v}${k === 'angle' ? '°' : ' mm'}${tag(t)}`)).join('');
+    const pl = f.plate ? Object.entries(f.plate).filter(([k]) => k !== 'shape').map(([k, v]) => Array.isArray(v) ? row('plate ' + esc(k), `${v[0]} mm${tag(v[1])}`) : row('plate ' + esc(k), esc(v))).join('') : '';
+    const ports = f.ports.map(p => `<tr><td>${esc(p.name)}</td><td>${p.c2e.toFixed(1)}</td><td>${p.kind === 'socket' || p.kind === 'through' ? p.depth.toFixed(1) : '–'}</td><td>${p.kind}</td></tr>`).join('');
+    host.innerHTML = `<h2>Listing</h2><dl>${row('Seller', `<a href="${f.url}" target="_blank" rel="noopener">${f.listing}</a>`)}${row('Option', esc(f.variant))}${row('Kind', esc(f.family) + (f.angle ? `, ${f.angle}°` : '') + (f.hand ? `, ${esc(f.hand)}` : ''))}
+      ${f.fix ? row('Fixing', esc(f.fix)) : ''}${f.g ? row('Weight', f.g + ' g') : ''}</dl>
+      <h2>Drawn sizes</h2><dl>${drawn}${pl}</dl>
+      <h2>Ports, mm</h2><table class="fit-ports"><tr><th>port</th><th>mouth</th><th>tube in</th><th>kind</th></tr>${ports}</table>
+      <p class="note">Mouth: from the fitting's origin to where the tube enters. Tube in: how far it goes in. Cut a tube to the distance between two origins less (mouth − tube in) at each end.</p>
+      ${FIT_RULES[f.type] ? `<p class="fine">${esc(FIT_RULES[f.type])}</p>` : ''}${f.note ? `<p class="fine">${esc(f.note)}</p>` : ''}`;
+  }
+
+  /* ---------- Mode ---------- */
+  function enter() {
+    document.dispatchEvent(new CustomEvent('alizee:mode', { detail: 'fittings' }));
+    on = true; btn.setAttribute('aria-pressed', 'true');
+    saved = { boat: boat.visible, water: A.water.visible, ground: A.ground.visible };
+    boat.visible = false; A.water.visible = false; A.ground.visible = false;
+    document.getElementById('archPanel').hidden = true; panel.hidden = false;
+    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    fillList(); show();
+  }
+  function leave() {
+    if (!on) return; on = false; btn.setAttribute('aria-pressed', 'false');
+    clear(); boat.visible = saved.boat; A.water.visible = saved.water; A.ground.visible = saved.ground;
+    panel.hidden = true; document.getElementById('archPanel').hidden = false;
+    A.setView('hero', true); A.renderer.shadowMap.needsUpdate = true; A.wake();
+  }
+  document.addEventListener('alizee:mode', e => { if (e.detail !== 'fittings') leave(); });
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (on) leave(); }, true));   // capture: restore the boat before the view moves
+
+  const btn = document.createElement('button'); btn.textContent = 'Fittings'; btn.setAttribute('aria-pressed', 'false');
+  btn.addEventListener('click', () => { if (on) leave(); else enter(); });
+  const bar = document.querySelector('.bar'), grp = [...bar.querySelectorAll('.group')].find(g => g.getAttribute('aria-label') === 'Sea trial');
+  if (grp) grp.append(btn); else { const g = document.createElement('div'); g.className = 'group'; g.append(btn); bar.append(g); }
+
+  function open(id) {
+    const f = fitById(id); if (!f) return false;
+    Object.assign(state, { size: f.size, group: groupOf(f), id: f.id }); sel.value = state.group;
+    panel.querySelectorAll('input[name=fitSize]').forEach(i => { i.checked = +i.value === f.size; });
+    if (on) { fillList(); show(); } else enter();
+    return true;
+  }
+  const h = new URLSearchParams(location.hash.slice(1)).get('fit'); if (h) open(h);
+  A.fittings = { enter, leave, open, ids: () => FITTINGS.map(f => f.id), get shown() { return on ? state.id : null; } };
+})();
+
+/* ===== Fittings, part 4: an arch built from fittings and tubes =====
+   fitAssemble(members, supports, size) takes a frame as pipe centrelines in metres (the arch designs' `members`, each a list
+   of points) and its feet, and works out how to build it from the catalogued fittings:
+     1. joints: pipe ends that meet, an end landing on another pipe, pipes crossing, and feet on the deck or transom
+     2. at each joint, the fitting whose ports line up with the pipes (within tolDeg); where none fits all of them, the
+        best fitting for some, and the others pinned on with a jaw slide and an eye end next to it
+     3. tubes: a straight pipe stays one tube through a joint it passes (tee runs, jaw slides) as long as that keeps it
+        within maxTube. Longer pipes are cut at such joints rather than joined with couplers; a coupler is used only where
+        a single pipe between joints is longer than maxTube, and is reported
+     4. cut lengths, stock bars and a bill of materials, with every problem found listed in `issues`
+   Nothing here needs a page, so it can be checked in Node. fitAssemblyMesh() makes the 3D model of the result. */
+const FIT_ASM = {
+  maxTube: 2.0,       // [M] longest tube the owner can get, m
+  kerf: 0.003,        // saw cut, m
+  tolDeg: 3,          // how far a pipe may be off a fitting's port direction and still go in, degrees [E]
+  nodeTol: 0.015,     // pipe ends this close to each other or to another pipe meet there, m
+  minCut: 0.03,       // shortest tube worth cutting, m
+  jawGap: 0.01,       // clear space between a junction fitting and a jaw slide beside it, m
+  slideMax: 0.15,     // furthest a tee or Y let into a tube may sit from the joint as designed, m; further is a change of design
+  swivel: [90, 180],  // angle between the two tubes an inline swivel joint can take, degrees [E]
+  skip: ['jaw', 'eyeEnd', 'swivelSide'],   // used only in pairs (jaw slide + eye end), or for folding frames
+  // a pad made to fit between the curved transom and a base: back shaped to the transom, front flat and tilted so a catalogued base angle fits [E]
+  pad: { maxDeg: 40, minT: 0.012, flatMinT: 0.004, margin: 0.010 },   // steepest wedge, thinnest edge (a flat pad on the transom: thinnest edge), and how far the pad stands out past the base plate, m
+  // what holds a tube in a socket, N along the tube [E]: an M6 cup-point grub screw on 2 mm 316 tube slips well below its rating on solid shaft;
+  // a split fitting clamps the tube with its cap screws; an M6 bolt through fitting and tube bears on the 2 mm wall. Twist held = force x tube radius.
+  grip: { grub: 1000, split: 2500, bolt: 6000, pin: 6000 },   // pin: the bolt through a jaw slide and eye end, in shear [E]
+};
+
+/* ---------- vectors as [x, y, z] ---------- */
+const fa = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, k) => [a[0]*k, a[1]*k, a[2]*k], dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]), dist: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; },
+  ang: (a, b) => Math.acos(Math.max(-1, Math.min(1, fa.dot(fa.norm(a), fa.norm(b)))))*180/Math.PI,
+};
+/* A turn that takes local directions p1 (and p2) onto world directions a1 (and a2). Without a second direction the roll is free. */
+function fitBasis(a, b) {
+  const e1 = fa.norm(a), t = b && fa.len(fa.cross(e1, fa.norm(b))) > 1e-6 ? b : (Math.abs(e1[1]) < .9 ? [0, 1, 0] : [1, 0, 0]);
+  const e3 = fa.norm(fa.cross(e1, t)); return [e1, fa.cross(e3, e1), e3];
+}
+function fitRot(p1, p2, a1, a2) {
+  const P = fitBasis(p1, p2), A = fitBasis(a1, a2);
+  return { P, A, apply: v => { const c = P.map(e => fa.dot(e, v)); return [0, 1, 2].map(i => A[0][i]*c[0] + A[1][i]*c[1] + A[2][i]*c[2]); } };
+}
+
+/* A fitting's ports in metres, plus its mounting plate as a port of kind 'plate' pointing away from the surface it sits on. */
+const fitShapes = {};
+function fitShape(f) {
+  if (fitShapes[f.id]) return fitShapes[f.id];
+  const ports = fitPortsM(f);
+  if (['base', 'saddle', 'bracket'].includes(f.type)) ports.push({ name: 'plate', kind: 'plate', dir: [0, 1, 0], at: [0, 0, 0], c2e: 0, depth: 0 });
+  return fitShapes[f.id] = ports;
+}
+/* Best way to put a fitting's ports onto the arms at a joint: every port used, plates only on surfaces. */
+function fitMatch(arms, ports, tol) {
+  const n = arms.length; if (ports.length !== n) return null;
+  let best = null, j = -1;
+  for (let q = 1; q < n; q++) { const a = fa.ang(arms[0].dir, arms[q].dir); if (a > 10 && a < 170) { j = q; break; } }
+  const test = map => {
+    const P1 = ports[map[0]].dir, A1 = arms[0].dir;
+    if (j >= 0 && Math.abs(fa.ang(P1, ports[map[j]].dir) - fa.ang(A1, arms[j].dir)) > tol) return;
+    const R = j >= 0 ? fitRot(P1, ports[map[j]].dir, A1, arms[j].dir) : fitRot(P1, null, A1, null);
+    let err = 0; for (let k = 0; k < n && err <= tol; k++) err = Math.max(err, fa.ang(R.apply(ports[map[k]].dir), arms[k].dir));
+    if (err <= tol && (!best || err < best.err)) best = { R, map: map.slice(), err };
+  };
+  const used = [], map = [];
+  const perm = k => {
+    if (k === n) return test(map);
+    for (let i = 0; i < n; i++) if (!used[i] && (ports[i].kind === 'plate') === (arms[k].kind === 'plate')) { used[i] = true; map[k] = i; perm(k + 1); used[i] = false; }
+  };
+  perm(0); return best;
+}
+const FIT_FAMILY_RANK = { cast: 0, pressed: 2 };
+function fitCandidates(arms, size, tol) {
+  const out = [], passing = arms.length === 2 && arms[0].pair === arms[1];   // one pipe running on: never cut it to put a coupler or swivel in
+  for (const f of FITTINGS) {
+    if (f.size !== size || FIT_ASM.skip.includes(f.type) || passing && (f.type === 'coupler' || f.type === 'swivel')) continue;
+    const ports = fitShape(f); if (ports.length !== arms.length) continue;
+    if (f.type === 'swivel') {   // an inline swivel bends to any angle in its range, in any plane
+      const a = fa.ang(arms[0].dir, arms[1].dir);
+      if (arms.some(x => x.kind === 'plate') || a < FIT_ASM.swivel[0] - tol || a > 180 - tol) continue;   // straight: a coupler does it
+      out.push({ f, R: fitRot(ports[0].dir, null, arms[0].dir, null), map: [0, 1], err: 0, adjustable: true, score: 30 + f.estimated.length*.5 });
+      continue;
+    }
+    const m = fitMatch(arms, ports, tol); if (!m) continue;
+    out.push(Object.assign({ f, score: (FIT_FAMILY_RANK[f.family] ?? 1)*10 + (f.split ? 3 : 0) + (f.hinged ? 5 : 0) + f.estimated.length*.5 + m.err*.3 }, m));
+  }
+  return out.sort((a, b) => a.score - b.score);
+}
+/* The nearest thing to a fit, for telling what would have to change. */
+function fitNearest(arms, size) {
+  let best = null; const plate = arms.some(a => a.kind === 'plate');
+  for (const f of FITTINGS) {
+    if (f.size !== size || FIT_ASM.skip.includes(f.type) || f.type === 'swivel' || plate && f.type !== 'base') continue;
+    const ports = fitShape(f); if (ports.length !== arms.length) continue;
+    const m = fitMatch(arms, ports, 180); if (m && (!best || m.err < best.err)) best = { f, err: m.err };
+  }
+  return best;
+}
+const fitPick = (size, type, pref) => FITTINGS.filter(f => f.size === size && f.type === type).sort((a, b) => (pref && pref(b) - pref(a)) || a.estimated.length - b.estimated.length)[0];
+
+/* ---------- the frame as pipes and joints ---------- */
+function fitAssemble(members, supports, size, opt = {}) {
+  const o = Object.assign({}, FIT_ASM, opt), tol = o.nodeTol, issues = [], notes = [];
+  const M = members.map((pts, i) => {   // opt.sizes: a tube size per member, mm, where the frame mixes sizes
+    const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + fa.dist(pts[k], pts[k - 1]));
+    return { i, pts, cum, len: cum[cum.length - 1], size: (o.sizes && o.sizes[i]) || size };
+  }).filter(m => m.len > 1e-4);
+  const seg = (m, s) => { let k = 0; while (k < m.pts.length - 2 && m.cum[k + 1] < s) k++; return k; };
+  const pointAt = (m, s) => { const k = seg(m, s), t = (s - m.cum[k])/((m.cum[k + 1] - m.cum[k]) || 1); return fa.add(m.pts[k], fa.mul(fa.sub(m.pts[k + 1], m.pts[k]), t)); };
+  const dirAt = (m, s, back) => { let k = seg(m, s); if (back && k > 0 && Math.abs(m.cum[k] - s) < 1e-9) k--; return fa.norm(fa.sub(m.pts[k + 1], m.pts[k])); };
+  const project = (m, p) => {
+    let best = { d: Infinity };
+    for (let k = 0; k < m.pts.length - 1; k++) {
+      const a = m.pts[k], ab = fa.sub(m.pts[k + 1], a), L = fa.len(ab), t = Math.max(0, Math.min(L, fa.dot(fa.sub(p, a), ab)/L));
+      const q = fa.add(a, fa.mul(ab, t/L)), d = fa.dist(p, q); if (d < best.d) best = { d, s: m.cum[k] + t, q };
+    }
+    return best;
+  };
+  // where pipes meet: their ends, an end on another pipe, and crossings
+  const stops = [];
+  M.forEach(m => [0, m.len].forEach(s => stops.push({ m, s, p: pointAt(m, s), end: true })));
+  M.forEach(m => [0, m.len].forEach(s => { const p = pointAt(m, s); M.forEach(h => {
+    if (h === m) return; const q = project(h, p); if (q.d < tol && q.s > tol && q.s < h.len - tol) stops.push({ m: h, s: q.s, p: q.q });
+  }); }));
+  for (let a = 0; a < M.length; a++) for (let b = a + 1; b < M.length; b++) for (let i = 0; i < M[a].pts.length - 1; i++) for (let k = 0; k < M[b].pts.length - 1; k++) {
+    const p0 = M[a].pts[i], u = fa.sub(M[a].pts[i + 1], p0), q0 = M[b].pts[k], v = fa.sub(M[b].pts[k + 1], q0), w = fa.sub(p0, q0);
+    const A = fa.dot(u, u), B = fa.dot(u, v), C = fa.dot(v, v), D = fa.dot(u, w), E = fa.dot(v, w), den = A*C - B*B; if (den < 1e-12) continue;
+    const s = (B*E - C*D)/den, t = (A*E - B*D)/den; if (s <= 0 || s >= 1 || t <= 0 || t >= 1) continue;
+    const P = fa.add(p0, fa.mul(u, s)), Q = fa.add(q0, fa.mul(v, t)); if (fa.dist(P, Q) > tol) continue;
+    const sa = M[a].cum[i] + s*Math.sqrt(A), sb = M[b].cum[k] + t*Math.sqrt(C);
+    if (sa > tol && sa < M[a].len - tol && sb > tol && sb < M[b].len - tol) stops.push({ m: M[a], s: sa, p: P }, { m: M[b], s: sb, p: Q });
+  }
+  // joints: stops close together; a joint on a pipe's side sits on that pipe's axis
+  const nodes = [];
+  stops.forEach(st => {
+    let n = nodes.find(q => fa.dist(q.p, st.p) < tol*1.5);
+    if (!n) nodes.push(n = { id: nodes.length, p: st.p, stops: [], arms: [] });
+    if (!st.end) n.p = st.p;
+    if (!n.stops.some(q => q.m === st.m && Math.abs(q.s - st.s) < tol)) n.stops.push(st);
+  });
+  // pieces of pipe between joints
+  const pieces = [];
+  M.forEach(m => {
+    const on = nodes.flatMap(n => n.stops.filter(q => q.m === m).map(q => ({ n, s: q.s }))).sort((a, b) => a.s - b.s);
+    m.pieces = [];
+    for (let k = 0; k < on.length - 1; k++) {
+      const a = on[k], b = on[k + 1]; if (b.s - a.s < 1e-4 || a.n === b.n) continue;
+      const inner = m.pts.filter((_, q) => m.cum[q] > a.s + 1e-6 && m.cum[q] < b.s - 1e-6), pts = [pointAt(m, a.s), ...inner, pointAt(m, b.s)];
+      const pc = { id: pieces.length, m, s0: a.s, s1: b.s, len: b.s - a.s, pts, bent: inner.length > 0 && pts.some((p, q) => q > 0 && q < pts.length - 1 && fa.ang(fa.sub(p, pts[q - 1]), fa.sub(pts[q + 1], p)) > 1) };
+      pc.ends = [{ piece: pc, k: 0, node: a.n, dir: dirAt(m, a.s, false), kind: 'tube', size: m.size }, { piece: pc, k: 1, node: b.n, dir: fa.mul(dirAt(m, b.s, true), -1), kind: 'tube', size: m.size }];
+      pc.ends.forEach(e => e.node.arms.push(e));
+      pieces.push(pc); m.pieces.push(pc);
+    }
+  });
+  // a pipe running through a joint gives a pair of arms that could stay one tube
+  M.forEach(m => m.pieces.forEach((pc, k) => { const nx = m.pieces[k + 1]; if (nx && pc.ends[1].node === nx.ends[0].node) { pc.ends[1].pair = nx.ends[0]; nx.ends[0].pair = pc.ends[1]; } }));
+  // feet: a mounting plate on the deck or transom, facing out of the surface
+  (supports || []).forEach(sp => {
+    let n = null, d = tol*2; nodes.forEach(q => { const e = fa.dist(q.p, sp.p); if (e < d) { d = e; n = q; } });
+    if (!n) { issues.push({ kind: 'foot', p: sp.p, text: `A ${sp.kind} foot is not at the end of a pipe` }); return; }
+    n.plate = { kind: 'plate', dir: fa.norm(sp.normal || [0, 1, 0]), surface: sp.kind };
+  });
+
+  /* ---------- a fitting at every joint ---------- */
+  const place = [], jawOf = z => fitPick(z, 'jaw', f => !f.hinged), eyeOf = z => fitPick(z, 'eyeEnd');
+  const where = p => `${p[2] > .02 ? 'starboard' : p[2] < -.02 ? 'port' : 'centre'}, ${p[0].toFixed(2)} m forward of the transom, ${p[1].toFixed(2)} m above the waterline`;
+  const label = n => n.arms.length + (n.plate ? ` pipe${n.arms.length > 1 ? 's' : ''} and a ${n.plate.surface} plate` : ' pipes');
+  const usePort = (pl, arm, port) => {   // where the tube end sits, and whether a pipe may run straight on through here
+    arm.fit = pl; arm.port = port;
+    arm.endAt = fa.add(fa.add(pl.origin, pl.R.apply(port.at)), fa.mul(arm.dir, port.c2e - port.depth));
+    arm.pass = port.kind === 'through'; arm.joinAt = fa.add(pl.origin, pl.R.apply(port.at));
+  };
+  const fitWhole = (n, arms, c) => {
+    const tubeK = arms.findIndex(a => a.kind === 'tube'), p0 = fitShape(c.f)[c.map[tubeK]];
+    const pl = { kind: 'fitting', f: c.f, R: c.R, node: n, err: c.err, adjustable: !!c.adjustable };
+    pl.origin = fa.sub(n.p, pl.R.apply(p0.at)); place.push(pl);
+    arms.forEach((a, k) => { if (a.kind === 'tube') usePort(pl, a, fitShape(c.f)[c.map[k]]); });
+    return pl;
+  };
+  const farOf = r => { const e = r.piece.ends[1 - r.k]; return e.joinAt || e.node.p; };
+  // tees and Ys that can be let into a tube: their run passes the tube on, their branch takes the pipe
+  const inlineFits = FITTINGS.filter(f => (f.type === 'tee' || f.type === 'tee60') && !f.hinged).map(f => {
+    const ps = fitShape(f), run = ps.find(q => q.name === 'run'), br = ps.find(q => q.kind === 'socket');
+    return run && br && run.kind === 'through' ? { f, size: f.size, run, br, alpha: Math.round(fa.ang(run.dir, br.dir)), score: (FIT_FAMILY_RANK[f.family] ?? 1)*10 + (f.long ? 2 : 0) + f.estimated.length*.5 } : null;
+  }).filter(Boolean);
+  function fitInline(n, r, far, hosts, pl, onHost) {
+    let best = null;
+    hosts.forEach(h => {
+      const u = h.dir, ang = s => fa.ang(u, fa.sub(far, fa.add(n.p, fa.mul(u, s))));
+      inlineFits.forEach(c => {
+        if (c.size !== h.size || c.size !== r.size) return;
+        const s0 = Math.max((pl && h.port ? h.port.c2e : 0) + c.run.c2e + o.jawGap, onHost.has(h) ? onHost.get(h) + c.run.c2e + o.jawGap : 0), s1 = Math.min(h.piece.len - c.run.c2e - .05, o.slideMax);
+        if (s1 <= s0) return;
+        [c.alpha, 180 - c.alpha].forEach(t => {
+          // the first place along the tube where this pipe meets it at exactly t; failing that, the closest within tolerance
+          let lo = s0, flo = ang(lo) - t, hit = null, close = { s: s0, e: Math.abs(flo) };
+          for (let q = s0 + .002; q <= s1 + 1e-9 && hit === null; q += .002) { const fq = ang(q) - t; if (Math.abs(fq) < close.e) close = { s: q, e: Math.abs(fq) }; if (flo === 0 || flo*fq < 0) hit = [lo, q, flo]; else { lo = q; flo = fq; } }
+          let at;
+          if (hit) { let [a, b, fa0] = hit; for (let k = 0; k < 40; k++) { const m = (a + b)/2, fm = ang(m) - t; if (fa0*fm <= 0) b = m; else { a = m; fa0 = fm; } } at = (a + b)/2; }
+          else if (close.e <= o.tolDeg) at = close.s; else return;
+          const score = c.score + at*2 + (hit ? 0 : close.e);   // nearer the joint, and exact, is better
+          if (!best || score < best.score) best = { c, h, s: at, ru: t === c.alpha ? u : fa.mul(u, -1), score };
+        });
+      });
+    });
+    return best;
+  }
+  // joints with a foot first: a pipe pinned or let in at its top then always aims at its base's socket, whatever else the frame holds
+  nodes.slice().sort((a, b) => !!b.plate - !!a.plate).forEach(n => {
+    const tubes = n.arms, all = n.plate ? [...tubes, n.plate] : tubes;
+    if (!n.plate && tubes.length === 1) { const a = tubes[0]; a.endAt = a.joinAt = n.p; a.free = true; return; }   // an open tube end
+    if (!n.plate && tubes.length === 2 && tubes[0].pair === tubes[1]) { tubes.forEach(a => { a.endAt = a.joinAt = n.p; a.pass = true; }); return; }  // a pipe passing a point that needs nothing
+    // where sizes meet, the fitting is in the size most tubes here have (the larger if even); the others are pinned on
+    const cnt = {}; tubes.forEach(a => { cnt[a.size] = (cnt[a.size] || 0) + 1; });
+    const size = +Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x] || y - x)[0], odd = tubes.filter(a => a.size !== size);
+    const whole = !odd.length && fitCandidates(all, size, o.tolDeg)[0];
+    if (whole) { fitWhole(n, all, whole); return; }
+    // otherwise the best fitting for some of the pipes, and the rest pinned on beside it
+    const opts = [];
+    for (let mask = 1; mask < (1 << tubes.length); mask++) {
+      const sub = tubes.filter((_, k) => mask & (1 << k)), rest = tubes.filter((_, k) => !(mask & (1 << k)));
+      if (sub.length === tubes.length || sub.some(a => a.pair && !sub.includes(a.pair)) || sub.some(a => odd.includes(a))) continue;   // a pipe running through stays whole
+      const S = n.plate ? [...sub, n.plate] : sub;
+      if (S.length >= 2) { const c = fitCandidates(S, size, o.tolDeg)[0]; if (c) opts.push({ sub, rest, c, score: -S.length*100 + c.score }); }
+      if (!n.plate && sub.length === 2 && sub[0].pair === sub[1]) opts.push({ sub, rest, bare: true, score: -200 + 60 });   // the pipe runs on through; others clamp to it
+    }
+    opts.sort((a, b) => a.score - b.score);
+    const best = opts[0];
+    if (!best) {
+      const near = fitNearest(all.filter(a => !odd.includes(a)), size);
+      issues.push({ kind: 'nofit', node: n, p: n.p, text: `${label(n)} meet at angles no ${size} mm fitting has (${where(n.p)})` + (near ? `; nearest is ${near.f.id}, ${near.err.toFixed(0)}° off` : '') });
+      tubes.forEach(a => { a.endAt = a.joinAt = n.p; }); return;
+    }
+    let pl = null;
+    if (best.bare) best.sub.forEach(a => { a.endAt = a.joinAt = n.p; a.pass = true; });
+    else pl = fitWhole(n, n.plate ? [...best.sub, n.plate] : best.sub, best.c);
+    const onHost = new Map();
+    best.rest.forEach(r => {
+      if (r.pair && best.rest.includes(r.pair)) {   // two pipes cross at an angle no fitting has
+        if (!r.crossed) { r.crossed = r.pair.crossed = true; const xa = Math.min(...best.sub.map(h => fa.ang(h.dir, r.dir))); issues.push({ kind: 'cross', node: n, p: n.p, text: `Two pipes cross at ${Math.min(xa, 180 - xa).toFixed(0)}°, which no fitting joins (${where(n.p)}); they would have to pass one above the other` }); }
+        r.endAt = r.joinAt = n.p; r.pass = true; return;
+      }
+      const far = farOf(r), hosts = best.sub.filter(h => h.kind === 'tube');
+      // first choice: a tee or Y let into a tube of this joint, slid along it to where this pipe meets it square or at 60°
+      const inl = odd.includes(r) ? null : fitInline(n, r, far, hosts, pl, onHost);
+      if (inl) {
+        const { c, h, s: at, ru } = inl, H = fa.add(n.p, fa.mul(h.dir, at)), d = fa.norm(fa.sub(far, H));
+        const P = { kind: 'inline', f: c.f, R: fitRot(c.run.dir, c.br.dir, ru, d), origin: H, node: n, host: h, arm: r, ru, alpha: c.alpha };
+        place.push(P); onHost.set(h, at + c.run.c2e);
+        r.fit = P; r.port = c.br; r.dir = d; r.joinAt = H; r.endAt = fa.add(H, fa.mul(d, c.br.c2e - c.br.depth)); r.inline = { host: h, at, moved: fa.ang(fa.sub(far, n.p), d) };
+        return;
+      }
+      // last resort, or where a pipe of another size meets: a jaw slide on a tube of this joint and an eye end on this pipe, pinned together.
+      // It can swing about the pin, so a pipe of the same size pinned on is flagged; one of another size is how sizes join, and is noted
+      const jaw = jawOf(size), eye = eyeOf(r.size);
+      if (!jaw || !eye) { issues.push({ kind: 'nofit', node: n, p: n.p, text: `No tee, Y or jaw slide in ${size} mm takes a pipe at ${where(n.p)}` }); r.endAt = r.joinAt = n.p; return; }
+      const jw = fitShape(jaw), W = fitV(jaw, 'width')*FIT_MM;
+      const offset = h => Math.max(pl && h.port ? h.port.c2e + W/2 + o.jawGap : 0, onHost.has(h) ? onHost.get(h) + W/2 + o.jawGap : 0);
+      const cand = hosts.filter(h => { const a = fa.ang(h.dir, r.dir); return h.size === size && a > 20 && a < 160; })
+        .map(h => ({ h, room: h.piece.len - offset(h) - W, sq: Math.abs(fa.ang(h.dir, r.dir) - 90) })).sort((x, y) => (y.room > 0) - (x.room > 0) || x.sq - y.sq);
+      if (!cand.length) { issues.push({ kind: 'nofit', node: n, p: n.p, text: `A pipe runs almost along another at ${where(n.p)}, with nothing to join it to` }); r.endAt = r.joinAt = n.p; return; }
+      const h = cand[0].h, sj = offset(h), H = fa.add(n.p, fa.mul(h.dir, sj)); onHost.set(h, sj + W/2);
+      if (cand[0].room <= 0) issues.push({ kind: 'short', node: n, p: n.p, text: `No room for a jaw slide beside the joint at ${where(n.p)}` });
+      const off = fa.sub(far, H), u = fa.norm(fa.sub(off, fa.mul(h.dir, fa.dot(off, h.dir))));
+      const tab = jw.find(q => q.kind === 'tab').c2e - .006, P = fa.add(H, fa.mul(u, tab)), d = fa.norm(fa.sub(far, P));
+      const eyeL = fitV(eye, 'length')*FIT_MM, pin = eyeL - .007, sock = fitV(eye, 'sock')*FIT_MM, w = fa.cross(u, h.dir);
+      const J = { kind: 'jaw', f: jaw, R: fitRot([1, 0, 0], [0, -1, 0], h.dir, u), origin: H, node: n, host: h };
+      const Y = { kind: 'eye', f: eye, R: fitRot([-1, 0, 0], [0, 0, 1], d, w), origin: fa.add(P, fa.mul(d, pin)), node: n, arm: r };
+      place.push(J, Y);
+      r.fit = Y; r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.pinned = { host: h, at: sj, H, P, axis: fa.norm(w), jaw, eye, moved: fa.ang(fa.sub(far, n.p), d) };
+      if (r.size !== size) notes.push({ kind: 'mixed', node: n, p: n.p, text: `A ${r.size} mm pipe meets a ${size} mm tube at ${fa.ang(h.dir, r.dir).toFixed(0)}°, pinned on with a ${size} mm jaw slide and a ${r.size} mm eye end (${where(n.p)})` });
+      else issues.push({ kind: 'jaw', node: n, p: n.p, text: `A pipe at ${fa.ang(h.dir, r.dir).toFixed(0)}° to the tube it meets, where no tee or Y fits, is pinned on with a jaw slide and eye end, which can swing (${where(n.p)})` });
+    });
+  });
+
+  place.filter(p => p.kind === 'inline').forEach(p => {   // the pipe's far end may have moved since: check the angle again
+    const d = fa.norm(fa.sub(farOf(p.arm), p.origin)), err = Math.abs(fa.ang(p.ru, d) - p.alpha);
+    if (err > o.tolDeg) issues.push({ kind: 'angle', node: p.node, p: p.origin, text: `A pipe meets the ${p.f.id} let in at ${where(p.origin)} ${err.toFixed(1)}° off its ${p.alpha}°, because its other end cannot meet its tube at a matching angle too` });
+  });
+
+  /* ---------- tubes: as long as allowed, cut only at joints they pass ---------- */
+  const pieceCut = pc => pc.bent ? pc.len - fa.dist(pc.ends[0].endAt, pc.ends[0].node.p) - fa.dist(pc.ends[1].endAt, pc.ends[1].node.p) : fa.dist(pc.ends[0].endAt, pc.ends[1].endAt);
+  const tubes = [];
+  M.forEach(m => {
+    let cur = null;
+    m.pieces.forEach((pc, k) => {
+      const c = pieceCut(pc), prev = m.pieces[k - 1];
+      const join = cur && prev && prev.ends[1].pair === pc.ends[0] && prev.ends[1].pass && pc.ends[0].pass && cur.length + c <= o.maxTube;
+      if (join) { cur.length += c; cur.pieces.push(pc); }
+      else { cur = { pieces: [pc], length: c, bent: false, member: m.i, size: m.size }; tubes.push(cur); }
+      cur.bent = cur.bent || pc.bent;
+    });
+  });
+  tubes.forEach(t => {
+    if (t.length > o.maxTube) {   // no joint to cut at: couplers, evenly spaced
+      t.couplers = Math.ceil(t.length/o.maxTube) - 1;
+      const pc = t.pieces.reduce((a, b) => pieceCut(b) > pieceCut(a) ? b : a), mid = fa.mul(fa.add(pc.ends[0].node.p, pc.ends[1].node.p), .5);
+      issues.push({ kind: 'coupler', p: mid, text: `A ${t.bent ? 'bent ' : ''}pipe ${t.length.toFixed(2)} m long has no joint to cut it at, so it needs ${t.couplers} coupler${t.couplers > 1 ? 's' : ''} (${where(mid)})` });
+      t.cuts = Array(t.couplers + 1).fill(t.length/(t.couplers + 1));
+      for (let q = 1; q <= t.couplers; q++) {   // place them along the longest piece
+        const a = pc.ends[0].endAt, b = pc.ends[1].endAt, at = fa.add(a, fa.mul(fa.sub(b, a), q/(t.couplers + 1)));
+        const coupler = fitPick(t.size, 'coupler');
+        if (coupler) place.push({ kind: 'coupler', f: coupler, R: fitRot(fitShape(coupler)[0].dir, null, fa.norm(fa.sub(b, a)), null), origin: at });
+      }
+    } else t.cuts = [t.length];
+    if (t.length < o.minCut) issues.push({ kind: 'short', p: t.pieces[0].ends[0].node.p, text: t.length < 0 ? `The fittings at both ends of a ${t.pieces[0].len.toFixed(2)} m pipe overlap by ${(-t.length*1000).toFixed(0)} mm (${where(t.pieces[0].ends[0].node.p)})` : `A tube only ${(t.length*1000).toFixed(0)} mm long (${where(t.pieces[0].ends[0].node.p)})` });
+    if (t.bent) issues.push({ kind: 'bent', p: t.pieces[0].ends[0].node.p, text: `A bent pipe ${t.length.toFixed(2)} m long has to be bent to shape, not built from fittings` });
+  });
+
+  /* ---------- cut list, stock bars, bill of materials ---------- */
+  const cuts = tubes.flatMap(t => t.cuts.filter(c => c > 0).map(c => ({ length: c, tube: t, size: t.size }))).sort((a, b) => b.size - a.size || b.length - a.length);
+  const bars = [];   // stock tubes, each of one size
+  cuts.forEach(c => {
+    const room = c.length + o.kerf, bar = bars.find(b => b.size === c.size && b.left >= room - 1e-9);
+    if (bar) { bar.cuts.push(c); bar.left -= room; } else if (c.length <= o.maxTube + 1e-9) bars.push({ size: c.size, cuts: [c], left: o.maxTube - room });
+  });
+  const sizes = [...new Set(M.map(m => m.size))].sort((a, b) => b - a);
+  const parts = {};
+  place.forEach(p => { (parts[p.f.id] = parts[p.f.id] || { f: p.f, qty: 0, adjustable: false }).qty++; parts[p.f.id].adjustable = parts[p.f.id].adjustable || !!p.adjustable; });
+  const ends = nodes.filter(n => !n.plate && n.arms.length === 1).length;
+  return {
+    size, sizes, opt: o, nodes, pieces, tubes, place, issues, notes, cuts, bars, ends, supports,
+    bom: Object.values(parts).sort((a, b) => b.qty - a.qty || a.f.id.localeCompare(b.f.id)),
+    tubeM: cuts.reduce((s, c) => s + c.length, 0), joints: nodes.filter(n => n.arms.length > 1 || n.plate).length,
+  };
+}
+
+/* Feet. Every pipe standing on the deck or the transom goes into a base, at one of the angles bases are sold in.
+   A support may name its base (base: degrees) and how it stands:
+     flat: on the transom, on a thin pad whose back follows the curved transom and whose front is flat. It only tilts by what is
+           left between the pipe and the base, a few degrees at most, and is as thin as that allows (support p: the plate centre as designed).
+     wedge: on the transom, on a wedge pad that tilts the base to the pipe (support p: the plate centre as designed, over the pad's middle).
+     kind 'shelf': on a level shelf fixed to the transom; the base stands straight on it, no pad.
+     level: the surface is taken as level where the base stands (the stern toe rail, the deck under a stay), no pad.
+   Otherwise the base takes the nearest angle on sale and stands on a pad made to fit, tilted by the difference (up to FIT_ASM.pad.maxDeg).
+   On the transom the welded designs stand the rear pipe off on a short pipe; built that way, the pad takes its place and holds the base
+   plate where that pipe's end was. The top end of a pipe may move (a tee or Y slides to fit), so pads and joints are solved in turn.
+   surf: { at(y, z) -> point on the transom, normal(p) -> facing aft }. opt.sizes: a tube size per member, mm.
+   Returns fitAssemble()'s result with `feet`, `pads` and `shelves`. */
+function fitFeet(members, supports, size, surf, opt) {
+  const near = (a, b) => fa.dist(a, b) < 1e-3, M = members.map(m => m.map(q => q.slice())), S = supports.map(q => Object.assign({}, q, { p: q.p.slice() })), feet = [];
+  const P = Object.assign({}, FIT_ASM.pad, opt && opt.pad), tol = (opt && opt.tolDeg) || FIT_ASM.tolDeg, Z = members.map((_, i) => (opt && opt.sizes && opt.sizes[i]) || size);
+  const baseInfo = z => { const bases = FITTINGS.filter(f => f.type === 'base' && f.size === z);
+    return { all: [...new Set(bases.map(f => fitV(f, 'angle')))], half: Math.max(...bases.map(f => (f.plate.shape === 'round' ? f.plate.d : f.plate.l)[0]))*FIT_MM/2 + P.margin }; };
+  S.forEach(q => {
+    // the pipe standing here: on the transom, past a short stand-off pipe if there is one
+    let f = q.p, so = false;
+    const k = q.kind === 'transom' && !q.flat ? M.findIndex(m => m && m.length === 2 && fa.dist(m[0], m[1]) < .15 && m.some(v => near(v, q.p))) : -1;
+    if (k >= 0) { f = M[k].find(v => !near(v, q.p)); M[k] = null; so = true; }
+    const j = M.findIndex(m => m && (near(m[0], f) || near(m[m.length - 1], f))); if (j < 0) return;
+    if (!near(M[j][0], f)) M[j].reverse();
+    feet.push({ q, strut: M[j], f: f.slice(), so: so || !!q.flat || !!q.wedge, n0: q.normal, size: Z[j], ...baseInfo(Z[j]) });
+  });
+  const keep = M.map(Boolean), list = M.filter(Boolean), sizes = Z.filter((_, i) => keep[i]);
+  let asm = null;
+  for (let it = 0; it < 8; it++) {
+    let moved = 0;
+    feet.forEach(ft => {
+      const tr = ft.q.kind === 'transom', shelf = ft.q.kind === 'shelf' || !!ft.q.level, u = fa.norm(fa.sub(ft.strut[1], ft.f));   // the pipe as designed: its top joint checks its own angle
+      let v = ft.f, n = fa.norm(ft.n0 || [0, 1, 0]), t = 0;
+      if (ft.so) for (let k = 0; k < 4; k++) {   // the point of the transom the pad stands on, square under the plate
+        n = fa.norm(surf.normal(v)); t = fa.dot(fa.sub(ft.f, v), n); const c = fa.sub(ft.f, fa.mul(n, t)); v = surf.at(c[1], c[2]);
+      } else if (tr) n = fa.norm(surf.normal(v));
+      if (shelf) n = [0, 1, 0];
+      const pa = 90 - fa.ang(u, n), angles = ft.q.base ? [ft.q.base].filter(A => ft.all.includes(A)) : tr ? ft.all.filter(A => A < 90) : ft.all;
+      const A = angles.slice().sort((x, y) => Math.abs(x - pa) - Math.abs(y - pa))[0], wd = A === undefined ? Infinity : A - pa, w = wd*Math.PI/180;
+      Object.assign(ft, { angle: A ?? null, plate: pa, pad: null, shelf: null });
+      let p = ft.f, normal = n;
+      if (!(Math.abs(wd) <= (shelf ? tol : P.maxDeg))) ft.angle = null;
+      else if (ft.q.kind === 'shelf') ft.shelf = { at: ft.f, half: ft.half, back: surf.at(ft.f[1], ft.f[2]), t: ft.q.thick || .02, angle: A, size: ft.size };
+      else if (ft.so || Math.abs(wd) > tol) {
+        const e1 = fa.norm(fa.sub(u, fa.mul(n, fa.dot(u, n)))), slope = ft.half*Math.tan(Math.abs(w)), minT = ft.q.flat ? P.flatMinT : P.minT;
+        const tc = ft.so && t - slope >= minT ? t : minT + slope;
+        normal = fa.norm(fa.add(fa.mul(n, Math.cos(w)), fa.mul(e1, Math.sin(w)))); p = fa.add(v, fa.mul(n, tc));
+        ft.pad = { at: v, n, e1, w: wd, tc, half: ft.half, minT: tc - slope, maxT: tc + slope, kind: ft.q.kind, angle: A, flat: !!ft.q.flat, size: ft.size };
+      }
+      moved = Math.max(moved, fa.dist(p, ft.strut[0])); ft.strut[0] = p; ft.q.p = p; ft.q.normal = normal;
+    });
+    asm = fitAssemble(list, S, size, Object.assign({}, opt, { sizes }));
+    feet.forEach(ft => {   // the far end of the pipe as joined, wherever its pieces were split
+      const ends = asm.pieces.filter(pc => pc.m.pts === ft.strut).flatMap(pc => pc.ends).map(e => e.joinAt || e.node.p);
+      ft.top = ends.length ? ends.reduce((a, b) => fa.dist(b, ft.f) > fa.dist(a, ft.f) ? b : a) : null;
+    });
+    if (it > 0 && moved < 5e-4) break;
+  }
+  asm.feet = feet.map(ft => ({ p: ft.q.p, kind: ft.q.kind, angle: ft.angle, plate: ft.plate, pad: ft.pad, shelf: ft.shelf, size: ft.size }));
+  asm.pads = feet.filter(ft => ft.pad).map(ft => ft.pad);
+  asm.shelves = feet.filter(ft => ft.shelf).map(ft => ft.shelf);
+  feet.forEach(ft => {
+    if (ft.angle !== null) return;
+    asm.issues = asm.issues.filter(q => !(q.kind === 'nofit' && q.node && fa.dist(q.node.p, ft.q.p) < .02));
+    const side = ft.q.p[2] > .02 ? 'starboard' : ft.q.p[2] < -.02 ? 'port' : 'centre';
+    asm.issues.push({ kind: 'foot', p: ft.q.p, text: ft.q.base && !ft.all.includes(ft.q.base) ? `No ${ft.size} mm base is sold at ${ft.q.base}° (${ft.all.join('°, ')}° are) (${side})`
+      : `A pipe meets the ${ft.q.kind} at ${ft.plate.toFixed(0)}°, more than ${ft.q.kind === 'shelf' || ft.q.level ? 'a base takes' : `a ${P.maxDeg}° pad can make up`} to a ${ft.size} mm base (${(ft.q.base ? [ft.q.base] : ft.all).join('°, ')}°) (${side})` });
+  });
+  return asm;
+}
+
+/* The fitted frame for the strength check (46-arch-strength.js): tubes from joint to joint, the feet as placed, and every socket with what holds it.
+   A tube end in a socket is held by the fitting's grub screws (fix: '2 x M6 grub' gives 2; one if the listing does not say) or, on a split fitting, its clamp;
+   a fitting on a tube that runs through it is held by the screws of both its run sockets. */
+function fitGrubs(f) { const m = /(?:^|[^M\d])(\d)\s*(?:x\s*)?(?:M\d+\s*)?grub/i.exec(f.fix || ''); return m ? +m[1] : 1; }
+function fitFrame(asm, b) {
+  const G = FIT_ASM.grip, hold = (f, n) => (f.split ? G.split : G.grub*fitGrubs(f))*n;
+  const members = asm.pieces.map(pc => pc.bent ? pc.pts : pc.ends.map(e => (e.joinAt || e.node.p).slice())), memberD = asm.pieces.map(pc => pc.m.size*FIT_MM);
+  const sockets = [], done = new Set(), add = (p, dir, kind, f, n, z, more) => { const h = hold(f, n), r = z*FIT_MM/2; sockets.push(Object.assign({ id: sockets.length, p, dir, kind, f: f.id, hold: h, holdT: h*r, bolt: G.bolt*n, boltT: G.bolt*n*r }, more)); };
+  asm.nodes.forEach(n => n.arms.forEach(a => {
+    if (a.pinned) {   // jaw slide clamped on the tube (its set screw), its body out to the pin, and the eye end turning on the pin
+      const q = a.pinned; members.push([q.H.slice(), q.P.slice()]); memberD.push(q.host.size*FIT_MM);
+      add(q.H, q.host.dir, 'pass', q.jaw, 1, q.host.size);
+      add(q.P, a.dir, 'end', q.eye, 1, a.size, { pin: true, axis: q.axis, hold: G.pin, holdT: Infinity });
+      return;
+    }
+    if (a.free || !a.fit || a.fit.kind !== 'fitting' && !a.inline) return;
+    if (a.inline) { add(a.joinAt, a.dir, 'end', a.fit.f, 1, a.size); add(a.joinAt, a.inline.host.dir, 'pass', a.fit.f, 2, a.inline.host.size); return; }
+    if (a.pass) { if (a.pair && !done.has(a.pair)) { done.add(a); add(a.joinAt, a.dir, 'pass', a.fit.f, 2, a.size); } return; }
+    add(a.joinAt, a.dir, 'end', a.fit.f, 1, a.size);
+  }));
+  return Object.assign({}, b, { members, memberD, supports: asm.supports.map(s => ({ p: s.p.slice(), kind: s.kind })), sockets, strength: undefined, fitted: true });
+}
+
+/* Strength of the fitted frame. First with every joint rigid, which shows where grub screws alone would slip, along the tube or in twist;
+   those sockets get a bolt through fitting and tube. Then again with every other socket free to turn about its tube, as grub screws let it:
+   the stresses, sway and bolt loads of the frame as it would be built. unstable: even so, it folds. */
+function fitStrength(asm, b) {
+  const fb = fitFrame(asm, b), rigid = archStrength(fb);
+  if (rigid.unstable) return { rigid };
+  const bolt = new Set(rigid.sockets.filter(q => !q.pin && (q.N > q.hold || q.T > q.holdT)).map(q => q.id));   // a pin always turns
+  let built;
+  for (let it = 0; it < 4; it++) {   // a socket left to grub screws that still has to carry more than they hold is part of a mechanism: bolt it too
+    built = archStrength(Object.assign({}, fb, { strength: undefined, sockets: fb.sockets.map(q => Object.assign({}, q, { release: q.pin || !bolt.has(q.id) })) }));
+    if (built.unstable) return { rigid, built, bolted: bolt.size };
+    const more = built.sockets.filter(q => q.release && !q.pin && (q.N > q.hold || q.T > q.holdT)); if (!more.length) break;
+    more.forEach(q => bolt.add(q.id));
+  }
+  const socks = built.sockets.map(q => Object.assign(q, q.pin ? { use: q.N/q.hold, holder: 'pin' } : q.release ? { use: Math.max(q.N/q.hold, q.T/q.holdT), holder: 'grub' } : { use: Math.max(q.N/q.bolt, q.T/q.boltT), holder: 'bolt' }));
+  const worst = k => socks.filter(q => q.holder === k).sort((x, y) => y.use - x.use)[0];
+  return { rigid, built, bolted: bolt.size, sockets: socks, worstGrub: worst('grub'), worstBolt: worst('bolt'), worstPin: worst('pin') };
+}
+
+/* ---------- 3D ---------- */
+const fitMatrix = R => new T.Matrix4().makeBasis(...R.A.map(v => new T.Vector3(...v))).multiply(new T.Matrix4().makeBasis(...R.P.map(v => new T.Vector3(...v))).transpose());
+function fitAssemblyMesh(asm, tubeMat) {
+  const g = new T.Group(), m = tubeMat || fitMat().steel;
+  asm.place.forEach(p => {
+    const f = buildFitting(p.f); f.quaternion.setFromRotationMatrix(fitMatrix(p.R)); f.position.set(...p.origin);
+    f.userData.place = p; g.add(f);
+  });
+  asm.pieces.forEach(pc => {
+    const [a, b] = pc.ends.map(e => e.endAt), D = pc.m.size*FIT_MM;
+    if (pc.bent) tube(g, pc.pts, D/2, m, false, 14);
+    else if (fa.dist(a, b) > 1e-4 && fa.dot(fa.sub(b, a), pc.ends[0].dir) > 0) rod(g, a, b, D/2, m, 18).userData.tube = true;
+  });
+  // pads: back on the deck or transom, front tilted by the wedge angle
+  const padMat = new T.MeshStandardMaterial({ color: 0xe9e9e4, roughness: .55, metalness: 0 });
+  (asm.pads || []).forEach(pd => {
+    const e2 = fa.norm(fa.cross(pd.n, pd.e1)), tw = Math.tan(Math.abs(pd.w)*Math.PI/180), sg = Math.sign(pd.w) || 1, a = pd.half, b = pd.half*.8, V = [];
+    [-1, 1].forEach(i => [-1, 1].forEach(j => {
+      const back = fa.add(pd.at, fa.add(fa.mul(pd.e1, i*a), fa.add(fa.mul(e2, j*b), fa.mul(pd.n, -.004))));
+      V.push(back, fa.add(back, fa.mul(pd.n, .004 + pd.tc - sg*i*a*tw)));
+    }));
+    const idx = [0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3, 0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6];
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(idx.flatMap(k => V[k]), 3)); geo.computeVertexNormals();
+    const mesh = new T.Mesh(geo, padMat); mesh.castShadow = true; mesh.material.side = T.DoubleSide; g.add(mesh);
+  });
+  // shelves: level, from the transom aft to past the base plate, top at the plate
+  (asm.shelves || []).forEach(sh => {
+    const x1 = sh.at[0] - sh.half, x0 = sh.back[0] + .01, w = sh.half*2;
+    const mesh = new T.Mesh(new T.BoxGeometry(x0 - x1, sh.t, w), padMat); mesh.position.set((x0 + x1)/2, sh.at[1] - sh.t/2, sh.at[2]); mesh.castShadow = true; g.add(mesh);
+  });
+  const warn = new T.MeshBasicMaterial({ color: 0xd03020, transparent: true, opacity: .35, depthWrite: false });
+  asm.issues.forEach(q => { if (!q.p) return; const s = new T.Mesh(new T.SphereGeometry(.045, 16, 10), warn); s.position.set(...q.p); s.renderOrder = 5; g.add(s); });
+  return g;
+}
+
+if (typeof module !== 'undefined') module.exports = { FIT_ASM, fitAssemble, fitFeet, fitCandidates, fitMatch, fitRot, fitFrame, fitStrength };
+
+/* ===== Fittings, part 5: the solar arch built from fittings =====
+   "Build with: Fittings" in the Solar arch panel takes the arch as designed (every pipe, brace and foot) and builds it
+   from catalogued fittings and tubes no longer than FIT_ASM.maxTube (40-fit-assembly.js): the fittings and tubes in 3D,
+   red spheres where something does not fit, and the parts list, cut list and stock bars in the panel.
+   Add &build=fittings to a link to open it that way. Its strength is worked out as built: set screws that slip, and bolts where they must not. */
+(function fittingsArch() {
+  if (typeof archHooks === 'undefined') return;
+  const h0 = new URLSearchParams(archHash0.slice(1));
+  let build = h0.get('build') === 'fittings' ? 'fittings' : 'welded';
+  // how the rear pipes stand on the transom, built from fittings (AC.rearFeet in spec.js)
+  let feet = AC.rearFeet.some(q => q.id === h0.get('feet')) ? h0.get('feet') : AC.rearFeet[0].id;
+
+  const wrap = document.createElement('fieldset'); wrap.className = 'seg'; wrap.id = 'archBuildWrap';
+  wrap.innerHTML = '<legend>Build with</legend><div id="archBuildPick"></div>';
+  document.getElementById('archPipePick').closest('fieldset').after(wrap);
+  [['welded', 'Welded'], ['fittings', 'Fittings']].forEach(([v, label]) => {
+    const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'archBuild'; i.value = v; i.checked = v === build;
+    i.addEventListener('change', () => { build = v; update(currentBuilt, true); }); l.append(i, document.createTextNode(label)); wrap.querySelector('div').append(l);
+  });
+  const fw = document.createElement('fieldset'); fw.className = 'seg'; fw.id = 'archFeetWrap';
+  fw.innerHTML = '<legend>Rear pipe feet</legend><div id="archFeetPick"></div><p class="fine" id="archFeetNote"></p>';
+  wrap.after(fw);
+  AC.rearFeet.forEach(q => {
+    const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'archFeet'; i.value = q.id; i.checked = q.id === feet;
+    i.addEventListener('change', () => { feet = q.id; update(currentBuilt, true); }); l.append(i, document.createTextNode(q.name)); fw.querySelector('div').append(l);
+  });
+  const out = document.createElement('div'); out.className = 'stats'; out.id = 'archFitStats';
+  document.getElementById('archStats').before(out);
+  const st = document.createElement('style');
+  st.textContent = `.fit-issues{margin:4px 0 6px;padding-left:18px;font-size:12.5px;line-height:1.4;color:#a4331f}.fit-issues li{margin:3px 0}.fit-notes{color:var(--ink2)}
+.fit-bars{margin:4px 2px 0;font-size:12px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}.fit-bars b{color:var(--ink);font-weight:600}
+#archFitStats a{color:var(--focus)}.stats dd.fit-bad{color:#a4331f}`;
+  document.head.append(st);
+
+  // which way the deck and transom face where a foot stands
+  const normalAt = s => {
+    const [x, y, z] = s.p, e = .01;
+    if (s.kind === 'transom') return [-1, (transomX(y + e, z) - transomX(y - e, z))/(2*e), (transomX(y, z + e) - transomX(y, z - e))/(2*e)];
+    return [-(sheerY(x + .05) - sheerY(x - .05))/.1, 1, 0];
+  };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const mm = v => Math.round(v*1000);
+  const row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
+  function issueList(list) {   // the same problem on both sides is listed once
+    const seen = new Map();
+    const side = /\b(port|starboard)(, |\))/;   // "(port, 1.2 m …)" or "(port)"
+    list.forEach(q => { const key = q.text.replace(side, '$2'); const e = seen.get(key); if (e) e.n++; else seen.set(key, { q, n: 1 }); });
+    return [...seen.values()].map(({ q, n }) => n > 1 ? q.text.replace(side, 'port and starboard$2') : q.text);
+  }
+  // pads under bases and shelves on the transom, one row per kind and size, port and starboard together
+  function padRows(pads, shelves) {
+    const g = new Map();
+    pads.forEach(p => { const k = `${p.kind}|${p.angle}|${num(Math.abs(p.w), 1)}|${mm(p.minT)}|${mm(p.maxT)}|${p.flat ? 1 : ''}|${p.size}`; g.set(k, (g.get(k) || 0) + 1); });
+    shelves.forEach(p => { const k = `shelf|${p.angle}|${mm(p.back[0] - p.at[0] + p.half)}|${mm(p.half*2)}|${mm(p.t)}||${p.size}`; g.set(k, (g.get(k) || 0) + 1); });
+    return [...g].map(([k, n]) => { const [kind, A, w, t0, t1, flat, z] = k.split('|');
+      if (kind === 'shelf') return row('Transom shelves, level', `${n}: for a ${z} mm ${A}° base, ${w} mm out from the transom, ${t0} mm wide, ${t1} mm thick`);
+      const thick = t0 === t1 ? `${t0} mm thick` : `${t0}–${t1} mm thick`;
+      if (flat) return row('Transom pads, flat', `${n}: ${z} mm ${A}° base, ${+w < .05 ? 'no tilt' : `tilted ${w}°`}, ${thick}`);
+      return row(`${kind === 'transom' ? 'Transom' : 'Deck'} pads, made to fit`, `${n}: ${z} mm ${A}° base on a ${w}° wedge, ${thick}`); }).join('');
+  }
+  // the frame as built: grub screws where they hold, a bolt through fitting and tube where they would slip (fitStrength in 40-fit-assembly.js)
+  function strengthReport(F, a) {
+    if (!F) return '';
+    if (!F.built || F.built.unstable) return `<h2>Strength as built</h2><dl>${row('Frame', F.rigid.unstable ? 'Unstable: not enough joints to carry load' : 'Folds on its set screws even with bolts through the joints that need them', 'fit-bad')}</dl>`;
+    const s = F.built, pc = v => `${num(v*100, 0)} %`, cls = u => u > 1 ? 'fit-bad' : '';
+    const wb = F.worstBolt, wg = F.worstGrub, n = F.sockets.length;
+    return `<h2>Strength as built, ${a.sizes.join(' and ')} × ${num(s.section.t*1000, 1)} mm tube</h2><dl>
+      ${s.cases.map(c => row(c.name, pc(c.util), cls(c.util))).join('')}
+      ${row('Sway at a corner under 1 kN', `${num(s.sway, 0)} mm`)}${row('Sway frequency, athwartships and fore and aft', `${num(s.freqSide, 1)} and ${num(s.freqFore, 1)} Hz`)}
+      ${row('Joints that need a bolt through', `${F.bolted} of ${n} sockets`)}
+      ${wb ? row('Hardest-worked bolt', `${pc(wb.use)} of an M6 bolt (${num(wb.N/1000, 1)} kN, ${num(wb.T, 0)} N·m), ${esc(wb.case || '')}`, cls(wb.use)) : ''}
+      ${wg ? row('Hardest-worked grub screws', `${pc(wg.use)} (${num(wg.N/1000, 2)} kN)`, cls(wg.use)) : ''}
+      ${F.worstPin ? row('Hardest-worked jaw slide pin', `${pc(F.worstPin.use)} (${num(F.worstPin.N/1000, 2)} kN along the pipe)`, cls(F.worstPin.use)) : ''}</dl>
+      <p class="fine">Stress as a share of what the tube may carry. Grub screws hold a tube by friction, about ${num(FIT_ASM.grip.grub/1000, 1)} kN along it each [E], and let it turn when twisted hard; where they would slip in a rigid frame a bolt through fitting and tube (about ${num(FIT_ASM.grip.bolt/1000, 0)} kN [E]) takes their place. The rest are left free to turn, which is how this frame is solved.</p>`;
+  }
+  function report(a) {
+    const issues = issueList(a.issues), couplers = a.place.filter(p => p.kind === 'coupler').length, short = a.cuts.filter(c => c.length < a.opt.minCut).length;
+    const mixed = a.sizes.length > 1, zs = z => mixed ? `${z} mm: ` : '';
+    const counts = new Map(); a.cuts.forEach(c => { const k = `${c.size}|${mm(c.length)}`; counts.set(k, (counts.get(k) || 0) + 1); });
+    const parts = a.place.length, other = a.sizes.filter(z => z !== a.size);
+    const notes = issueList(a.notes || []);
+    return `<h2>Built from fittings, ${[a.size, ...other].join(' and ')} mm tube</h2><dl>
+      ${row('Joints', a.joints)}${row('Fittings', parts)}${row('Tubes to cut', a.cuts.length)}
+      ${a.sizes.map(z => row(`Stock tubes, ${z} mm × ${num(a.opt.maxTube, 1)} m`, a.bars.filter(b => b.size === z).length)).join('')}${row('Tube in the arch', `${num(a.tubeM, 2)} m`)}
+      ${row('Couplers', couplers ? `${couplers}, see below` : 'None needed', couplers ? 'fit-bad' : '')}
+      ${padRows(a.pads || [], a.shelves || [])}
+      ${(a.feet || []).length ? row('Backing plates', `${a.feet.length}: one under every base, through-bolted behind the deck, toe rail or transom`) : ''}
+      ${a.ends ? row('Open tube ends', `${a.ends}, end plugs not catalogued`) : ''}${row('Joints that do not fit', issues.length, issues.length ? 'fit-bad' : '')}</dl>
+      ${notes.length ? `<h2>Where the sizes join</h2><ul class="fit-issues fit-notes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p class="fine">The eye end's tab is ${num(fitV(FITTINGS.find(f => f.id === 'eyeEnd-25'), 'tab'), 1)} mm thick and the 32 mm one ${num(fitV(FITTINGS.find(f => f.id === 'eyeEnd-32'), 'tab'), 1)} mm, so a 25 mm eye end in a 32 mm jaw slide may need a washer: check the pin and the gap when the parts arrive.</p>` : ''}
+      ${issues.length ? `<h2>To sort out before buying</h2><ul class="fit-issues">${issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      <h2>Fittings</h2><dl>${a.bom.map(p => row(`<a href="${p.f.url}" target="_blank" rel="noopener">${esc(p.f.id)}</a>`, `${p.qty}${p.adjustable ? ', bends to fit' : ''}${p.f.estimated.length ? ', sizes partly est.' : ''}`)).join('')}</dl>
+      <h2>Cut list</h2><dl>${[...counts].map(([k, n]) => { const [z, l] = k.split('|').map(Number); return [z, l, n]; }).sort((x, y) => y[0] - x[0] || y[1] - x[1]).map(([z, l, n]) => row(`${n} ×`, `${zs(z)}${l} mm`, l < a.opt.minCut*1000 ? 'fit-bad' : '')).join('')}</dl>
+      <h2>From ${a.bars.length} stock tubes of ${num(a.opt.maxTube, 1)} m</h2><div class="fit-bars">${a.bars.map((b, i) => `<div><b>${i + 1}</b>: ${zs(b.size)}${b.cuts.map(c => mm(c.length)).join(' + ')} mm, ${mm(Math.max(0, b.left))} mm left</div>`).join('')}</div>
+      <p class="fine">Cut lengths include the tube inside each fitting, from the sellers' drawings; check the fittings marked as estimated before cutting.${short ? ' Tubes shorter than ' + mm(a.opt.minCut) + ' mm mean the fittings there are too big for the gap.' : ''} Couplers are used only where one straight pipe between joints is longer than a stock tube. Pads are made to fit: the back follows the deck or transom, the front is flat at the angle given. Over a base plate the transom curves by well under a millimetre, so a flat transom pad is in effect an even shim.</p>`;
+  }
+  // built from fittings, a pipe can only meet the frame at an angle a tee or Y has: 'At panel edge' is not offered,
+  // and the rear pipes' slope follows from their feet on the transom, so the rear angle gives way to the choice of feet
+  function lockAngles() {
+    const fit = build === 'fittings', want = fit ? feet : null;
+    document.querySelectorAll('input[name="archFore"][value="0"]').forEach(el => { el.disabled = fit; });
+    const F = AC.rearFeet.find(q => q.id === feet), D = Math.round(archState.pipe*1000);
+    document.getElementById('archFeetNote').textContent = !F ? '' : F.slope ? `${D} mm rear pipes at ${F.slope}° in ${F.base}° bases, each on a wedge pad made to fit the transom.`
+      : F.size && Math.round(F.size*1000) !== D ? `${Math.round(F.size*1000)} mm rear pipes in ${F.base}° bases on thin flat pads on the transom, each pinned to the ${D} mm frame with a ${D} mm jaw slide and a ${Math.round(F.size*1000)} mm eye end. No ${D} mm base is sold below 60°.`
+      : `The whole arch in ${D} mm, the rear pipes in ${F.base}° bases on thin flat pads on the transom.`;
+    if (fit && archState.fore === 0 || archState.feet !== want) { setArch(lastArch, { fore: archState.fore || 60, feet: want }); return true; }
+    return false;
+  }
+  // stress colours on the fitted frame: every tube tinted by how hard it works, solved as built (fitStrength)
+  function fitStress(b, mode) {
+    b.fitStressViews = b.fitStressViews || {};
+    Object.values(b.fitStressViews).forEach(g => { g.visible = false; });
+    const s = mode !== 'off' && b.fitStrength && b.fitStrength.built && b.fitStrength.built.stressMap;
+    if (b.fitView) b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = !s; });   // the plain tubes give way to the colours; the fittings stay
+    if (!s) return;
+    if (!b.fitStressViews[mode]) {
+      const g = new T.Group(), full = ST.colourScale[mode];
+      s.forEach(e => rod(g, e.a, e.b, e.D/2 + .0015, stressColour(e[mode]/full), 10));
+      b.group.add(g); b.fitStressViews[mode] = g;
+    }
+    b.fitStressViews[mode].visible = true;
+  }
+  function update(b, kick) {
+    if (lockAngles()) return;   // setArch rebuilt the arch and called back here
+    wrap.hidden = !b; fw.hidden = !b || build !== 'fittings' || !(b.d.aftStrut.straight || b.d.foreStraight);
+    Object.values(archBuilt).forEach(q => { if (q.fitView) q.fitView.visible = false; Object.values(q.fitStressViews || {}).forEach(g => { g.visible = false; }); });
+    if (!b || build !== 'fittings') { out.innerHTML = ''; if (b) showStress(b, archState.stress); }
+    else {
+      if (!b.fitAsm) b.fitAsm = fitFeet(b.members, b.supports.map(s => Object.assign({}, s, { normal: s.normal || normalAt(s) })), Math.round(b.D*1000),
+        { at: (y, z) => [transomX(y, z), y, z], normal: p => normalAt({ kind: 'transom', p }) }, { sizes: b.memberD.map(v => Math.round(v*1000)) });
+      if (b.fitStrength === undefined) try { b.fitStrength = fitStrength(b.fitAsm, b); } catch (e) { console.error(e); b.fitStrength = null; }
+      if (!b.fitView) { b.fitView = fitAssemblyMesh(b.fitAsm); b.group.add(b.fitView); }
+      showStress(b, 'off'); b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = false; });   // the welded pipes give way to tubes and fittings
+      b.fitView.visible = true; out.innerHTML = report(b.fitAsm) + strengthReport(b.fitStrength, b.fitAsm);
+      const can = !!(b.fitStrength && b.fitStrength.built && b.fitStrength.built.stressMap);
+      document.getElementById('archStressWrap').hidden = !can; fitStress(b, can ? archState.stress : 'off');
+      try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '') + `&build=fittings&feet=${feet}`); } catch (e) { /* file:// */ }
+    }
+    if (build !== 'fittings') try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '')); } catch (e) { /* file:// */ }
+    const A = window.alizee; if (A) { A.renderer.shadowMap.needsUpdate = true; if (kick) A.wake(); }
+  }
+  archHooks.push(b => update(b));
+  update(currentBuilt, true);
+  if (window.alizee) window.alizee.archAssembly = () => currentBuilt && currentBuilt.fitAsm;
 })();
 </script>
 </body>

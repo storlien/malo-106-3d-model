@@ -215,8 +215,19 @@ const SPEC = {
     panelCounts: [2, 3, 4],
     panelGap: 0.015,        // [E] between neighbouring panels
     pipes: [0.025, 0.032],  // [M] pipe sizes available to the owner, outer diameter
-    foreAngles: [60, 0],   // Angled arch: fore pipe angle to the toe rail it stands on, degrees; 0 = at the panel edge: the foot stays put and the pipe meets the forward panel edge
-    rearAngles: [0, 60],    // selectable rear pipe angles at the top frame, degrees; 0 = unfixed, the pipe meets the aft panel edge at whatever angle the height gives. Add values here to test more.
+    foreAngles: [60, 0],   // Angled arch: angle between the fore pipe and the frame tube it meets, degrees, as a Y fitting takes it; 0 = at the panel edge: the foot stays put and the pipe meets the forward panel edge
+    rearAngles: [0, 60],    // selectable rear pipe slopes from level, degrees: the rear pipes stand in fore-and-aft planes, so this is their angle to a rail they stand under; otherwise they meet a cross tube square. 0 = unfixed, the pipe meets the aft panel edge at whatever angle the height gives. Add values here to test more.
+    // Built from fittings, the rear pipes stand in bases on the transom, well aft of the fore pipes on the toe rail, and their slope follows from the base
+    // (50-fit-arch.js offers the choice). No seller makes a 32 mm base shallower than 60°, and a 60° base flat on the near-vertical transom would lay
+    // the pipe at about 30°, far too flat. So:
+    //   flat:  25 mm rear pipes in 30° bases on thin flat pads that only take out the curve of the transom (pad: thickness at the centre, m [E]).
+    //          With 32 mm pipe the rest of the frame stays 32 mm and each rear pipe is pinned to it with a 32 mm jaw slide and a 25 mm eye end.
+    //   wedge: rear pipes in the frame's size at 'slope', in 60° bases on wedge pads made to fit the transom; the wedge takes out the 30-odd degrees
+    //          between (minT: thickness at its thin edge, half: half the base plate plus a margin, m [E]).
+    rearFeet: [
+      { id: 'flat', name: '25 mm, 30° bases on flat pads', size: 0.025, base: 30, pad: 0.008 },
+      { id: 'wedge', name: '60° bases on wedge pads', base: 60, slope: 60, minT: 0.012, half: 0.053 },
+    ],
     // vertical and angled arch heights: headroom from the top of the stern toe rail to the underside of the frame.
     // The bimini top is 1.25 m above the helm bench [M], which is 0.10 m below the toe rail [M].
     archHeights: [{ id: 'bimini', name: 'Same as bimini', headroom: 1.15 }, { id: 'middle', name: 'Middle', headroom: 1.27 }, { id: 'highest', name: 'Highest', headroom: 1.47 }],
@@ -227,7 +238,6 @@ const SPEC = {
     strength: {
       E: 193e9, yield: 205e6, gamma: 1.25,   // 316L welded tube: the weld zone is annealed, so its yield is used; utilisation = stress / (yield / gamma)
       fatigueRange: 40,                      // MPa stress range for welded tube joints over millions of rolls (about FAT 40)
-      sleeveLength: 0.3,                     // m of inner sleeve at each foot
       colourScale: { avg: 0.6, max: 1.0 },  // stress colours: deep red at this share of the allowed stress
       panelFrame: 0.6,                       // panel end frames (aluminium, bolted) as a fraction of the pipe's bending stiffness
       warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, antenna, ensign
@@ -239,14 +249,21 @@ const SPEC = {
         person: { push: 1000, hang: 1500 },  // N: crew thrown against a corner; crew hanging from the aft tube (or a MOB hoist)
         fatigue: { side: 0.5 },              // ± g at the arch top in everyday rolling: ±13° at 4.2 s in 3 m seas (sea trial)
       },
-      // supporting pipes; presets combine them
-      braces: { knee: { down: 0.35, inboard: 0.32 }, side: { low: 0.55, along: 0.5 }, stays: { forward: 0.75, outboard: 0.10 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },   // aftBar: 1.8 m clear over the stern platform
-      braceNames: [['knee', 'Knee braces'], ['planX', 'X under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['sleeves', 'Foot sleeves'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
-      // presets from the analysis with 32 mm pipe (all vertical and angled layouts tried):
-      // coastal passes every case except someone hanging from the aft tube; offshore passes all, hanging at the limit; bluewater passes all with margin
-      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee', 'sleeves']], ['offshore', 'Offshore', ['knee', 'stays', 'sleeves']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays', 'sleeves']]],
+      // supporting pipes; presets combine them. Every one meets the pipes square or at 60°, so it can be built from tees and Ys:
+      // knee: equilateral, 'down' along the rear pipe and the side rail from their 60° corner; side: diagonal from about 'low' up the fore pipe;
+      // stays: on the vertical arch, the cross tube over the fore pipes runs on out over the toe rail; from each end a 90° elbow turns the stay
+      // straight forward and down at 60° below level onto a 60° 'base' taken as standing level on the wide stern toe rail [E] (nothing may stand on the
+      // raised coaming round the cockpit); aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
+      // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
+      // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
+      // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
+      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays']]],
     },
     backstaySlot: 0.09,     // half-width of the opening around the backstay in the split layout
+    crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
     warnGap: 0.05,          // clearances below this are flagged as tight
     contactGap: 0.01,       // clearances below this are treated as contact
     sidePanels: { counts: [0, 1, 2], startX: 0.84, standoff: 0.065, topAboveWire: 0.06 },  // hung outside the lifelines, just forward of the pushpit
@@ -255,14 +272,14 @@ const SPEC = {
     // To add a design, copy one entry and change its numbers. It appears on the page automatically.
     // fwdX is the forward edge of the panels. It must stay aft of the backstay unless layout is 'split'.
     designs: [
-      { id: 'vertical', name: 'Vertical arch', note: 'Straight, unbent pipes: vertical fore pipes on the side decks and rear pipes on the transom. The fore pipes stay in one place at every height; choose the rear angle, where it meets the frame and the height below.',
+      { id: 'vertical', name: 'Vertical arch', note: 'Straight, unbent pipes: vertical fore pipes on the stern toe rail and rear pipes on the transom, well aft of them. The fore pipes stay in one place at every height; choose the rear angle, where it meets the frame and the height below.',
         hoop: { footX: 0.60, footHalf: 1.06, topX: 0.60, topY: 2.60, half: 0.98, bend: 0.20 },
-        aftStrut: { footY: 1.00, footHalf: 0.88, standoff: 0.06, straight: true }, fwdX: 0.60 },
+        aftStrut: { footY: 1.00, footHalf: 0.88, standoff: 0.06, straight: true, underRail: [0.80, 0.93] }, fwdX: 0.60 },
 
       { id: 'angled', alias: 'low', name: 'Angled arch', note: 'Straight, unbent pipes: fore pipes leaning aft from the stern toe rail and rear pipes on the transom. Low weight and windage. You have to duck under the panels at the stern ladder.',
         hoop: { footX: 0.72, footHalf: 1.06, topX: 0.30, topY: 2.26, half: 0.98, bend: 0.18 },
         foreStraight: true,   // two straight fore pipes instead of a bent hoop; their angle is chosen on the page (foreAngles)
-        aftStrut: { footY: 1.00, footHalf: 0.85, standoff: 0.06 }, fwdX: 0.46 },
+        aftStrut: { footY: 1.00, footHalf: 0.85, standoff: 0.06, underRail: [0.80, 0.93] }, fwdX: 0.46 },
 
       { id: 'tall', name: 'Standing height', note: 'You can stand upright on the aft deck. More weight and windage up high, so the frame must be stiffer.',
         hoop: { footX: 0.72, footHalf: 1.06, topX: 0.62, topY: 2.99, half: 0.98, bend: 0.22 },

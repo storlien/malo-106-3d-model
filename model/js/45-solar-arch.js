@@ -52,11 +52,23 @@ function panelLayout(d, count, orient) {
 /* Where the pipes and panels go on the 'straight' and 'angled' designs, for one choice of angles, panel edges and height.
    o = { rear, fore: angles in degrees, 0 = unfixed; edge: 'fore' | 'rear' | 'both' | 'none', the pipes that meet a panel edge; height: id }.
    An unfixed pipe always meets its panel edge. ok is false when the pipes cannot be placed that way. */
+/* Half-width of the middle of the wide stern toe rail at x, where the fore pipes of the vertical and angled arches stand. */
+const toeMid = x => halfB(x) - sternRail(x)/2;
+/* Where a forward stay of the vertical arch stands: it leaves the end of a cross tube at x0 (over the fore pipes, run on out over the toe rail)
+   with a 90° elbow and goes straight forward and down at the base's angle to the middle of the wide stern toe rail, where its base stands level.
+   Null when that lands past the wide part of the toe rail. Nothing may stand on the raised coaming round the cockpit. */
+function stayFoot(x0, yRail) {
+  const t = Math.tan(AC.strength.braces.stays.base*Math.PI/180); let x = x0 + 1;
+  for (let k = 0; k < 20; k++) x = x0 + (yRail - toeRailTop(x))/t;
+  return x <= SPEC.deck.toeRail.sternCapTo - .045 ? { x, z: toeMid(x) } : null;
+}
 function pipeLayout(d, count, D, orient, o) {
-  const A = d.aftStrut, raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
+  const A = rearStrut(d, count, orient), raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
   const h = AC.archHeights.find(q => q.id === o.height) || AC.archHeights[AC.archHeights.length - 1];
   const topY = railTopY + h.headroom - D/2, yRail = topY + D;                  // frame underside sits 'headroom' above the stern toe rail
-  const footAt = transomX(A.footY, A.footHalf) - A.standoff, Rt = o.rear ? footAt - (yRail - A.footY)/Math.tan(o.rear*Math.PI/180) : null;
+  // chosen angles are true 3D angles between the pipe and the frame tube it meets, the angle a tee or Y has to take
+  // the rear pipes stand in fore-and-aft planes, so their chosen angle is their slope from level
+  const footAt = rearFoot(A, 1, o.feet).f[0], Rt = o.rear ? footAt - (yRail - A.footY)/Math.tan(o.rear*Math.PI/180) : null;
   const fe = !o.fore || o.edge === 'fore' || o.edge === 'both', re = !o.rear || o.edge === 'rear' || o.edge === 'both';
   let F, foreTop, foreFoot, rearTop, ok = true;
   if (A.straight) {                                     // vertical fore pipes, always in the same place
@@ -65,8 +77,7 @@ function pipeLayout(d, count, D, orient, o) {
     else { F = foreTop; rearTop = o.rear ? Rt : F - depth; }
   } else {                                              // angled fore pipes from the forward end of the wide stern toe rail
     const capEnd = SPEC.deck.toeRail.sternCapTo - .075, H = d.hoop;
-    const sheerDeg = x => Math.atan2(sheerY(x + .05) - sheerY(x - .05), .1)*180/Math.PI;
-    const run = x => (yRail - standY(x, H.footHalf))/Math.tan((o.fore - sheerDeg(x))*Math.PI/180);
+    const run = x => Math.hypot(yRail - toeRailTop(x), toeMid(x) - H.half)/Math.tan(o.fore*Math.PI/180);   // the foot on the middle of the toe rail
     const F0 = d.fwdX + Math.min(0, stayXAt(yRail) - stayXAt(H.topY + D));      // a lower frame moves aft, keeping its distance to the backstay
     if (o.rear && re) {
       F = Rt + depth; rearTop = Rt;
@@ -79,26 +90,66 @@ function pipeLayout(d, count, D, orient, o) {
   }
   if (!o.rear && rearTop > footAt - .05) ok = false;    // and the rear pipe too
   if (foreTop - rearTop < .3) ok = false;
+  if (!A.straight && !A.onRail && o.rear && F - depth < rearTop - .01) ok = false;   // on the angled arch a rear pipe not under a rail lands on the aft cross tube, so no panel may reach aft of it
   return { topY, yRail, shift: F - rawFwd, foreTop, foreFoot, rearTop, ok };
+}
+/* The transom's outward normal (facing aft) at height y, z across. */
+function transomNormal(y, z) {
+  const e = .01, n = [-1, (transomX(y + e, z) - transomX(y - e, z))/(2*e), (transomX(y, z + e) - transomX(y, z - e))/(2*e)], l = Math.hypot(...n);
+  return n.map(v => v/l);
+}
+/* Where a rear pipe stands on the transom, well aft of the fore pipes on the toe rail so the pair spreads the load.
+   Welded: on a short stand-off pipe from a plate. Built from fittings (feet: an id in AC.rearFeet): in a base on a thin flat pad,
+   or in a base on a wedge pad that tilts it to the pipe's slope. */
+/* How far out the rear pipes stand. A rear pipe stands right under a panel-edge rail where one lies over the transom (aftStrut.underRail:
+   from, to [E]) and meets it with a Y; otherwise at footHalf, meeting a cross tube square. */
+function rearHalf(d, count, orient) {
+  const A = d.aftStrut, R = A.underRail;
+  const zs = R ? panelLayout(d, count, orient).flatMap(q => [Math.abs(q[2]), Math.abs(q[3])]).filter(z => z >= R[0] && z <= R[1]) : [];
+  return zs.length ? { z: zs.sort((p, q) => Math.abs(p - A.footHalf) - Math.abs(q - A.footHalf))[0], onRail: true } : { z: A.footHalf, onRail: false };
+}
+function rearStrut(d, count, orient) { const RH = rearHalf(d, count, orient); return Object.assign({}, d.aftStrut, { footHalf: RH.z, onRail: RH.onRail }); }
+function rearFoot(A, s, feet) {
+  const tz = s*A.footHalf, tx = transomX(A.footY, tz), at = [tx, A.footY, tz], F = feet && AC.rearFeet.find(q => q.id === feet);
+  if (!F) return { f: [tx - A.standoff, A.footY, tz], at, kind: 'transom', standoff: true };
+  const n = transomNormal(A.footY, tz);
+  if (F.slope) {                                       // wedge: as thick at the middle as its tilt and thin edge make it
+    const e = F.slope*Math.PI/180, pa = Math.asin(Math.abs(-Math.cos(e)*n[0] + Math.sin(e)*n[1]))*180/Math.PI, w = Math.abs(F.base - pa)*Math.PI/180;
+    return { f: at.map((v, i) => v + n[i]*(F.minT + F.half*Math.tan(w))), at, kind: 'transom', normal: n, wedge: true, F };
+  }
+  return { f: at.map((v, i) => v + n[i]*F.pad), at, kind: 'transom', normal: n, F };
+}
+/* The rear pipe's slope from level, degrees, when it stands in a base (feet set). On a wedge pad it is the wedge's slope. On the flat pad it is the
+   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless tees and Ys of its own size have to meet it at 60°:
+   the rail it stands under; or when knee braces, level rungs or side diagonals have to meet it at 60° (in any size).
+   Then it is 60° and the pad tilts by the few degrees between. */
+function rearSlope(d, feet, D, braces = [], count = 3, orient = 'across') {
+  const F = AC.rearFeet.find(q => q.id === feet); if (!F) return null;
+  if (F.slope) return F.slope;
+  const size = F.size || D, same = Math.abs(size - D) < 1e-6;
+  const A = rearStrut(d, count, orient);
+  if (same && A.onRail || braces.some(k => k.startsWith('rungs') || k === 'side' || k === 'knee')) return 60;
+  const n = transomNormal(A.footY, A.footHalf), R = Math.hypot(n[0], n[1]), phi = Math.atan2(n[1], -n[0]);
+  return (phi + Math.acos(Math.sin(F.base*Math.PI/180)/R))*180/Math.PI;   // u = (-cos e, sin e, 0) with u·n = sin(base)
 }
 function buildArch(d, count, D, orient, o = {}) {
   const group = new T.Group(), frame = new T.Group(), extras = new T.Group();
   group.add(frame, extras); group.visible = false; G.arch.add(group);
   let steelKg = 0, steelM = 0, braceM = 0, rear = null, fore = null, foreLength = 0;
-  const kgPerM = Math.PI*(D - AC.pipeWall)*AC.pipeWall*7980, members = [], supports = [], legs = [];   // the frame as built, for the strength analysis
-  const pipe = (pts, seg = 12) => {
-    members.push(pts.map(p => p.slice()));
-    for (let i = 0; i < pts.length - 1; i++) steelM += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]);
-    return pts.length === 2 ? rod(frame, pts[0], pts[1], D/2, mat.steel, seg) : tube(frame, pts, D/2, mat.steel, false, seg);
+  const kgOf = d => Math.PI*(d - AC.pipeWall)*AC.pipeWall*7980, members = [], memberD = [], supports = [], legs = [];   // the frame as built, for the strength analysis
+  const pipe = (pts, seg = 12, Dm = D) => {          // Dm: a member of another size (25 mm rear pipes on a 32 mm frame)
+    members.push(pts.map(p => p.slice())); memberD.push(Dm);
+    for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]); steelM += l; steelKg += l*kgOf(Dm); }
+    return pts.length === 2 ? rod(frame, pts[0], pts[1], Dm/2, mat.steel, seg) : tube(frame, pts, Dm/2, mat.steel, false, seg);
   };
-  const footPlate = p => {
-    supports.push({ p: p.slice(), kind: 'deck' });
+  const footPlate = (p, more) => {                   // more: { base: degrees, level: true } for a base taken as standing level
+    supports.push(Object.assign({ p: p.slice(), kind: 'deck' }, more));
     const plate = put(frame, new T.CylinderGeometry(.062, .068, .012, 22), mat.steel); plate.position.set(p[0], p[1] + .006, p[2]);
     const socket = put(frame, new T.CylinderGeometry(D/2 + .006, D/2 + .009, .06, 18), mat.steel); socket.position.set(p[0], p[1] + .035, p[2]);
   };
 
   // main hoop, or two straight fore pipes on the 'straight' designs
-  const A = d.aftStrut, straight = !!A.straight, rawPanels = panelLayout(d, count, orient);
+  const A = rearStrut(d, count, orient), straight = !!A.straight, rawPanels = panelLayout(d, count, orient);
   const depth = Math.max(...rawPanels.map(q => q[0])) - Math.min(...rawPanels.map(q => q[1]));
   let H = d.hoop, shift = 0;
   const foreStraight = !!d.foreStraight, LY = straight || foreStraight ? pipeLayout(d, count, D, orient, o) : null;
@@ -118,46 +169,71 @@ function buildArch(d, count, D, orient, o = {}) {
   const panels = rawPanels.map(q => [q[0] + shift, q[1] + shift, q[2], q[3]]), yRail = H.topY + D, panelY = yRail + D/2 + AC.panel.thick/2;
   const fwd = Math.max(...panels.map(q => q[0])), aft = Math.min(...panels.map(q => q[1]));
   const halfW = Math.max(...panels.flatMap(q => [Math.abs(q[2]), Math.abs(q[3])]));
-  const frameHalf = straight ? Math.max(halfW, A.footHalf) : foreStraight ? Math.max(halfW, H.half) : d.foreStrut ? Math.max(halfW, H.half) : halfW,   // fore struts must land outside the bimini
-     footX = transomX(A.footY, A.footHalf) - A.standoff;
+  // the vertical fore pipes stand on the middle of the wide stern toe rail, outboard of the rear pipes on the transom
+  const foreHalf = straight ? toeMid(H.topX) : null;
+  const frameHalf = straight ? Math.max(halfW, foreHalf) : foreStraight ? Math.max(halfW, H.half) : d.foreStrut ? Math.max(halfW, H.half) : halfW,   // fore struts must land outside the bimini
+     footX = rearFoot(A, 1, o.feet).f[0];
   // a chosen rear angle fixes where the pipe reaches the frame; the frame extends aft to meet it
   const strutTop = LY ? LY.rearTop : Math.min(aft, -.04);
-  const railFwd = Math.max(fwd, straight || foreStraight ? H.topX : H.topX + .01), railAft = Math.min(aft, strutTop);
+  // a leaning fore pipe meets the side rail with a Y, which needs the rail to run on past it to the forward cross tube
+  // on the vertical arch, forward stays hang from a cross tube over the fore pipes that runs on out over the toe rail (stayFoot)
+  const stayOut = straight && (o.braces || []).includes('stays') ? stayFoot(H.topX, yRail) : null;
+  // and where a panel-edge rail runs just inboard of the fore pipes, it does the side rail's work: the fore pipes meet a cross tube over them instead
+  const noSide = straight && panels.some(q => [q[2], q[3]].some(z => Math.abs(z) < foreHalf && foreHalf - Math.abs(z) < .15));
+  const overFore = stayOut || noSide;
+  // (with stays, panels may overhang that cross tube by up to 15 cm rather than have a second cross tube right beside it)
+  const railFwd = Math.max(fwd, foreStraight ? H.topX + AC.crossLead : straight ? H.topX : H.topX + .01) - (overFore && fwd - H.topX < .15 ? Math.max(0, fwd - H.topX) : 0);
+  // the rear pipes stand inboard of the side rails (the transom is narrower than the toe rail where the fore pipes stand).
+  // Under a rail they meet it with a Y, so the rails run on past them to the aft cross tube; otherwise they meet a cross tube square, whatever
+  // their slope: the aft one, or on the vertical arch one under the panels where the panels reach more than 15 cm further aft
+  const railAft = A.onRail ? Math.min(aft, strutTop - AC.crossLead) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
   // each rail runs under the panels it carries; the outer pair also ties the hoop to the struts
   const rails = [];
   panels.forEach(([f, a, z0, z1]) => [z0, z1].forEach(z => {
     const r = rails.find(q => Math.abs(q.z - z) < .06);
     if (r) { r.z = (r.z*r.n + z)/(r.n + 1); r.n++; r.f = Math.max(r.f, f); r.a = Math.min(r.a, a); } else rails.push({ z, n: 1, f, a });
   }));
-  if (straight || foreStraight) [1, -1].forEach(k => {                // side rails directly above the fore (and rear) pipes
-    const z = k*(straight ? A.footHalf : H.half), r = rails.find(q => Math.abs(q.z - z) < .06);
+  if (straight && !noSide || foreStraight) [1, -1].forEach(k => {                // side rails directly above the fore (and rear) pipes
+    const z = k*(straight ? foreHalf : H.half), r = rails.find(q => Math.abs(q.z - z) < .06);
     if (r) { r.frame = true; r.z = z; } else rails.push({ z, n: 1, f: railFwd, a: railAft, frame: true });   // the side rail sits right over the pipes
   });
+  // cross tubes; every rail runs from one to another, so no tube under the panels ends in mid-air
+  const foreFoot = foreStraight ? { x: LY.foreFoot, topX: LY.foreTop } : null;
+  const crossAt = (straight ? [railFwd, railAft, ...(A.onRail ? [] : [strutTop]), ...(overFore ? [H.topX] : [])] : foreStraight ? [railFwd, railAft] : [railFwd, railAft, ...(halfW > H.half - .02 ? [H.topX] : [])])
+    .filter((x, i, l) => l.findIndex(q => Math.abs(q - x) < 1e-6) === i);
   rails.forEach(r => {
-    const outer = r.frame || Math.abs(Math.abs(r.z) - halfW) < .001, f = outer ? railFwd : r.f, a = outer ? railAft : r.a;
-    pipe([[f, yRail, r.z], [a, yRail, r.z]]);
+    const outer = r.frame || Math.abs(Math.abs(r.z) - halfW) < .001;
+    const ahead = crossAt.filter(x => x >= r.f - 1e-6), behind = crossAt.filter(x => x <= r.a + 1e-6);   // panels may overhang the end cross tubes a little
+    const f = r.frame && stayOut ? H.topX : outer ? railFwd : ahead.length ? Math.min(...ahead) : Math.max(...crossAt), a = outer ? railAft : behind.length ? Math.max(...behind) : Math.min(...crossAt);
+    pipe([[f, yRail, r.z], [a, yRail, r.z]]); r.from = f; r.to = a;
     if (!straight && !foreStraight && H.topX <= f && H.topX >= a && Math.abs(r.z) <= H.half) { const y = hoopYAt(r.z); pipe([[onHoop(y), y, r.z], [H.topX, yRail, r.z]], 10); }  // saddle on the hoop
   });
   // panels wider than the hoop get a third cross tube resting on it
-  const foreFoot = foreStraight ? { x: LY.foreFoot, topX: LY.foreTop } : null;
-  const crossAt = straight ? [railFwd, railAft, strutTop] : foreStraight ? [railFwd, railAft, foreFoot.topX] : [railFwd, railAft, ...(halfW > H.half - .02 ? [H.topX] : [])];
-  crossAt.filter((x, i, l) => l.findIndex(q => Math.abs(q - x) < 1e-6) === i).forEach(x => pipe([[x, yRail, -frameHalf], [x, yRail, frameHalf]]));
+  // with stays the side rails start at the stays' cross tube, so a cross tube forward of it spans only the panels' rails
+  // on the vertical arch each cross tube is as wide as the rails it carries, and the one over the fore pipes reaches them (and the stays)
+  const crossHalf = x => {
+    if (!straight) return frameHalf;
+    const w = Math.max(.1, ...rails.filter(r => x >= Math.min(r.from, r.to) - 1e-6 && x <= Math.max(r.from, r.to) + 1e-6).map(r => Math.abs(r.z)));
+    return Math.abs(x - H.topX) < 1e-6 ? Math.max(w, foreHalf, stayOut ? stayOut.z : 0) : w;
+  };
+  crossAt.forEach(x => { const w = crossHalf(x); pipe([[x, yRail, -w], [x, yRail, w]]); });
 
   [1, -1].forEach(s => {
-    // aft strut stands off the transom, outside the pushpit
-    // a 'straight' rear pipe stays in one fore-and-aft plane and lands on the aft cross tube
-    const tz = s*A.footHalf, tx = transomX(A.footY, tz), f = [tx - A.standoff, A.footY, tz];
-    const strutEnd = [strutTop, yRail, A.straight ? tz : s*halfW];
-    pipe([f, strutEnd]); legs.push({ kind: 'rear', s, base: f, top: strutEnd });
+    // rear pipe from the transom, outside the pushpit, in a fore-and-aft plane up to a cross tube of the frame, which it meets square
+    const tz = s*A.footHalf, RF = rearFoot(A, s, o.feet), f = RF.f, rD = (RF.F && RF.F.size) || D;
+    const strutEnd = [strutTop, yRail, tz];
+    pipe([f, strutEnd], 12, rD); legs.push({ kind: 'rear', s, base: f, top: strutEnd, D: rD });
     if (s === 1) rear = { foot: f, top: strutEnd };
-    pipe([[tx, A.footY, tz], f], 10); supports.push({ p: [tx, A.footY, tz], kind: 'transom' });
-    const plate = put(frame, new T.CylinderGeometry(.055, .055, .01, 22), mat.steel); plate.rotation.z = Math.PI/2; plate.position.set(tx - .004, A.footY, tz);
+    if (RF.standoff) {                                 // welded: a short stand-off pipe from a plate on the transom
+      pipe([RF.at, f], 10); supports.push({ p: RF.at.slice(), kind: 'transom' });
+      const plate = put(frame, new T.CylinderGeometry(.055, .055, .01, 22), mat.steel); plate.rotation.z = Math.PI/2; plate.position.set(RF.at[0] - .004, A.footY, tz);
+    } else supports.push({ p: f.slice(), kind: RF.kind, normal: RF.normal, base: RF.F.base, flat: !RF.wedge, wedge: !!RF.wedge, at: RF.at });
     if (straight) {
-      const onRail = H.topX < HS.transomCurve*tz*tz + SPEC.cockpit.aftRail, base = [H.topX, onRail ? PP.railTop : standY(H.topX, tz), tz];
-      pipe([base, [H.topX, yRail, tz]]); footPlate(base); foreLength = yRail - base[1]; legs.push({ kind: 'fore', s, base, top: [H.topX, yRail, tz] });
+      const fz = s*foreHalf, base = [H.topX, toeRailTop(H.topX), fz];   // on the toe rail
+      pipe([base, [H.topX, yRail, fz]]); footPlate(base); foreLength = yRail - base[1]; legs.push({ kind: 'fore', s, base, top: [H.topX, yRail, fz] });
     } else if (foreStraight) {
       // straight fore pipe from the toe rail up to the frame, leaning aft at the chosen angle to the frame
-      const base = [foreFoot.x, standY(foreFoot.x, s*H.footHalf), s*H.footHalf], top = [foreFoot.topX, yRail, s*H.half];
+      const base = [foreFoot.x, toeRailTop(foreFoot.x), s*toeMid(foreFoot.x)], top = [foreFoot.topX, yRail, s*H.half];
       pipe([base, top]); footPlate(base); legs.push({ kind: 'fore', s, base, top });
       if (s === 1) { fore = { foot: base, top }; foreLength = Math.hypot(top[0] - base[0], top[1] - base[1], top[2] - base[2]); }
     } else footPlate([H.footX, fy, s*H.footHalf]);
@@ -169,10 +245,9 @@ function buildArch(d, count, D, orient, o = {}) {
   // optional supporting pipes on the straight-piped designs (46-arch-strength.js)
   if ((straight || foreStraight) && o.braces && o.braces.length) {
     const before = steelM;
-    archBraces({ list: o.braces, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt });
+    archBraces({ list: o.braces, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
     braceM = steelM - before;
   }
-  steelKg = steelM*kgPerM;
 
   // panels in anodised aluminium frames
   panels.forEach(([f, a, z0, z1]) => {
@@ -188,7 +263,7 @@ function buildArch(d, count, D, orient, o = {}) {
   rod(extras, [railFwd, yRail, -frameHalf], [railFwd, yRail, az], .012, mat.steel);
   antenna(extras, [railFwd, yRail, az], [railFwd, yRail + .42, az]);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
-    braceKg: braceM*kgPerM, members, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [] };
+    braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [] };
 }
 
 /* ---------- Measurements ----------
@@ -394,7 +469,8 @@ function measureSides(sb, b) {
 
 /* ---------- Selection and page panel ---------- */
 const archBuilt = {}, sideBuilt = {};
-const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off' };
+const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
+const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -438,6 +514,7 @@ function setArch(id, opts = {}) {
   if (AC.sidePanels.counts.includes(opts.sides)) archState.sides = opts.sides;
   if (AC.rearAngles.includes(opts.rear)) archState.rear = opts.rear;
   if (AC.foreAngles.includes(opts.fore)) archState.fore = opts.fore;
+  if ('feet' in opts && (opts.feet === null || AC.rearFeet.some(q => q.id === opts.feet))) archState.feet = opts.feet;
   if (['off', 'avg', 'max'].includes(opts.stress)) archState.stress = opts.stress;
   if (Array.isArray(opts.braces)) archState.braces = ST.braceNames.map(q => q[0]).filter(k => opts.braces.includes(k));
   const oldHeight = { fit: 'highest', current: 'highest', higher: 'highest', lower: 'middle' }, oldMount = { edge: 'rear', free: 'fore' };
@@ -451,7 +528,8 @@ function setArch(id, opts = {}) {
   document.getElementById('archOptions').hidden = !d;
   // angles and panel edges on the 'straight' (vertical) and 'angled' designs
   const vertical = !!(d && d.aftStrut.straight), angled = !!(d && d.foreStraight), piped = vertical || angled;
-  const o = { rear: piped ? archState.rear : 0, fore: angled ? archState.fore : 0 };
+  const feet = piped ? archState.feet : null;          // built from fittings: the rear pipes' feet set their slope
+  const o = { rear: piped ? (feet ? rearSlope(d, feet, archState.pipe, archState.braces, archState.panels, archState.orient) : archState.rear) : 0, fore: angled ? archState.fore : 0, feet };
   // which pipes may meet a panel edge: an unfixed pipe always does; on the vertical arch only a 60 degree rear pipe gives a choice
   const names = { rear: 'Rear pipe', fore: 'Fore pipe', both: 'Both', none: 'Neither' };
   let edges = [];
@@ -472,10 +550,10 @@ function setArch(id, opts = {}) {
   edges.forEach(e => { const el = document.querySelector(`input[name="archEdge"][value="${e}"]`); if (el) el.disabled = !anyHeight(e); });
   AC.archHeights.forEach(q => { const el = document.querySelector(`input[name="archHeight"][value="${q.id}"]`); if (el) el.disabled = piped && !feasible(o.edge, q.id); });
   document.getElementById('archForeWrap').hidden = !angled; document.getElementById('archEdgeWrap').hidden = edges.length < 2;
-  document.getElementById('archRearWrap').hidden = !piped; document.getElementById('archHeightWrap').hidden = !piped;
+  document.getElementById('archRearWrap').hidden = !piped || !!feet; document.getElementById('archHeightWrap').hidden = !piped;
   if (d) {
     lastArch = id; archState.design = id;
-    const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}`;
+    const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}|${feet}`;
     const b = archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, o), { key }));
     b.group.visible = true; currentBuilt = b;
   }
@@ -490,6 +568,7 @@ function setArch(id, opts = {}) {
   document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff and antenna in their original places.';
   [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
   try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}`); } catch (e) { /* not available in some file:// contexts */ }
+  archHooks.forEach(f => f(currentBuilt));
   archKick();
 }
 function archReport() {

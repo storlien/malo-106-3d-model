@@ -3,39 +3,72 @@
    and the feet give the loads the deck and transom fittings must carry. Load cases and limits live in SPEC.solarArches.strength. */
 const ST = AC.strength;
 
-/* ---------- Supporting pipes ---------- */
-function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt }) {
+/* ---------- Supporting pipes ----------
+   Every brace meets the pipes at its ends square or at 60°, so it can be built from tees and Ys (fittings/) as well as welded:
+   a brace across a square corner cannot, so the knee braces sit in the 60° corner between the rear pipe and the side rail. */
+function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
   const on = id => list.includes(id), at = (leg, t) => leg.base.map((v, i) => lerp(v, leg.top[i], t));
-  const crossed = new Set(crossAt.map(x => x.toFixed(3)));
-  const cross = x => {                                   // a cross tube where a leg meets the frame, if there is none
-    if (crossAt.some(c => Math.abs(c - x) < .02) || crossed.has(x.toFixed(3))) return;
-    crossed.add(x.toFixed(3)); pipe([[x, yRail, -frameHalf], [x, yRail, frameHalf]]);
-  };
-  const B = ST.braces;
-  if (on('knee')) legs.forEach(l => {                    // knee in the top corner of each leg, in the leg's own athwartships plane
-    cross(l.top[0]);
-    pipe([at(l, 1 - B.knee.down/Math.hypot(l.top[0] - l.base[0], l.top[1] - l.base[1], l.top[2] - l.base[2])), [l.top[0], yRail, l.top[2] - l.s*B.knee.inboard]]);
+  const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map(v => v*k);
+  const unit = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, ang = (a, b) => Math.acos(clamp(unit(a).reduce((s, v, i) => s + v*unit(b)[i], 0), -1, 1))*180/Math.PI;
+  const railAt = z => rails.find(r => Math.abs(r.z - z) < .01);
+  const B = ST.braces, taken = [];                       // where braces already meet the legs: another brace keeps 15 cm clear for its fitting
+  const near = (p, r = .15) => taken.some(q => Math.hypot(...sub(p, q)) < r);
+  if (on('knee')) legs.forEach(l => {                    // equilateral knee in the 60° corner between a leg and the rail it meets
+    const down = unit(sub(l.base, l.top)), r = railAt(l.top[2]); if (!r) return;
+    [[1, 0, 0], [-1, 0, 0]].forEach(dir => {
+      if (Math.abs(ang(down, dir) - 60) > 1.5) return;
+      const a = add(l.top, mul(dir, B.knee.down)); if (a[0] > Math.max(r.from, r.to) - .1 || a[0] < Math.min(r.from, r.to) + .1) return;
+      pipe([add(l.top, mul(down, B.knee.down)), a]); taken.push(add(l.top, mul(down, B.knee.down)), a);
+    });
   });
-  if (on('side')) [1, -1].forEach(s => {                 // diagonal from low on the fore leg up to the side of the frame, halfway aft
-    const f = legs.find(l => l.kind === 'fore' && l.s === s), r = legs.find(l => l.kind === 'rear' && l.s === s);
-    const xm = lerp(f.top[0], r.top[0], B.side.along), zm = lerp(f.top[2], r.top[2], B.side.along);
-    pipe([at(f, B.side.low), [xm, yRail, zm]]);
+  const pairs = [1, -1].map(s => [legs.find(l => l.kind === 'fore' && l.s === s), legs.find(l => l.kind === 'rear' && l.s === s)]);
+  const onLeg = (l, y) => at(l, (y - l.base[1])/(l.top[1] - l.base[1]));
+  const rungs = list.find(id => id.startsWith('rungs')), rungY = [];
+  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, evenly up the legs
+    const kneeY = on('knee') ? r.top[1] - B.knee.down*Math.abs(unit(sub(r.top, r.base))[1]) - .12 : Infinity;   // the top rung stays under the knee
+    const n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = Math.min(yRail - B.rungs.below, kneeY);
+    for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
   });
-  if (on('stays')) legs.filter(l => l.kind === 'fore').forEach(l => {   // stay from the frame corner forward and down to the side deck
-    const fx = l.base[0] + B.stays.forward, fz = l.s*(Math.abs(l.base[2]) + B.stays.outboard), foot = [fx, standY(fx, fz), fz];
-    pipe([at(l, .97), foot]); footPlate(foot);
+  if (on('stays') && stayOut) [1, -1].forEach(k => {
+    // from the end of the cross tube over the fore pipes, run on out over the toe rail: a 90° elbow, then straight forward and down
+    // at 60° below level onto a 60° base taken as standing level on the wide stern toe rail
+    const s = [foreX, yRail, k*stayOut.z], foot = [stayOut.x, toeRailTop(stayOut.x), k*stayOut.z];
+    pipe([s, foot]); footPlate(foot, { base: B.stays.base, level: true });
   });
-  if (on('aftBar')) {                                    // rear truss: a cross bar between the rear pipes above head height, and a V up to the middle of the aft tube
-    const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), [a, b] = rl.map(l => at(l, B.aftBar.up)), tx = (rl[0].top[0] + rl[1].top[0])/2;
-    cross(tx); pipe([a, b]); pipe([a, [tx, yRail, 0]]); pipe([b, [tx, yRail, 0]]);
+  if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
+    const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;
+    const up = on('knee') && Math.abs(B.aftBar.up - knee)*L < .15 ? knee + .15/L : B.aftBar.up;   // clear of the knee's Y, higher rather than lower
+    const [a, b] = rl.map(l => at(l, up));
+    // in the middle, or beside it where a rail ends on the aft tube there
+    const zs = rails.map(r => r.z).sort((p, q) => p - q), clear = z => zs.every(r => Math.abs(r - z) > .1);
+    const z = [0, ...zs.slice(1).map((r, i) => (r + zs[i])/2)].filter(clear).sort((p, q) => Math.abs(p) - Math.abs(q))[0] ?? 0, t = (z - a[2])/(b[2] - a[2]);
+    const bD = rl[0].D;                                  // the truss in the rear pipes' own size, so it joins them with plain tees
+    pipe([a, b], 12, bD); pipe([a.map((v, i) => lerp(v, b[i], t)), [railAft, yRail, z]], 12, bD); taken.push(a, b);
   }
-  const rungs = list.find(id => id.startsWith('rungs'));
-  if (rungs) [1, -1].forEach(s => {                      // horizontal pipes between the fore and rear pipe on each side, evenly up the legs
-    const f = legs.find(l => l.kind === 'fore' && l.s === s), r = legs.find(l => l.kind === 'rear' && l.s === s), n = +rungs.slice(5);
-    const y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = yRail - B.rungs.below, onLeg = (l, y) => at(l, (y - l.base[1])/(l.top[1] - l.base[1]));
-    for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); }
+  if (on('side')) pairs.forEach(([f, r]) => {            // diagonal between the fore and rear pipe, square or at 60° to both, sloping at least 20°
+    let best = null;
+    for (let i = 0; i <= 140; i++) for (let j = 0; j <= 140; j++) {
+      const t1 = .15 + .7*i/140, t2 = .15 + .7*j/140, p = at(f, t1), q = at(r, t2), d = sub(q, p);
+      const slope = Math.abs(Math.atan2(d[1], Math.hypot(d[0], d[2])))*180/Math.PI; if (slope < 20) continue;
+      if (rungY.some(y => y > Math.min(p[1], q[1]) - .15 && y < Math.max(p[1], q[1]) + .15)) continue;   // between the rungs, never across one
+      if (near(p) || near(q)) continue;
+      const e1 = Math.min(...[60, 90, 120].map(t => Math.abs(ang(d, sub(f.top, f.base)) - t))), e2 = Math.min(...[60, 90, 120].map(t => Math.abs(ang(d, sub(r.top, r.base)) - t)));
+      const score = e1 + e2 + Math.abs(t1 - B.side.low)*.5;
+      if (e1 < .5 && e2 < .5 && (!best || score < best.score)) best = { p, q, score };
+    }
+    if (best) pipe([best.p, best.q]);
   });
-  if (on('planX')) [1, -1].forEach(s => pipe([[railFwd, yRail, s*frameHalf], [railAft, yRail, -s*frameHalf]]));   // X under the panels
+  if (on('planX')) {                                     // under the panels: a diagonal at 60° to the rails between each pair of neighbouring rails, all parallel, so no two meet a rail at one point
+    const rs = rails.slice().sort((p, q) => p.z - q.z), tan60 = Math.tan(Math.PI/3);
+    for (let i = 0; i < rs.length - 1; i++) {
+      const p = rs[i], q = rs[i + 1], dx = (q.z - p.z)/tan60, lo = Math.max(Math.min(p.from, p.to), Math.min(q.from, q.to)) + .3, hi = Math.min(Math.max(p.from, p.to), Math.max(q.from, q.to)) - .3;   // clear of the pipes' Ys near the ends
+      if (dx < .15) continue;
+      for (let x = hi; x - dx >= lo; x -= .02) {         // clear of the knees' Ys on the side rails
+        const e0 = [x, yRail, p.z], e1 = [x - dx, yRail, q.z];
+        if (!near(e0) && !near(e1)) { pipe([e0, e1]); taken.push(e0, e1); break; }
+      }
+    }
+  }
 }
 
 /* ---------- Frame analysis ---------- */
@@ -43,18 +76,20 @@ function archStrength(b) {
   if (b.strength !== undefined) return b.strength;
   if (!b.members || !b.supports) return b.strength = null;
   const D = b.D, t = AC.pipeWall, E = ST.E, Gm = E/(2*(1 + .3));
-  const A = Math.PI*(D - t)*t, I = Math.PI/64*(D**4 - (D - 2*t)**4), J = 2*I, W = I/(D/2), kgPerM = A*7980;
-  // foot sleeves: a tube welded inside the bottom of each pipe, sliding fit, same wall
-  const sleeve = (b.braces || []).includes('sleeves'), di = D - 2*t - .001, As = Math.PI*(di - t)*t, Is = Math.PI/64*(di**4 - (di - 2*t)**4);
+  // a tube's section; members may differ in size (b.memberD, m), the rest are D
+  const sec = d => ({ A: Math.PI*(d - t)*t, I: Math.PI/64*(d**4 - (d - 2*t)**4) });
+  const memberD = b.memberD || [];
 
   // 1. straight segments, split wherever another pipe's end lands on them, then into short elements
-  const segs = []; b.members.forEach(pts => { for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i].slice(), pts[i + 1].slice(), 1]); });
+  const segs = []; b.members.forEach((pts, mi) => { for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i].slice(), pts[i + 1].slice(), 1, memberD[mi] || D]); });
   // the panels' aluminium frames are bolted across the rails under them and tie those rails together
   const railZ = segs.filter(([a, c]) => Math.abs(a[1] - b.yRail) < .005 && Math.abs(c[1] - b.yRail) < .005 && Math.abs(a[2] - c[2]) < .001).map(([a]) => a[2]);
   const snap = z => { let best = z, bd = .07; railZ.forEach(r => { if (Math.abs(r - z) < bd) { bd = Math.abs(r - z); best = r; } }); return best; };
-  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); [f, a].forEach(x => segs.push([[x, b.yRail, p0], [x, b.yRail, p1], ST.panelFrame])); });
+  // (a panel overhanging an end cross tube is bolted to the rails at their ends)
+  const xIn = x => b.railFwd === undefined ? x : clamp(x, Math.min(b.railFwd, b.railAft), Math.max(b.railFwd, b.railAft));
+  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); [f, a].forEach(x => segs.push([[xIn(x), b.yRail, p0], [xIn(x), b.yRail, p1], ST.panelFrame, D])); });
   // pipe ends that touch another pipe (centres within a diameter) are welded to it: move them onto its centre line
-  const weld = D;
+  const weld = Math.max(D, ...memberD.filter(Boolean));
   segs.forEach((sg, si) => [0, 1].forEach(e => {
     const p = sg[e]; let best = null, bd = weld;
     segs.forEach((o, oi) => {
@@ -67,7 +102,7 @@ function archStrength(b) {
   }));
   const ends = segs.flatMap(s => [s[0], s[1]]);
   const pieces = [];
-  segs.forEach(([a, c, ef]) => {
+  segs.forEach(([a, c, ef, sd]) => {
     const d = c.map((v, i) => v - a[i]), L2 = d[0]*d[0] + d[1]*d[1] + d[2]*d[2], ts = [0, 1];
     ends.forEach(p => {
       const q = ((p[0] - a[0])*d[0] + (p[1] - a[1])*d[1] + (p[2] - a[2])*d[2])/L2;
@@ -80,7 +115,7 @@ function archStrength(b) {
       const p0 = a.map((v, k) => v + d[k]*ts[i]), p1 = a.map((v, k) => v + d[k]*ts[i + 1]), len = Math.sqrt(L2)*(ts[i + 1] - ts[i]);
       if (len < .003) continue;
       const n = Math.max(1, Math.ceil(len/ST.element));
-      for (let k = 0; k < n; k++) pieces.push([p0.map((v, j) => lerp(v, p1[j], k/n)), p0.map((v, j) => lerp(v, p1[j], (k + 1)/n)), ef]);
+      for (let k = 0; k < n; k++) pieces.push([p0.map((v, j) => lerp(v, p1[j], k/n)), p0.map((v, j) => lerp(v, p1[j], (k + 1)/n)), ef, sd]);
     }
   });
   // 2. nodes, merged within 6 mm
@@ -93,9 +128,35 @@ function archStrength(b) {
     }
     nodes.push(p.slice()); grid.set(key(p), nodes.length - 1); return nodes.length - 1;
   };
-  const els = pieces.map(([p, q, ef]) => [node(p), node(q), ef]).filter(([i, j]) => i !== j);
+  const els = pieces.map(([p, q, ef, sd]) => [node(p), node(q), ef, sd]).filter(([i, j]) => i !== j);
+  // fitted frames (fittings/40-fit-assembly.js fitFrame): every tube end in a socket, and every fitting a tube runs through.
+  // A socket's load is the tube's axial force and twist there. A socket whose screws let the tube turn (release) is a hinge about the tube:
+  // its tube gets a node of its own, tied to the fitting in every direction but that turn.
+  const nodeAt = p => { let best = -1, bd = .012; nodes.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (d < bd) { bd = d; best = i; } }); return best; };
+  const endOf = (nd, dir) => {   // the steel element leaving node nd along dir, and which of its ends sits there
+    let best = null, bc = .97;
+    els.forEach(([i, j, ef], ei) => {
+      if (ef !== 1 || (i !== nd && j !== nd)) return;
+      const o = nodes[i === nd ? j : i], p = nodes[nd], L = Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]);
+      const c = ((o[0] - p[0])*dir[0] + (o[1] - p[1])*dir[1] + (o[2] - p[2])*dir[2])/L;
+      if (c > bc) { bc = c; best = { ei, at: i === nd ? 0 : 6 }; }
+    });
+    return best;
+  };
+  const sockets = (b.sockets || []).map(q => {
+    const nd = nodeAt(q.p); if (nd < 0) return null;
+    const a = endOf(nd, q.dir), c = q.kind === 'pass' ? endOf(nd, q.dir.map(v => -v)) : null;
+    return a && (q.kind !== 'pass' || c) ? Object.assign({}, q, { nd, ends: c ? [a, c] : [a] }) : null;
+  }).filter(Boolean);
+  const links = [];
+  sockets.forEach(q => {
+    if (!q.release) return;
+    const nn = nodes.push(nodes[q.nd].slice()) - 1;
+    q.ends.forEach(({ ei, at }) => { els[ei][at ? 1 : 0] = nn; });
+    q.link = { a: q.nd, b: nn }; links.push({ a: q.nd, b: nn, axis: q.axis || q.dir });   // a pin turns about its own axis, a tube in grub screws about the tube
+  });
   const n = nodes.length, N = n*6;
-  // 3. supports: welded base plates and transom plates, fixed in all six directions
+  // 3. supports: base plates and transom plates, through-bolted to a backing plate on every option, so fixed in all six directions
   const fixed = new Set();
   b.supports.forEach(s => {
     let best = -1, bd = .04; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - s.p[0], p[1] - s.p[1], p[2] - s.p[2]); if (d < bd) { bd = d; best = i; } });
@@ -103,11 +164,9 @@ function archStrength(b) {
   });
   // 4. element stiffness in global axes
   const K = new Float64Array(N*N), mass = new Float64Array(n), Ts = [];
-  const supP = b.supports.map(s => s.p);
-  els.forEach(([i, j, ef]) => {
-    const a = nodes[i], c = nodes[j], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-    const mid = a.map((v, k) => (v + c[k])/2), sl = sleeve && ef === 1 && supP.some(p => Math.hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]) < ST.sleeveLength);
-    const Ae = sl ? A + As : A, Ie = sl ? I + Is : I, Je = 2*Ie;
+  els.forEach(([i, j, ef, De]) => {
+    const a = nodes[i], c = nodes[j], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), S = sec(De);
+    const Ae = S.A, Ie = S.I, Je = 2*Ie;
     const ex = [(c[0] - a[0])/L, (c[1] - a[1])/L, (c[2] - a[2])/L], ref = Math.abs(ex[1]) < .9 ? [0, 1, 0] : [1, 0, 0];
     let ez = [ex[1]*ref[2] - ex[2]*ref[1], ex[2]*ref[0] - ex[0]*ref[2], ex[0]*ref[1] - ex[1]*ref[0]]; const nz = Math.hypot(...ez); ez = ez.map(v => v/nz);
     const ey = [ez[1]*ex[2] - ez[2]*ex[1], ez[2]*ex[0] - ez[0]*ex[2], ez[0]*ex[1] - ez[1]*ex[0]], R = [ex, ey, ez];
@@ -126,8 +185,19 @@ function archStrength(b) {
     }
     const dof = [...[0, 1, 2, 3, 4, 5].map(d => i*6 + d), ...[0, 1, 2, 3, 4, 5].map(d => j*6 + d)];
     for (let r = 0; r < 12; r++) for (let q = 0; q < 12; q++) K[dof[r]*N + dof[q]] += kg[r*12 + q];
-    Ts.push({ i, j, L, R, k, dof, steel: ef === 1, A: Ae, W: Ie/(D/2) });
-    if (ef === 1) { const kgm = kgPerM*Ae/A; mass[i] += kgm*L/2; mass[j] += kgm*L/2; }
+    Ts.push({ i, j, L, R, k, dof, steel: ef === 1, A: Ae, W: Ie/(De/2), D: De });
+    if (ef === 1) { const kgm = Ae*7980; mass[i] += kgm*L/2; mass[j] += kgm*L/2; }
+  });
+  // hinge links: stiff in every direction but the turn about the tube
+  // about the tube, the friction of the screws: about 1° of slip before the grub's twist hold, so a tube held only that way cannot spin free
+  const kT = 1e10, kR = 1e8, kF = 1e3;
+  links.forEach(({ a, b: c, axis }) => {
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) {
+      const t = r === q ? kT : 0, rr = ((r === q ? 1 : 0) - axis[r]*axis[q])*kR + axis[r]*axis[q]*kF;
+      [[a, a, 1], [c, c, 1], [a, c, -1], [c, a, -1]].forEach(([x, y, sg]) => {
+        K[(x*6 + r)*N + y*6 + q] += sg*t; K[(x*6 + 3 + r)*N + y*6 + 3 + q] += sg*rr;
+      });
+    }
   });
   // panels: each panel's weight and wind load go to the frame nodes nearest its four corners
   const panelNodes = b.panels.map(([f, a, z0, z1]) => [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => {
@@ -144,7 +214,7 @@ function archStrength(b) {
   let dMax = 0; for (let j = 0; j < m; j++) dMax = Math.max(dMax, Lc[j*m + j]);
   for (let j = 0; j < m; j++) {
     let d = Lc[j*m + j]; for (let k = 0; k < j; k++) d -= Lc[j*m + k]**2;
-    if (d <= 1e-9*dMax) return b.strength = { unstable: true };            // a part that is not held: no answer
+    if (d <= 1e-9*dMax) return b.strength = { unstable: true, at: nodes[Math.floor(free[j]/6)], dof: free[j]%6 };   // a part that is not held: no answer, and where
     d = Math.sqrt(d); Lc[j*m + j] = d;
     for (let r = j + 1; r < m; r++) { let v = Lc[r*m + j]; for (let k = 0; k < j; k++) v -= Lc[r*m + k]*Lc[j*m + k]; Lc[r*m + j] = v/d; }
   }
@@ -157,11 +227,12 @@ function archStrength(b) {
   const g = 9.81;
   const evaluate = (F, perEl) => {
     const u = solve(F); let sMax = 0, where = null;
-    const reac = new Map();
+    const reac = new Map(), endF = new Map();
     Ts.forEach((e, ei) => {
       const ue = e.dof.map(d => u[d]), ul = new Float64Array(12);
       for (let blk = 0; blk < 4; blk++) for (let r = 0; r < 3; r++) { let v = 0; for (let q = 0; q < 3; q++) v += e.R[r][q]*ue[blk*3 + q]; ul[blk*3 + r] = v; }
       const f = new Float64Array(12); for (let r = 0; r < 12; r++) { let v = 0; for (let q = 0; q < 12; q++) v += e.k[r*12 + q]*ul[q]; f[r] = v; }
+      if (sockets.length) endF.set(ei, f);
       if (e.steel) [0, 6].forEach(o => {
         const Nx = f[o], Tq = f[o + 3], M = Math.hypot(f[o + 4], f[o + 5]), sig = Math.abs(Nx)/e.A + M/e.W, tau = Math.abs(Tq)/(2*e.W), vm = Math.sqrt(sig*sig + 3*tau*tau);
         if (vm > sMax) { sMax = vm; where = nodes[o ? e.j : e.i]; }
@@ -175,7 +246,14 @@ function archStrength(b) {
       });
     });
     let fMax = 0, mMax = 0; reac.forEach(r => { fMax = Math.max(fMax, Math.hypot(r[0], r[1], r[2])); mMax = Math.max(mMax, Math.hypot(r[3], r[4], r[5])); });
-    return { u, stress: sMax/1e6, where, foot: fMax, footM: mMax };
+    // tension in the tube, and its twist about the direction leaving the node; a tube running through twists the same way on both sides
+    const NT = ({ ei, at }) => { const f = endF.get(ei); return at ? [f[6], -f[9]] : [-f[0], -f[3]]; };
+    const sock = sockets.map(q => {
+      const [a, c] = q.ends.map(NT), N = c ? Math.abs(a[0] - c[0]) : Math.abs(a[0]);
+      const Tq = q.link ? kF*Math.abs([0, 1, 2].reduce((v, k) => v + (u[q.link.b*6 + 3 + k] - u[q.link.a*6 + 3 + k])*(q.axis || q.dir)[k], 0)) : c ? Math.abs(a[1] + c[1]) : Math.abs(a[1]);
+      return { N, T: Tq, util: Math.max(N/q.hold, Tq/q.holdT) };
+    });
+    return { u, stress: sMax/1e6, where, foot: fMax, footM: mMax, sock };
   };
   const inertia = (ax, ay, az) => { const F = new Float64Array(N); for (let i = 0; i < n; i++) { F[i*6] = mass[i]*ax*g; F[i*6 + 1] = mass[i]*ay*g; F[i*6 + 2] = mass[i]*az*g; } return F; };
   const add = (F, i, v) => { F[i*6] += v[0]; F[i*6 + 1] += v[1]; F[i*6 + 2] += v[2]; return F; };
@@ -185,7 +263,14 @@ function archStrength(b) {
   const C = ST.cases, out = [], allow = ST.yield/ST.gamma;
   const q = .5*1.225*C.wind.speed**2*C.wind.cn, area = b.panels.length*AC.panel.length*AC.panel.width;
   const perCase = [];                                   // each case's stress in every element, as a fraction of what it may carry
-  const run = (id, name, F, factor = 1) => { const el = new Float64Array(Ts.length), r = evaluate(F, el); perCase.push(el.map(v => v*factor/(allow/1e6))); out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where }); return r; };
+  const sockMax = sockets.map(() => ({ util: 0, N: 0, T: 0, case: null }));
+  const run = (id, name, F, factor = 1) => {
+    const el = new Float64Array(Ts.length), r = evaluate(F, el); perCase.push(el.map(v => v*factor/(allow/1e6)));
+    const su = r.sock.reduce((m, q) => Math.max(m, q.util*factor), 0);
+    r.sock.forEach((q, k) => { if (q.util*factor > sockMax[k].util) Object.assign(sockMax[k], { util: q.util*factor, N: q.N*factor, T: q.T*factor, case: name }); });
+    out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where, sockUtil: su, sockOver: r.sock.filter(q => q.util*factor > 1).length });
+    return r;
+  };
   run('knock', `Knockdown, ${C.knock.side} g sideways`, inertia(0, -C.knock.down, C.knock.side));
   run('slam', `Slamming, ${C.slam.down} g down`, inertia(0, -C.slam.down, C.slam.side));
   run('pitch', `Pitching, ${C.pitch.fore} g fore and aft`, inertia(C.pitch.fore, -C.pitch.down, 0));
@@ -196,14 +281,15 @@ function archStrength(b) {
   // fatigue: stress range from everyday rolling, both ways
   const fatEl = new Float64Array(Ts.length), fatR = evaluate(inertia(0, 0, C.fatigue.side), fatEl), fat = fatR.stress*2;
   perCase.push(fatEl.map(v => v*2/ST.fatigueRange));
-  const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
+  const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], D: e.D, avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
   // sway: 1 kN at the top corner, and natural frequencies by Rayleigh's method
   const push = evaluate(add(new Float64Array(N), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, 1000])).u, cn = near(b.railFwd, b.yRail, b.frameHalf);
   const freq = (ax, az) => { const u = solve(inertia(ax, 0, az)); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const d = ax ? u[i*6] : u[i*6 + 2]; s1 += mass[i]*d; s2 += mass[i]*d*d; } return Math.sqrt(9.81*Math.abs(s1)/s2)/(2*Math.PI); };
   const gov = out.reduce((a, c) => c.util > a.util ? c : a, out[0]);
   return b.strength = {
     cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000,
-    freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: (b.braceKg || 0) + (sleeve ? b.supports.length*ST.sleeveLength*As*7980 : 0), sleeves: sleeve,
+    freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: b.braceKg || 0,
+    sockets: sockets.map((q, k) => Object.assign({}, q, sockMax[k], { ends: undefined, link: undefined })),
     stressMap: elements, footF: Math.max(...out.map(c => c.foot))/1000, footM: Math.max(...out.map(c => c.footM))/1000, nodes: n, elements: els.length, section: { D, t },
   };
 }
@@ -220,7 +306,7 @@ function strengthRows(s) {
     ['Sway frequency, athwartships', `${num(s.freqSide, 1)} Hz`, s.freqSide < ST.minFreq ? 'warn' : ''],
     ['Sway frequency, fore and aft', `${num(s.freqFore, 1)} Hz`, s.freqFore < ST.minFreq ? 'warn' : ''],
     ['Largest foot load', `${num(s.footF, 1)} kN, ${num(s.footM, 2)} kN·m`],
-    ['Supporting pipes and sleeves', s.braceKg ? `${num(s.braceKg, 1)} kg` : 'None'],
+    ['Supporting pipes', s.braceKg ? `${num(s.braceKg, 1)} kg` : 'None'],
   ];
 }
 
@@ -241,7 +327,7 @@ function showStress(b, mode) {
   if (!s) return;
   if (!b.stressViews[mode]) {
     const g = new T.Group(), full = ST.colourScale[mode];
-    s.forEach(e => rod(g, e.a, e.b, b.D/2 + .0012, stressColour(e[mode]/full), 10));
+    s.forEach(e => rod(g, e.a, e.b, (e.D || b.D)/2 + .0012, stressColour(e[mode]/full), 10));
     b.group.add(g); b.stressViews[mode] = g;
   }
   b.stressViews[mode].visible = true;
