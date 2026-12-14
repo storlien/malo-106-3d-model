@@ -18,13 +18,14 @@ const HF = {
   ],
   sea: { er: 80, sigma: 5 },                       // sea water, for the reflection off the sea far from the boat
   sigma: { copper: 5.8e7, stainless: 1.4e6, alu: 3.5e7 },
-  groundOhm: 3,                                    // [E] tuner earth through a sintered plate or the keel bolts into the sea
+  groundOhm: 1,                                    // [E] contact with the sea of a bare wire with about a metre under water (or an electrode)
   // what the end-fed wire works against at the tuner: a strap to a sea earth, a counterpoise wire, both, or neither (only the coax's outer)
   earths: [
-    { id: 'sea', name: 'Strap to a sea earth', sea: true },
-    { id: 'cp', name: 'Counterpoise wire, not earthed', cp: true },
-    { id: 'cpsea', name: 'Counterpoise wire and a sea earth', cp: true, sea: true },
-    { id: 'none', name: 'Neither: only the coax outer, to a choke 2 m away', coax: 2 },
+    { id: 'none', name: 'Nothing: only the coax outer, to a choke 2 m away', coax: 2 },
+    { id: 'cp', name: 'Counterpoise along the toe rail, its end in the air', cp: true },
+    { id: 'cpend', name: 'Counterpoise along the toe rail, its end dropped into the sea', cp: true, cpEnd: true },
+    { id: 'sea', name: 'Bare wire from the feed straight down into the sea', sea: true },
+    { id: 'cpsea', name: 'Counterpoise in the air, and a bare wire from the feed into the sea', cp: true, sea: true },
   ],
   // the counterpoise runs forward from the tuner along the starboard toe rail, just above the deck [E]
   counterpoise: { lengths: [2.5, 5, 10], above: 0.03, inset: 0.06 },
@@ -57,7 +58,13 @@ const HF = {
   vhfPath: [[0, 0.45, 0.1], [3.6, 0.45, 0.85], [3.6, 0.95, 0.85], [2.6, 0.25, 0.5], [1.9, 0.30, 0], [1.0, 'sea', 0]],
   earthStub: 0.15,                                 // m from the feed down to where the earth, counterpoise or coax outer meet: the tuner's earth terminal
   tunerQ: { L: 100, C: 600 },                      // [E] coil and capacitor quality of a typical automatic tuner
-  radioTuner: 3,                                   // most HF radios' built-in tuners match up to 3:1
+  radioTuner: 3,                                   // most HF radios' built-in tuners match up to 3:1; also the owner's limit for the radio without a tuner
+  cabinTunerMax: 10,                               // [E] an external autotuner by the radio: SWR it can still match
+  xfLoss: 0.5,                                     // [E] dB lost in a 9:1, 49:1 or 64:1 ferrite transformer
+  // the coax from the feed into the cabin: matched loss in dB per 100 m is k1·√f + k2·f (f in MHz), fitted to makers' tables [E];
+  // its length from the stern corner to the chart table [E], and the extra run up the mast for a dipole fed at the masthead
+  coax: { types: { rg58: { name: 'RG-58', k1: 1.4, k2: 0.02, vf: 0.66 }, rg8x: { name: 'RG-8X', k1: 1.0, k2: 0.012, vf: 0.78 }, rg213: { name: 'RG-213', k1: 0.6, k2: 0.01, vf: 0.66 } },
+    lengths: [3, 5, 8], upMast: 18 },
   segment: 0.70,                                   // m, about a fifteenth of a wavelength on 10 m
   // where the wire runs, in the boat frame
   feed: { x: 0.35, inset: 0.08, above: 0.05 },     // tuner and deck insulator at the aftmost starboard corner
@@ -74,7 +81,8 @@ const HF = {
   // conductors: radius (m) and metal
   wires: {
     antenna: [0.0012, 'copper'],  // 2.5 mm² stranded copper
-    lead: [0.008, 'copper'],      // 25 mm copper strap from the tuner to the sea earth
+    lead: [0.008, 'copper'],      // 25 mm copper strap
+    seawire: [0.0012, 'copper'],  // bare 4–6 mm² wire hung over the side into the sea
     counterpoise: [0.0012, 'copper'],   // 2.5 mm² wire, as the antenna
     coax: [0.0025, 'copper'],
     strap: [0.004, 'copper'],     // 25 mm² lightning conductor inside the hull     // the outer braid of RG-58 class coax
@@ -87,9 +95,9 @@ const HF = {
   // (rig earth, earth at the feed, matching, hoist), searching trim.lo…trim.hi of the nominal length in trim.n steps
   trim: { lo: 0.90, hi: 1.05, n: 16 },
   layouts: [
-    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
+    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun9atu', 'unun49', 'unun49atu', 'unun64'],
       lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, 'Half wave on 20 m', '20'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [14.2, 'Half wave on 30 m', '30'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, 'Half wave on 40 m, on a rod', '40']] },
-    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
+    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun9atu', 'unun49', 'unun49atu', 'unun64'],
       lengths: [[17.7, '17.7 m (58 ft)'], [20.1, 'Half wave on 40 m', '40'], [21.6, '21.6 m (71 ft)'], [25.6, '25.6 m (84 ft)'], ['fit', 'All the way to the bow']] },
     { id: 'dipole', name: 'Inverted-V dipole fed at the masthead', matches: ['balun', 'tuner'],
       lengths: [[13.1, 'For 60 m', '60'], [9.95, 'For 40 m', '40'], [6.95, 'For 30 m', '30'], [4.97, 'For 20 m', '20'], [3.32, 'For 15 m', '15'], [2.47, 'For 10 m', '10']] },
@@ -99,6 +107,8 @@ const HF = {
     unun9: { name: '9:1 unun', ratio: 9 },
     unun49: { name: '49:1 transformer', ratio: 49 },
     unun64: { name: '64:1 transformer', ratio: 64 },
+    unun9atu: { name: '9:1 at the feed, autotuner by the radio', ratio: 9, cabinTuner: true },
+    unun49atu: { name: '49:1 at the feed, autotuner by the radio', ratio: 49, cabinTuner: true },
     balun: { name: '1:1 choke balun', ratio: 1 },
   },
   pattern: { radius: 13, floorDb: 30, az: 72, el: 30 },   // drawn lobe: metres for the strongest direction, dB shown below it, grid steps

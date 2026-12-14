@@ -4445,13 +4445,14 @@ const HF = {
   ],
   sea: { er: 80, sigma: 5 },                       // sea water, for the reflection off the sea far from the boat
   sigma: { copper: 5.8e7, stainless: 1.4e6, alu: 3.5e7 },
-  groundOhm: 3,                                    // [E] tuner earth through a sintered plate or the keel bolts into the sea
+  groundOhm: 1,                                    // [E] contact with the sea of a bare wire with about a metre under water (or an electrode)
   // what the end-fed wire works against at the tuner: a strap to a sea earth, a counterpoise wire, both, or neither (only the coax's outer)
   earths: [
-    { id: 'sea', name: 'Strap to a sea earth', sea: true },
-    { id: 'cp', name: 'Counterpoise wire, not earthed', cp: true },
-    { id: 'cpsea', name: 'Counterpoise wire and a sea earth', cp: true, sea: true },
-    { id: 'none', name: 'Neither: only the coax outer, to a choke 2 m away', coax: 2 },
+    { id: 'none', name: 'Nothing: only the coax outer, to a choke 2 m away', coax: 2 },
+    { id: 'cp', name: 'Counterpoise along the toe rail, its end in the air', cp: true },
+    { id: 'cpend', name: 'Counterpoise along the toe rail, its end dropped into the sea', cp: true, cpEnd: true },
+    { id: 'sea', name: 'Bare wire from the feed straight down into the sea', sea: true },
+    { id: 'cpsea', name: 'Counterpoise in the air, and a bare wire from the feed into the sea', cp: true, sea: true },
   ],
   // the counterpoise runs forward from the tuner along the starboard toe rail, just above the deck [E]
   counterpoise: { lengths: [2.5, 5, 10], above: 0.03, inset: 0.06 },
@@ -4484,7 +4485,13 @@ const HF = {
   vhfPath: [[0, 0.45, 0.1], [3.6, 0.45, 0.85], [3.6, 0.95, 0.85], [2.6, 0.25, 0.5], [1.9, 0.30, 0], [1.0, 'sea', 0]],
   earthStub: 0.15,                                 // m from the feed down to where the earth, counterpoise or coax outer meet: the tuner's earth terminal
   tunerQ: { L: 100, C: 600 },                      // [E] coil and capacitor quality of a typical automatic tuner
-  radioTuner: 3,                                   // most HF radios' built-in tuners match up to 3:1
+  radioTuner: 3,                                   // most HF radios' built-in tuners match up to 3:1; also the owner's limit for the radio without a tuner
+  cabinTunerMax: 10,                               // [E] an external autotuner by the radio: SWR it can still match
+  xfLoss: 0.5,                                     // [E] dB lost in a 9:1, 49:1 or 64:1 ferrite transformer
+  // the coax from the feed into the cabin: matched loss in dB per 100 m is k1·√f + k2·f (f in MHz), fitted to makers' tables [E];
+  // its length from the stern corner to the chart table [E], and the extra run up the mast for a dipole fed at the masthead
+  coax: { types: { rg58: { name: 'RG-58', k1: 1.4, k2: 0.02, vf: 0.66 }, rg8x: { name: 'RG-8X', k1: 1.0, k2: 0.012, vf: 0.78 }, rg213: { name: 'RG-213', k1: 0.6, k2: 0.01, vf: 0.66 } },
+    lengths: [3, 5, 8], upMast: 18 },
   segment: 0.70,                                   // m, about a fifteenth of a wavelength on 10 m
   // where the wire runs, in the boat frame
   feed: { x: 0.35, inset: 0.08, above: 0.05 },     // tuner and deck insulator at the aftmost starboard corner
@@ -4501,7 +4508,8 @@ const HF = {
   // conductors: radius (m) and metal
   wires: {
     antenna: [0.0012, 'copper'],  // 2.5 mm² stranded copper
-    lead: [0.008, 'copper'],      // 25 mm copper strap from the tuner to the sea earth
+    lead: [0.008, 'copper'],      // 25 mm copper strap
+    seawire: [0.0012, 'copper'],  // bare 4–6 mm² wire hung over the side into the sea
     counterpoise: [0.0012, 'copper'],   // 2.5 mm² wire, as the antenna
     coax: [0.0025, 'copper'],
     strap: [0.004, 'copper'],     // 25 mm² lightning conductor inside the hull     // the outer braid of RG-58 class coax
@@ -4514,9 +4522,9 @@ const HF = {
   // (rig earth, earth at the feed, matching, hoist), searching trim.lo…trim.hi of the nominal length in trim.n steps
   trim: { lo: 0.90, hi: 1.05, n: 16 },
   layouts: [
-    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
+    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun9atu', 'unun49', 'unun49atu', 'unun64'],
       lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, 'Half wave on 20 m', '20'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [14.2, 'Half wave on 30 m', '30'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, 'Half wave on 40 m, on a rod', '40']] },
-    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
+    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun9atu', 'unun49', 'unun49atu', 'unun64'],
       lengths: [[17.7, '17.7 m (58 ft)'], [20.1, 'Half wave on 40 m', '40'], [21.6, '21.6 m (71 ft)'], [25.6, '25.6 m (84 ft)'], ['fit', 'All the way to the bow']] },
     { id: 'dipole', name: 'Inverted-V dipole fed at the masthead', matches: ['balun', 'tuner'],
       lengths: [[13.1, 'For 60 m', '60'], [9.95, 'For 40 m', '40'], [6.95, 'For 30 m', '30'], [4.97, 'For 20 m', '20'], [3.32, 'For 15 m', '15'], [2.47, 'For 10 m', '10']] },
@@ -4526,6 +4534,8 @@ const HF = {
     unun9: { name: '9:1 unun', ratio: 9 },
     unun49: { name: '49:1 transformer', ratio: 49 },
     unun64: { name: '64:1 transformer', ratio: 64 },
+    unun9atu: { name: '9:1 at the feed, autotuner by the radio', ratio: 9, cabinTuner: true },
+    unun49atu: { name: '49:1 at the feed, autotuner by the radio', ratio: 49, cabinTuner: true },
     balun: { name: '1:1 choke balun', ratio: 1 },
   },
   pattern: { radius: 13, floorDb: 30, az: 72, el: 30 },   // drawn lobe: metres for the strongest direction, dB shown below it, grid steps
@@ -4717,7 +4727,7 @@ const HFMoM = hfMoMFactory();
    coloured lobe around the boat. The panel picks the layout, wire length, matching and band, and shows the feed
    impedance, SWR, losses and gain. The solver runs in a Web Worker; nothing is built or held while the layer is off. */
 (function hfViewer() {
-  const ws = SPEC.hull.floatSink, st = { layout: 'sloper', len: { sloper: 'fit', vee: 20.1, dipole: 9.95 }, rod: 'aft', match: { sloper: 'tuner', vee: 'tuner', dipole: 'balun' }, band: '40', rig: 'coax', show: 'both', earth: 'sea', cpLen: 5, hoist: 'deck' };
+  const ws = SPEC.hull.floatSink, st = { layout: 'sloper', len: { sloper: 'fit', vee: 20.1, dipole: 9.95 }, rod: 'aft', match: { sloper: 'tuner', vee: 'tuner', dipole: 'balun' }, band: '40', rig: 'coax', show: 'both', earth: 'none', cpLen: 5, hoist: 'deck', coax: 'rg58', coaxLen: 5 };
   let A = null, on = false, group = null, worker = null, run = 0, cfg = null, res = {}, segs = null;
   const S = p => [p[0], p[1] - ws, p[2]];                                      // boat frame → solver frame (y from the sea)
   const W = (a, b, kind) => ({ a: S(a), b: S(b), r: HF.wires[kind][0], metal: HF.wires[kind][1], kind });
@@ -4780,12 +4790,13 @@ const HFMoM = hfMoMFactory();
     }
     const E = HF.earths.find(q => q.id === st.earth) || HF.earths[0], g = [F[0], F[1] - HF.earthStub, F[2]], lead = [g[0], ws, g[2]], loads = [];
     wires.push(W(g, F, 'lead')); draw.tuner = F; draw.cp = []; draw.coax = null;
-    if (E.sea) { wires.push(W(lead, g, 'lead')); loads.push([[lead[0], 0, lead[2]], HF.groundOhm]); }
+    if (E.sea) { wires.push(W(lead, g, 'seawire')); loads.push([[lead[0], 0, lead[2]], HF.groundOhm]); draw.sea = [g, lead]; }
     if (E.cp) {                                              // forward along the starboard toe rail, a point every metre or so
       const C = HF.counterpoise, at = x => [x, sheerY(x) + C.above, halfB(x) - C.inset], pts = [g, at(g[0] + .05)];
       let left = st.cpLen - len(sub(pts[1], g)), x = pts[1][0];
       while (left > 1e-3) { let nx = x + Math.min(1, left); const p = at(nx), l = len(sub(p, pts[pts.length - 1])); if (l > left) { nx = x + (nx - x)*left/l; } const q = at(nx); left -= len(sub(q, pts[pts.length - 1])); pts.push(q); x = nx; }
       for (let i = 0; i < pts.length - 1; i++) wires.push(W(pts[i], pts[i + 1], 'counterpoise'));
+      if (E.cpEnd) { const e = pts[pts.length - 1], w = [e[0], ws, e[2] + .15]; wires.push(W(e, w, 'seawire')); loads.push([[w[0], 0, w[2]], HF.groundOhm]); pts.push(w); }
       draw.cp = pts; info.cp = st.cpLen;
     }
     if (E.coax) {                                            // the coax outer: down into the lazarette and forward to a choke, where it stops
@@ -4910,7 +4921,30 @@ const HFMoM = hfMoMFactory();
     }));
   }
   /* Worst SWR across the band for a set of impedances and a match; null when an autotuner takes it (the radio then sees a match). */
-  const worstSwr = (Zs, mid) => { const m = HF.matches[mid]; if (!Zs || Zs.some(z => !z)) return undefined; return m.tuner ? (Zs.every(z => tunerLoss(z) < 3 && Math.hypot(z.re, z.im) < 5000) ? null : Infinity) : Math.max(...Zs.map(z => swr(z, m.ratio))); };
+  /* The feed system for impedance Z at f MHz: the transformer, the coax into the cabin (its loss grows with the SWR on it), and a tuner at
+     either end. swrRadio is what the radio's own meter sees; ok says whether the radio (or the tuner in front of it) is safe. */
+  function chain(Z, f, mid) {
+    const m = HF.matches[mid], C = HF.coax.types[st.coax], l = st.coaxLen + (st.layout === 'dipole' ? HF.coax.upMast : 0);
+    const A = (C.k1*Math.sqrt(f) + C.k2*f)*l/100, out = { m, A, l, xf: m.ratio > 1 ? HF.xfLoss : 0 };
+    if (m.tuner) { out.tl = tunerLoss(Z); out.cx = A; out.swrFeed = swr(Z, 1); out.swrRadio = 1; out.ok = out.tl < 3 && Math.hypot(Z.re, Z.im) < 5000; }
+    else {
+      const zr = Z.re/m.ratio, zi = Z.im/m.ratio, d = (zr + 50)**2 + zi*zi, gr = ((zr - 50)*(zr + 50) + zi*zi)/d, gi = (zi*(zr + 50) - (zr - 50)*zi)/d;
+      const rho = Math.min(.99999, Math.hypot(gr, gi)), a = 10**(A/10), g = 10**(-A/10), ph = -2*2*Math.PI*f*1e6/(HFMoM.C0*C.vf)*l;
+      const ir = g*(gr*Math.cos(ph) - gi*Math.sin(ph)), ii = g*(gr*Math.sin(ph) + gi*Math.cos(ph)), rin = Math.hypot(ir, ii), dn = (1 - ir)**2 + ii*ii;
+      const Zin = { re: 50*(1 - ir*ir - ii*ii)/dn, im: 50*2*ii/dn };
+      out.cx = 10*Math.log10((a*a - rho*rho)/(a*(1 - rho*rho))); out.swrFeed = (1 + rho)/(1 - rho); out.swrIn = (1 + rin)/(1 - rin);
+      if (m.cabinTuner) { out.tl = tunerLoss(Zin); out.swrRadio = 1; out.ok = out.swrIn <= HF.cabinTunerMax; }
+      else { out.tl = 0; out.swrRadio = out.swrIn; out.ok = out.swrIn <= HF.radioTuner; }
+    }
+    out.feedDb = out.xf + out.cx + out.tl; return out;
+  }
+  /* Worst across the band for impedances Zs at freqs: the SWR the radio sees without a tuner; with a tuner, null when it matches everywhere. */
+  const worstSwr = (Zs, mid, freqs) => {
+    const m = HF.matches[mid]; if (!Zs || Zs.some(z => !z)) return undefined;
+    const b = HF.bands.find(q => q.id === st.band), F = freqs || [b.lo, b.f, b.hi], cs = Zs.map((z, i) => chain(z, F[i], mid));
+    if (m.tuner || m.cabinTuner) return cs.every(c => c.ok) ? null : Infinity;
+    return Math.max(...cs.map(c => c.swrRadio));
+  };
   const markOf = w => w === undefined || w === null ? null : { bad: w > HF.radioTuner, note: w === Infinity ? 'tuner cannot match' : `SWR ${swrTxt(w)}` };
   const choiceMark = ch => withState(ch, () => markOf(worstSwr(optZ.get(stateKey()), st.match[st.layout])));
   function start(onlyBand) {          // onlyBand: same wire, another band; the other bands and the sweep are kept
@@ -4973,6 +5007,7 @@ const HFMoM = hfMoMFactory();
     if (d.rod) { rod(g, d.rod[0], d.rod[1], .022, white, 12, .016); }
     if (d.cp && d.cp.length) for (let i = 0; i < d.cp.length - 1; i++) rod(g, d.cp[i], d.cp[i + 1], .004, wireMat, 6);
     if (d.coax) for (let i = 0; i < d.coax.length - 1; i++) rod(g, d.coax[i], d.coax[i + 1], .004, mat.dark, 6);
+    if (d.sea) rod(g, d.sea[0], d.sea[1], .004, wireMat, 6);
     if (d.tuner) box(g, [d.tuner[0] + .12, d.tuner[1] + .07, d.tuner[2] - .08], [.26, .14, .18], M('#8d9399', { roughness: .5 }));
     if (d.balun) box(g, [d.balun[0], d.balun[1] - .08, d.balun[2]], [.06, .14, .06], mat.dark);
     A.renderer.shadowMap.needsUpdate = true;
@@ -5027,6 +5062,7 @@ const HFMoM = hfMoMFactory();
     <fieldset class="seg" id="hfHoistWrap"><legend>Where the wire sits on its line from the stern corner to the masthead</legend><div id="hfHoist"></div></fieldset>
     <p class="hf-cap">Red: the worst SWR across the band is above 3:1 with that choice, everything else as it is now. Figures appear once the choice has been worked out.</p>
     <fieldset class="seg"><legend>Matching at the feed</legend><div id="hfMatch"></div></fieldset>
+    <fieldset class="seg"><legend>Coax from the feed to the radio</legend><div id="hfCoax"></div><div class="chips" id="hfCoaxLen"></div></fieldset>
     <fieldset class="seg" id="hfEarthWrap"><legend>Earth at the tuner</legend><div id="hfEarth"></div></fieldset>
     <fieldset class="seg" id="hfCpWrap"><legend>Counterpoise along the toe rail</legend><div class="chips" id="hfCp"></div></fieldset>
     <fieldset class="seg"><legend>Band</legend><div class="chips" id="hfBand"></div></fieldset>
@@ -5039,7 +5075,7 @@ const HFMoM = hfMoMFactory();
     <div class="stats"><h2 id="hfSweepTitle">SWR from 1.8 to 30 MHz</h2></div><canvas id="hfSweep" width="660" height="260"></canvas><p class="hf-cap" id="hfSweepCap"></p>
     <div class="stats" id="hfBands"></div>
     <div class="stats" id="hfVhf"></div>
-    <p class="fine">Method of moments on thin wires: the antenna wire with the mast, spreaders, stays and boom, all of them connected at the masthead. As the boat is, the rig reaches the sea only through the VHF coax, the radio's negative, the engine and the shaft, along a route estimated here; the other rig earth choices choke that off, or strap the mast foot, and then every stay too, to electrodes in the sea. The sea is a perfect conductor next to the boat and real sea water for the far-off reflection. Copper and stainless losses are included; a sea earth is taken as ${HF.groundOhm} Ω. A counterpoise is a wire along the starboard toe rail, 3 cm above the deck; with neither, the coax's outer braid is the only earth, as far as a choke 2 m along it. Not modelled: lifelines, pulpit, pushpit, the solar arch, the rest of the coax and the sails, all of which shift the figures a little. Treat SWR and gain as estimates, and check with an antenna analyser on board.</p></div>`;
+    <p class="fine">Method of moments on thin wires: the antenna wire with the mast, spreaders, stays and boom, all of them connected at the masthead. As the boat is, the rig reaches the sea only through the VHF coax, the radio's negative, the engine and the shaft, along a route estimated here; the other rig earth choices choke that off, or strap the mast foot, and then every stay too, to electrodes in the sea. The sea is a perfect conductor next to the boat and real sea water for the far-off reflection. Copper and stainless losses are included; a bare wire in the sea is taken as ${HF.groundOhm} Ω of contact. A counterpoise is insulated and stays out of the water; once its end touches the sea it becomes a sea earth. A counterpoise is a wire along the starboard toe rail, 3 cm above the deck; with neither, the coax's outer braid is the only earth, as far as a choke 2 m along it. Not modelled: lifelines, pulpit, pushpit, the solar arch, the rest of the coax and the sails, all of which shift the figures a little. Treat SWR and gain as estimates, and check with an antenna analyser on board.</p></div>`;
   document.body.append(panel);
   const $ = id => panel.querySelector('#' + id);
   const radios = (id, name, items, get, set) => {
@@ -5071,11 +5107,13 @@ const HFMoM = hfMoMFactory();
     radios('hfHoist', 'hfHoist', HF.hoists.map(h => [h.id, h.name, false, mk(s => { s.hoist = h.id; })]), () => st.hoist, v => { st.hoist = v; });
     const here = optZ.get(stateKey());
     radios('hfMatch', 'hfMatch', lay.matches.map(m => [m, HF.matches[m].name, false, markOf(worstSwr(here, m))]), () => st.match[st.layout], v => { st.match[st.layout] = v; });
+    radios('hfCoax', 'hfCoax', Object.entries(HF.coax.types).map(([k, c]) => [k, c.name]), () => st.coax, v => { st.coax = v; });
+    radios('hfCoaxLen', 'hfCoaxLen', HF.coax.lengths.map(l => [l, st.layout === 'dipole' ? `${l} + ${HF.coax.upMast} m up the mast` : `${l} m`]), () => st.coaxLen, v => { st.coaxLen = +v; });
     $('hfEarthWrap').hidden = st.layout === 'dipole';
     radios('hfEarth', 'hfEarth', HF.earths.map(q => [q.id, q.name, false, mk(s => { s.earth = q.id; })]), () => st.earth, v => { st.earth = v; });
     $('hfCpWrap').hidden = st.layout === 'dipole' || !HF.earths.find(q => q.id === st.earth).cp;
     radios('hfCp', 'hfCp', HF.counterpoise.lengths.map(l => [l, `${f1(l)} m`, false, mk(s => { s.cpLen = l; })]), () => st.cpLen, v => { st.cpLen = +v; });
-    const bandMark = b => { const e = (res.edges || {})[b.id], c = (res.bands || {})[b.id]; if (!e || !c) return null; const lo = e.find(z => z.f === b.lo), hi = e.find(z => z.f === b.hi); return lo && hi ? markOf(worstSwr([lo.Z, c.Z, hi.Z], st.match[st.layout])) : null; };
+    const bandMark = b => { const e = (res.edges || {})[b.id], c = (res.bands || {})[b.id]; if (!e || !c) return null; const lo = e.find(z => z.f === b.lo), hi = e.find(z => z.f === b.hi); return lo && hi ? markOf(worstSwr([lo.Z, c.Z, hi.Z], st.match[st.layout], [b.lo, b.f, b.hi])) : null; };
     radios('hfBand', 'hfBand', HF.bands.map(b => [b.id, b.name, false, bandMark(b)]), () => st.band, v => { st.band = v; });
     radios('hfBond', 'hfBond', HF.rigEarths.map(([v, label]) => [v, label, false, mk(s => { s.rig = v; })]), () => st.rig, v => { st.rig = v; });
     radios('hfShow', 'hfShow', [['both', 'Pattern and currents'], ['pattern', 'Pattern'], ['currents', 'Currents']], () => st.show, v => { st.show = v; });
@@ -5101,10 +5139,9 @@ const HFMoM = hfMoMFactory();
   const zTxt = Z => `${f0n(Z.re)} ${Z.im < 0 ? '−' : '+'} j${f0n(Math.abs(Z.im))} Ω`;
   const bearingTxt = a => { a = ((a%360) + 360)%360; return a < 22.5 || a >= 337.5 ? 'ahead' : a < 67.5 ? 'starboard bow' : a < 112.5 ? 'starboard beam' : a < 157.5 ? 'starboard quarter' : a < 202.5 ? 'astern' : a < 247.5 ? 'port quarter' : a < 292.5 ? 'port beam' : 'port bow'; };
   const swrTxt = v => v > 50 ? 'over 50' : v.toFixed(v < 10 ? 1 : 0);
-  function judge(r) {                    // SWR the radio sees, and the tuner's loss when there is one
-    const m = HF.matches[st.match[st.layout]], s = swr(r.Z, m.ratio), tl = m.tuner ? tunerLoss(r.Z) : 0;
-    const wire = r.loss/r.Pin, earth = r.earth/r.Pin;
-    return { m, s, tl, wire, earth, radioOk: s <= HF.radioTuner, tunerOk: tl < 3 && Math.hypot(r.Z.re, r.Z.im) < 5000 };
+  function judge(r, mid) {               // the feed system from the radio to the wire, and how much of the radio's power is radiated
+    const c = chain(r.Z, r.f, mid || st.match[st.layout]), wire = r.loss/r.Pin, earth = r.earth/r.Pin;
+    return { ...c, wire, earth, eff: Math.max(0, 1 - wire - earth)*10**(-c.feedDb/10) };
   }
   const row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
   function render() {
@@ -5113,7 +5150,7 @@ const HFMoM = hfMoMFactory();
     $('hfBusy').textContent = trimming ? `Trimming the wire to its best length on ${HF.bands.find(q => q.id === tagOf()).name}…` : busy ? (r ? `Working through the other bands… ${done}/${HF.bands.length}` : 'Calculating…') : '';
     if (!r) { $('hfStats').innerHTML = ''; $('hfCurrent').textContent = band.name; return; }
     const j = judge(r), dB = v => `${v < .05 ? '0.0' : f1(v)} dB`, lossDb = p => -10*Math.log10(Math.max(1e-6, 1 - p));
-    $('hfCurrent').textContent = `${band.name} · ${j.m.tuner ? `tuner loss ${dB(j.tl)}` : `SWR ${swrTxt(j.s)}`}`;
+    $('hfCurrent').textContent = `${band.name} · ${j.m.tuner || j.m.cabinTuner ? '' : `SWR ${swrTxt(j.swrRadio)} · `}${f0n(100*j.eff)} % radiated`;
     const b = r.pat.best, low = r.pat.g[Math.round(10/90*r.pat.nEl)], lowAvg = 10*Math.log10(low.slice(0, -1).reduce((a, v) => a + 10**(v/10), 0)/(low.length - 1));
     const up = r.pat.g[r.pat.nEl][0];
     const wireRows = [];
@@ -5127,13 +5164,20 @@ const HFMoM = hfMoMFactory();
     $('hfStats').innerHTML = `<h2>The wire</h2><dl>${wireRows.join('')}</dl>
       <h2>At the feed, ${band.name} (${band.f.toFixed(3)} MHz)</h2><dl>
       ${row('Impedance', zTxt(r.Z))}
-      ${row(j.m.ratio > 1 ? `SWR after the ${j.m.name}, mid-band` : 'SWR on 50 Ω coax', swrTxt(j.s), !j.m.tuner && j.s > HF.radioTuner ? 'bad' : '')}
-      ${(() => { const w = worstSwr(optZ.get(stateKey()), st.match[st.layout]); return w === undefined || w === null ? '' : row('Worst SWR across the band', w === Infinity ? 'tuner cannot match' : swrTxt(w), w > HF.radioTuner ? 'bad' : ''); })()}
-      ${j.m.tuner ? row('Autotuner', j.tunerOk ? `matches, loses ${dB(j.tl)}` : `hard to match, about ${dB(j.tl)} lost`, j.tunerOk ? '' : 'bad') : row(`Radio's own tuner (up to ${HF.radioTuner}:1)`, j.radioOk ? 'copes' : 'cannot match', j.radioOk ? '' : 'bad')}
-      ${row('Lost in the wire and rig', dB(lossDb(j.wire)))}${j.earth > 1e-4 ? row('Lost in the tuner earth', dB(lossDb(j.earth))) : ''}</dl>
+      ${row(j.m.ratio > 1 ? `SWR on the coax, after the ${j.m.ratio}:1` : j.m.tuner ? 'SWR into the autotuner at the feed' : 'SWR on 50 Ω coax', swrTxt(j.swrFeed))}
+      ${j.m.tuner ? row('Autotuner at the feed', j.ok ? 'matches' : 'hard to match', j.ok ? '' : 'bad') : ''}</dl>
+      <h2>At the radio, after ${f0n(j.l)} m of ${HF.coax.types[st.coax].name}</h2><dl>
+      ${j.m.cabinTuner ? row('SWR into the autotuner', swrTxt(j.swrIn), j.ok ? '' : 'bad') + row(`Autotuner (up to ${HF.cabinTunerMax}:1)`, j.ok ? 'matches; the radio sees 1:1' : 'cannot match', j.ok ? '' : 'bad')
+        : j.m.tuner ? row('SWR the radio sees', '1.0') : row('SWR the radio sees, mid-band', swrTxt(j.swrRadio), j.ok ? '' : 'bad')}
+      ${(() => { const w = worstSwr(optZ.get(stateKey()), st.match[st.layout]); return w === undefined || w === null ? '' : row('Worst across the band', w === Infinity ? 'the tuner cannot match all of it' : `SWR ${swrTxt(w)}`, w > HF.radioTuner ? 'bad' : ''); })()}</dl>
+      <h2>Where the radio's power goes, ${band.name}</h2><dl>
+      ${row('Radiated', j.ok || !(j.m.tuner || j.m.cabinTuner) ? `${f0n(100*j.eff)} % (${f1(10*Math.log10(Math.max(1e-6, j.eff)))} dB)` : 'nothing: the tuner cannot match', j.eff < .5 || !j.ok ? 'bad' : '')}
+      ${row('Lost in the wire and rig', dB(lossDb(j.wire)))}${j.earth > 1e-4 ? row('Lost in the sea earth', dB(lossDb(j.earth))) : ''}
+      ${j.xf ? row(`Lost in the ${j.m.ratio}:1 transformer (estimate)`, dB(j.xf)) : ''}${row(`Lost in the coax${j.m.tuner || j.swrFeed < 1.5 ? '' : `, more at SWR ${swrTxt(j.swrFeed)}`}`, dB(j.cx))}
+      ${j.m.tuner || j.m.cabinTuner ? row('Lost in the autotuner', dB(j.tl)) : ''}</dl>
       <h2>Beam</h2><dl>
-      ${row('Strongest direction', `${f1(b.G - j.tl)} dBi`)}${row('at elevation', `${f0n(b.el)}°, ${bearingTxt(b.az)}`)}
-      ${row('Average at 10° elevation, for long distance', `${f1(lowAvg - j.tl)} dBi`)}${row('Straight up, for nearby stations', `${f1(up - j.tl)} dBi`)}</dl>`;
+      ${row('Strongest direction', `${f1(b.G - j.feedDb)} dBi`)}${row('at elevation', `${f0n(b.el)}°, ${bearingTxt(b.az)}`)}
+      ${row('Average at 10° elevation, for long distance', `${f1(lowAvg - j.feedDb)} dBi`)}${row('Straight up, for nearby stations', `${f1(up - j.feedDb)} dBi`)}</dl>`;
     plots(r); sweep(); bandTable();
   }
 
@@ -5173,13 +5217,13 @@ const HFMoM = hfMoMFactory();
   }
   function bandTable() {
     const m = HF.matches[st.match[st.layout]], rows = HF.bands.map(b => {
-      const r = res.bands[b.id]; if (!r) return `<tr><td>${b.name}</td><td colspan="4">…</td></tr>`;
+      const r = res.bands[b.id]; if (!r) return `<tr><td>${b.name}</td><td colspan="5">…</td></tr>`;
       const j = judge(r), g = r.pat.best, cls = me => b.id === st.band ? ' class="me"' : '';
-      const fit = m.tuner ? `<td class="${j.tunerOk ? (j.tl < 1 ? 'good' : '') : 'bad'}">${j.tl < .05 ? '0.0' : f1(j.tl)} dB</td>` : `<td class="${j.s <= 2 ? 'good' : j.s > HF.radioTuner ? 'bad' : ''}">${swrTxt(j.s)}</td>`;
-      return `<tr${cls()}><td>${b.name}</td><td>${zTxt(r.Z)}</td>${fit}<td>${f1(g.G - j.tl)} dBi</td><td>${f0n(g.el)}°</td></tr>`;
+      const fit = m.tuner || m.cabinTuner ? `<td class="${j.ok ? 'good' : 'bad'}">${j.ok ? 'matches' : 'no match'}</td>` : `<td class="${j.swrRadio <= 2 ? 'good' : j.swrRadio > HF.radioTuner ? 'bad' : ''}">${swrTxt(j.swrRadio)}</td>`;
+      return `<tr${cls()}><td>${b.name}</td><td>${zTxt(r.Z)}</td>${fit}<td class="${j.eff < .5 || !j.ok ? 'bad' : ''}">${j.ok || !(m.tuner || m.cabinTuner) ? `${f0n(100*j.eff)} %` : '–'}</td><td>${f1(g.G - j.feedDb)} dBi</td><td>${f0n(g.el)}°</td></tr>`;
     }).join('');
-    $('hfBands').innerHTML = `<h2>Every band with this wire</h2><table class="hf-table"><thead><tr><th>Band</th><th>Impedance</th><th>${m.tuner ? 'Tuner loss' : 'SWR'}</th><th>Best gain</th><th>Angle</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="fine">Best gain after ${m.tuner ? 'the tuner\'s loss' : 'losses in the wire and rig'}, and the elevation where it points. Low angles reach far; high angles cover the nearest few hundred miles.</p>`;
+    $('hfBands').innerHTML = `<h2>Every band with this wire</h2><table class="hf-table"><thead><tr><th>Band</th><th>Impedance</th><th>${m.tuner || m.cabinTuner ? 'Tuner' : 'SWR at radio'}</th><th>Radiated</th><th>Best gain</th><th>Angle</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="fine">Radiated: the share of the radio's power that leaves the wire, after the wire, rig, earth, transformer, coax and tuner losses. Best gain after the same losses, and the elevation where it points. Low angles reach far; high angles cover the nearest few hundred miles.</p>`;
     const V = RG.vhf, h = RG.mastTop + .05 + V.armThick + V.base + V.length/2 - ws, rng = t => 2.23*(Math.sqrt(h) + Math.sqrt(t));
     $('hfVhf').innerHTML = `<h2>VHF whip at the masthead, ${f1(h)} m above the water</h2><dl>${HF.vhfTargets.map(([k, t]) => row(k, `${f0n(rng(t))} nm`)).join('')}</dl>`;
   }
@@ -5196,7 +5240,7 @@ const HFMoM = hfMoMFactory();
     }
   };
   document.addEventListener('alizee:mode', () => { if (on) window.alizee.setLayer('hf', false); });
-  window.hfAntenna = { state: st, layout: () => layout(), swr, tunerLoss };   // for scripted checks
+  window.hfAntenna = { state: st, layout: () => layout(), swr, tunerLoss, chain };   // for scripted checks
 })();
 
 /* ===== Fittings, part 1: catalog =====
