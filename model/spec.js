@@ -242,7 +242,10 @@ const SPEC = {
     ],
     // vertical and angled arch heights: headroom from the top of the stern toe rail to the underside of the frame.
     // The bimini top is 1.25 m above the helm bench [M], which is 0.10 m below the toe rail [M].
-    archHeights: [{ id: 'bimini', name: 'Same as bimini', headroom: 1.15 }, { id: 'middle', name: 'Middle', headroom: 1.27 }, { id: 'highest', name: 'Highest', headroom: 1.47 }],
+    archHeights: [{ id: 'bimini', name: 'Same as bimini', headroom: 1.15 }, { id: 'middle', name: 'Middle', headroom: 1.27 }, { id: 'highest', name: 'Highest', headroom: 1.47 },
+      // tall enough for 60° forward stays to stand 0.95 m forward of the fore pipes, as first planned [M 2026-12-14]: from the deck there
+      // (1.20 m out) up 0.97 m x tan 60° to 15 cm under the frame
+      { id: 'stays95', name: '60° stays at 95 cm', headroom: 1.78 }],
     foreLimitX: 0.25,       // where the vertical arch's fore pipes stand, just forward of the pushpit's aft rail
     pipeWall: 0.002,        // [E] wall thickness, for weight and strength
     // Structural check of the straight-piped arches (46-arch-strength.js). Loads are the extremes the arch must survive,
@@ -263,13 +266,14 @@ const SPEC = {
       },
       // supporting pipes; presets combine them. Every one meets the pipes square or at 60°, so it can be built from tees and Ys:
       // knee: equilateral, 'down' along the rear pipe and the side rail from their 60° corner; side: diagonal from about 'low' up the fore pipe;
-      // stays: on the vertical arch, from a base on deck 'fwd' forward of the fore pipes and 'half' off the centreline [M 2026-12-14], outboard of the
-      // raised coaming round the cockpit (nothing may stand on it), up to the fore pipe 'below' under the frame (room for the tee there) [M owner:
-      // the stays brace the fore pipes, as high as possible]; the base takes whatever slope that gives;
+      // stays: on the vertical arch, from the fore pipe 'below' under the frame (room for the tee there) [M owner: the stays brace the fore pipes,
+      // as high as possible], down and forward at 'base' degrees, the angle of a base on sale [M owner 2026-12-14], to the deck or wide toe rail
+      // 'half' off the centreline, outboard of the raised coaming (nothing may stand on it). The owner first planned the bases 0.95 m forward of
+      // the fore pipes; at 60° they land nearer, depending on the arch height;
       // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
       // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
       // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { fwd: 0.95, half: 1.20, below: 0.15 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
       braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;

@@ -54,12 +54,9 @@ function panelLayout(d, count, orient) {
    An unfixed pipe always meets its panel edge. ok is false when the pipes cannot be placed that way. */
 /* Half-width of the middle of the wide stern toe rail at x, where the fore pipes of the vertical and angled arches stand. */
 const toeMid = x => halfB(x) - sternRail(x)/2;
-/* Where a forward stay of the vertical arch stands: it leaves the end of a cross tube at x0 (over the fore pipes, run on out over the toe rail)
-   with a 90° elbow and goes straight forward and down at the base's angle to the middle of the wide stern toe rail, where its base stands level.
-   Null when that lands past the wide part of the toe rail. Nothing may stand on the raised coaming round the cockpit. */
+/* Forward stays of the vertical arch: how far out their bases stand; archBraces finds where along the deck from the base angle. */
 function stayFoot(x0, yRail) {
-  const S = AC.strength.braces.stays, x = x0 + S.fwd, z = S.half, y = Math.max(deckY(x - .065, z), deckY(x, z));   // on top of the wide toe rail where the plate overlaps its end
-  return { x, z, y };
+  return { z: AC.strength.braces.stays.half };   // where along the deck follows from the base angle (archBraces)
 }
 function pipeLayout(d, count, D, orient, o) {
   const A = rearStrut(d, count, orient), raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
@@ -244,7 +241,7 @@ function buildArch(d, count, D, orient, o = {}) {
   // optional supporting pipes on the straight-piped designs (46-arch-strength.js)
   if ((straight || foreStraight) && o.braces && o.braces.length) {
     const before = steelM;
-    archBraces({ list: o.braces, pipe, footPlate, toPushpit: p => supports.push({ p: p.slice(), kind: 'pushpit' }), legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
+    archBraces({ list: o.braces, pipe, footPlate, toPushpit: (p, rail) => supports.push({ p: p.slice(), kind: 'pushpit', rail, railSize: Math.round(SPEC.rails.pushpit.tube*1000) }), legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
     braceM = steelM - before;
   }
   // which supporting pipes this design can take at all: a dry run of each, so the page can grey out the ones that would add nothing
@@ -557,11 +554,19 @@ function setArch(id, opts = {}) {
   document.getElementById('archRearWrap').hidden = !piped || !!feet; document.getElementById('archHeightWrap').hidden = !piped;
   if (d) {
     lastArch = id; archState.design = id;
-    const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}|${feet}`;
-    const b = archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, o), { key }));
+    const built = q => { const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${q.rear}|${q.fore}|${q.edge}|${q.height}|${q.braces.join('.')}|${feet}`;
+      return archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, q), { key })); };
+    const b = built(o);
     b.group.visible = true; currentBuilt = b;
-    // supports this design cannot take are greyed out, not silently ignored
-    document.querySelectorAll('input[name="archBrace"]').forEach(el => { const ok = (b.braceOK || []).includes(el.value); el.disabled = !ok; el.checked = ok && archState.braces.includes(el.value); el.parentElement.title = ok ? '' : 'Not possible on this arch'; el.parentElement.style.opacity = ok ? '' : .45; });
+    // supports this design cannot take are greyed out, not silently ignored. Built from fittings, some supports set the rear pipes' slope
+    // (rearSlope), so a support is judged on the arch as it would be with it added
+    const okFor = v => {
+      if ((b.braceOK || []).includes(v)) return true;
+      if (!feet) return false;
+      const list = [...archState.braces.filter(k => !(v.startsWith('rungs') && k.startsWith('rungs'))), v], rear = rearSlope(d, feet, archState.pipe, list, archState.panels, archState.orient);
+      return rear !== o.rear && (built(Object.assign({}, o, { rear, braces: list })).braceOK || []).includes(v);
+    };
+    document.querySelectorAll('input[name="archBrace"]').forEach(el => { const ok = okFor(el.value); el.disabled = !ok; el.checked = ok && archState.braces.includes(el.value); el.parentElement.title = ok ? '' : 'Not possible on this arch'; el.parentElement.style.opacity = ok ? '' : .45; });
   }
   const n = archState.sides;
   currentSide = n ? (sideBuilt[n] || (sideBuilt[n] = buildSidePanels(n))) : null;

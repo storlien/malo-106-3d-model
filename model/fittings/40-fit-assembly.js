@@ -161,7 +161,7 @@ function fitAssemble(members, supports, size, opt = {}) {
   (supports || []).forEach(sp => {
     let n = null, d = tol*2; nodes.forEach(q => { const e = fa.dist(q.p, sp.p); if (e < d) { d = e; n = q; } });
     if (!n) { issues.push({ kind: 'foot', p: sp.p, text: `A ${sp.kind} foot is not at the end of a pipe` }); return; }
-    n.plate = { kind: 'plate', dir: fa.norm(sp.normal || [0, 1, 0]), surface: sp.kind };
+    n.plate = { kind: 'plate', dir: fa.norm(sp.normal || [0, 1, 0]), surface: sp.kind, rail: sp.rail, railSize: sp.railSize };
   });
 
   /* ---------- a fitting at every joint ---------- */
@@ -213,6 +213,19 @@ function fitAssemble(members, supports, size, opt = {}) {
     const tubes = n.arms, all = n.plate ? [...tubes, n.plate] : tubes;
     if (!n.plate && tubes.length === 1) { const a = tubes[0]; a.endAt = a.joinAt = n.p; a.free = true; return; }   // an open tube end
     if (!n.plate && tubes.length === 2 && tubes[0].pair === tubes[1]) { tubes.forEach(a => { a.endAt = a.joinAt = n.p; a.pass = true; }); return; }  // a pipe passing a point that needs nothing
+    // on a rail of the boat (the pushpit): a jaw slide clamped round the rail and an eye end on the pipe, pinned together, so the pipe meets it at any angle
+    if (n.plate && n.plate.rail && tubes.length === 1) {
+      const r = tubes[0], t = fa.norm(n.plate.rail), jaw = jawOf(n.plate.railSize), eye = eyeOf(r.size);
+      if (!jaw || !eye) { issues.push({ kind: 'nofit', node: n, p: n.p, text: `No jaw slide for the ${n.plate.railSize} mm ${n.plate.surface} rail at ${where(n.p)}` }); r.endAt = r.joinAt = n.p; return; }
+      const far = farOf(r), off = fa.sub(far, n.p), u = fa.norm(fa.sub(off, fa.mul(t, fa.dot(off, t))));
+      const tab = fitShape(jaw).find(q => q.kind === 'tab').c2e - .006, P = fa.add(n.p, fa.mul(u, tab)), d = fa.norm(fa.sub(far, P));
+      const eyeL = fitV(eye, 'length')*FIT_MM, pin = eyeL - .007, sock = fitV(eye, 'sock')*FIT_MM, w = fa.cross(u, t);
+      place.push({ kind: 'jaw', f: jaw, R: fitRot([1, 0, 0], [0, -1, 0], t, u), origin: n.p, node: n },
+        { kind: 'eye', f: eye, R: fitRot([-1, 0, 0], [0, 0, 1], d, w), origin: fa.add(P, fa.mul(d, pin)), node: n, arm: r });
+      r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock));
+      notes.push({ kind: 'rail', node: n, p: n.p, text: `A pipe meets the ${n.plate.surface} on a ${n.plate.railSize} mm jaw slide and eye end, free to take any angle (${where(n.p)})` });
+      return;
+    }
     // where sizes meet, the fitting is in the size most tubes here have (the larger if even); the others are pinned on
     const cnt = {}; tubes.forEach(a => { cnt[a.size] = (cnt[a.size] || 0) + 1; });
     const size = +Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x] || y - x)[0], odd = tubes.filter(a => a.size !== size);
@@ -272,6 +285,8 @@ function fitAssemble(members, supports, size, opt = {}) {
       place.push(J, Y);
       r.fit = Y; r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.pinned = { host: h, at: sj, H, P, axis: fa.norm(w), jaw, eye, moved: fa.ang(fa.sub(far, n.p), d) };
       if (r.size !== size) notes.push({ kind: 'mixed', node: n, p: n.p, text: `A ${r.size} mm pipe meets a ${size} mm tube at ${fa.ang(h.dir, r.dir).toFixed(0)}°, pinned on with a ${size} mm jaw slide and a ${r.size} mm eye end (${where(n.p)})` });
+      // a strut from a base or a rail, pinned at its top, is a two-force strut and does its job pinned (a forward stay); any other pinned pipe can swing
+      else if (r.piece.ends[1 - r.k].node.plate) notes.push({ kind: 'strut', node: n, p: n.p, text: `A strut meets the tube at ${fa.ang(h.dir, r.dir).toFixed(0)}° on a jaw slide and eye end, pinned, as a strut from a base should be (${where(n.p)})` });
       else issues.push({ kind: 'jaw', node: n, p: n.p, text: `A pipe at ${fa.ang(h.dir, r.dir).toFixed(0)}° to the tube it meets, where no tee or Y fits, is pinned on with a jaw slide and eye end, which can swing (${where(n.p)})` });
     });
   });
@@ -282,6 +297,20 @@ function fitAssemble(members, supports, size, opt = {}) {
   });
 
   /* ---------- tubes: as long as allowed, cut only at joints they pass ---------- */
+  // a straight pipe that runs on through joints stays straight: it runs from the fitting at one end to the fitting at the other, and the
+  // joints along it (tees, Y's, jaw slides, with the pipes they carry) move onto that line, never a kink in the pipe
+  M.forEach(m => { if (m.pts.length !== 2 || m.pieces.length < 2) return;
+    const e0 = m.pieces[0].ends[0], e1 = m.pieces[m.pieces.length - 1].ends[1], a = e0.joinAt || e0.node.p, b = e1.joinAt || e1.node.p;
+    if (fa.dist(a, b) < .05) return;
+    const u = fa.norm(fa.sub(b, a)), on = p => fa.add(a, fa.mul(u, fa.dot(fa.sub(p, a), u)));
+    const inner = new Set(m.pieces.slice(1).map(pc => pc.ends[0].node)), own = new Set(m.pieces.flatMap(pc => pc.ends));
+    inner.forEach(n => {
+      const d = fa.sub(on(n.p), n.p); if (fa.dist(d, [0, 0, 0]) < 1e-5) return;
+      place.forEach(pl => { if (pl.node === n) { pl.origin = fa.add(pl.origin, d); if (pl.H) pl.H = fa.add(pl.H, d); } });
+      n.arms.forEach(r => { if (own.has(r)) return; if (r.endAt) r.endAt = fa.add(r.endAt, d); if (r.joinAt) r.joinAt = fa.add(r.joinAt, d); });
+    });
+    m.pieces.forEach(pc => pc.ends.forEach(e => { if (e.endAt) e.endAt = on(e.endAt); if (e.joinAt) e.joinAt = on(e.joinAt); e.dir = fa.mul(u, e.k ? -1 : 1); }));
+  });
   const pieceCut = pc => pc.bent ? pc.len - fa.dist(pc.ends[0].endAt, pc.ends[0].node.p) - fa.dist(pc.ends[1].endAt, pc.ends[1].node.p) : fa.dist(pc.ends[0].endAt, pc.ends[1].endAt);
   const tubes = [];
   M.forEach(m => {
@@ -346,6 +375,7 @@ function fitFeet(members, supports, size, surf, opt) {
   const baseInfo = z => { const bases = FITTINGS.filter(f => f.type === 'base' && f.size === z);
     return { all: [...new Set(bases.map(f => fitV(f, 'angle')))], half: Math.max(...bases.map(f => (f.plate.shape === 'round' ? f.plate.d : f.plate.l)[0]))*FIT_MM/2 + P.margin }; };
   S.forEach(q => {
+    if (q.rail) return;   // clamped round a rail of the boat with a jaw slide: no base and no pad (fitAssemble)
     // the pipe standing here: on the transom, past a short stand-off pipe if there is one
     let f = q.p, so = false;
     const k = q.kind === 'transom' && !q.flat ? M.findIndex(m => m && m.length === 2 && fa.dist(m[0], m[1]) < .15 && m.some(v => near(v, q.p))) : -1;
