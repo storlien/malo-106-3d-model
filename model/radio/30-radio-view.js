@@ -3,7 +3,7 @@
    coloured lobe around the boat. The panel picks the layout, wire length, matching and band, and shows the feed
    impedance, SWR, losses and gain. The solver runs in a Web Worker; nothing is built or held while the layer is off. */
 (function hfViewer() {
-  const ws = SPEC.hull.floatSink, st = { layout: 'sloper', len: { sloper: 'fit', vee: 20.1, dipole: 9.95 }, rod: 'aft', match: { sloper: 'tuner', vee: 'tuner', dipole: 'balun' }, band: '40', bonded: false, show: 'both' };
+  const ws = SPEC.hull.floatSink, st = { layout: 'sloper', len: { sloper: 'fit', vee: 20.1, dipole: 9.95 }, rod: 'aft', match: { sloper: 'tuner', vee: 'tuner', dipole: 'balun' }, band: '40', rig: 'coax', show: 'both', earth: 'sea', cpLen: 5, hoist: 'deck' };
   let A = null, on = false, group = null, worker = null, run = 0, cfg = null, res = {}, segs = null;
   const S = p => [p[0], p[1] - ws, p[2]];                                      // boat frame → solver frame (y from the sea)
   const W = (a, b, kind) => ({ a: S(a), b: S(b), r: HF.wires[kind][0], metal: HF.wires[kind][1], kind });
@@ -16,10 +16,15 @@
     return { mx, top, block, f0: [F.x, sheerY(F.x) + F.above, halfB(F.x) - F.inset], sTop: under(K.sloper), vTop: under(K.vee), dTop: under(K.dipole),
       bow: [Bw.x, sheerY(Bw.x) + Bw.above, Math.min(Bw.z, halfB(Bw.x) - .12)] };
   }
-  function rigWires(bonded) {
+  /* rig: HF.rigEarths. 'coax': the boat as it is, the mast foot reaching the sea through the VHF coax, the radio's negative, the engine and
+     the shaft (HF.vhfPath, the first point's x 0 meaning under the mast); 'float': none of that, the coax choked at the mast foot;
+     'mast': a strap from the mast foot to a sea electrode under it; 'stays': that, and every chainplate, the stem fitting and the backstay foot to electrodes at the waterline */
+  function rigWires(rig) {
     const mx = RG.mastX, top = RG.mastTop, foot = roofY(mx, 0), [sp0, sp1] = RG.spreaders, out = [], T = [mx, top, 0];
     const mast = [[mx, ws, 0], [mx, foot, 0], [mx, RG.boom.y, 0], [mx, sp0[0], 0], [mx, sp1[0], 0], T];
-    out.push(W(mast[0], mast[1], 'post')); for (let i = 1; i < mast.length - 1; i++) out.push(W(mast[i], mast[i + 1], 'mast'));
+    if (rig === 'mast' || rig === 'stays') out.push(W(mast[0], mast[1], 'post'));
+    if (rig === 'coax' || rig === 'dc') { const pts = [mast[1], ...HF.vhfPath.map(([x, y, z]) => [x || mx, y === 'sea' ? ws : y, z])]; for (let i = 0; i < pts.length - 1; i++) out.push(W(pts[i], pts[i + 1], 'bond')); }
+    for (let i = 1; i < mast.length - 1; i++) out.push(W(mast[i], mast[i + 1], 'mast'));
     out.push(W([mx, RG.boom.y, 0], [RG.boom.aft, RG.boom.y, 0], 'boom'));
     const ends = [];
     [1, -1].forEach(s => {
@@ -31,12 +36,17 @@
     });
     const stem = [RG.stem[0], RG.stem[1], 0], bt = [RG.backstayTop[0], RG.backstayTop[1], 0], bf = [RG.backstay[0], RG.backstay[1], 0];
     out.push(W(T, stem, 'forestay'), W(T, bt, 'crane'), W(bt, bf, 'backstay'));
-    if (bonded) [...ends, stem, bf].forEach(p => out.push(W(p, [p[0], ws, p[2]], 'bond')));
+    if (rig === 'dc' || rig === 'dcchoke') {
+      const pt = ([x, y, z]) => [x || mx, y === 'sea' ? ws : y, z], hub = pt(HF.dcHub), eng = pt(HF.vhfPath[HF.vhfPath.length - 2]), shaft = pt(HF.vhfPath[HF.vhfPath.length - 1]);
+      out.push(W(mast[1], hub, 'strap')); ends.forEach(p => out.push(W(p, hub, 'strap')));
+      if (rig === 'dc') out.push(W(hub, eng, 'strap'), W(eng, shaft, 'strap'), W([RG.backstay[0], RG.backstay[1], 0], shaft, 'strap'));
+    }
+    if (rig === 'stays') [...ends, stem, bf].forEach(p => out.push(W(p, [p[0], ws, p[2]], 'bond')));
     return out;
   }
   /* The wire for the chosen layout: solver wires, feed point, earth load, and what to draw. */
   function layout() {
-    const P = places(), lay = st.layout, Lsel = st.len[lay], wires = rigWires(st.bonded), draw = { wire: [], rod: null, ends: [], halyards: [], tuner: null, balun: null }, info = {};
+    const P = places(), lay = st.layout, Lsel = st.len[lay], wires = rigWires(st.rig), draw = { wire: [], rod: null, ends: [], halyards: [], tuner: null, balun: null }, info = {};
     if (lay === 'dipole') P.apex = P.dTop; else if (lay === 'vee') P.apex = P.vTop;
     if (lay === 'dipole') {
       const d1 = len(sub(P.f0, P.apex)), d2 = len(sub(P.bow, P.apex)), l = +Lsel;
@@ -47,11 +57,31 @@
       info.short = l > Math.min(d1, d2); info.total = 2*l;
       return { wires, feed: S(P.apex), loads: [], draw, info, P };
     }
-    const lead = [P.f0[0], ws, P.f0[2]];
-    wires.push(W(lead, P.f0, 'lead')); draw.tuner = P.f0;
+    // the earth side of the feed: a short strap down from the feed to the tuner's earth terminal, and from there what st.earth picks
+    // where the feed is: at the stern corner, or hoisted up the line to the masthead when the sloper is shorter than that line
+    let F = P.f0;
+    if (lay === 'sloper' && Lsel !== 'fit') {
+      const D = len(sub(P.sTop, P.f0)), h = HF.hoists.find(q => q.id === st.hoist) || HF.hoists[0];
+      if (+Lsel < D - .05 && h.t > 0) { F = along(P.f0, P.sTop, (D - +Lsel)*h.t); info.hoist = F[1] - P.f0[1]; draw.halyards.push([P.f0, F]); }
+    }
+    const E = HF.earths.find(q => q.id === st.earth) || HF.earths[0], g = [F[0], F[1] - HF.earthStub, F[2]], lead = [g[0], ws, g[2]], loads = [];
+    wires.push(W(g, F, 'lead')); draw.tuner = F; draw.cp = []; draw.coax = null;
+    if (E.sea) { wires.push(W(lead, g, 'lead')); loads.push([[lead[0], 0, lead[2]], HF.groundOhm]); }
+    if (E.cp) {                                              // forward along the starboard toe rail, a point every metre or so
+      const C = HF.counterpoise, at = x => [x, sheerY(x) + C.above, halfB(x) - C.inset], pts = [g, at(g[0] + .05)];
+      let left = st.cpLen - len(sub(pts[1], g)), x = pts[1][0];
+      while (left > 1e-3) { let nx = x + Math.min(1, left); const p = at(nx), l = len(sub(p, pts[pts.length - 1])); if (l > left) { nx = x + (nx - x)*left/l; } const q = at(nx); left -= len(sub(q, pts[pts.length - 1])); pts.push(q); x = nx; }
+      for (let i = 0; i < pts.length - 1; i++) wires.push(W(pts[i], pts[i + 1], 'counterpoise'));
+      draw.cp = pts; info.cp = st.cpLen;
+    }
+    if (E.coax) {                                            // the coax outer: down into the lazarette and forward to a choke, where it stops
+      const c1 = [g[0], g[1] - Math.max(.4, g[1] - sheerY(g[0]) - .1), g[2] - .25], rest = E.coax - len(sub(c1, g));
+      wires.push(W(g, c1, 'coax')); draw.coax = [g, c1];
+      if (rest > .1) { const c2 = along(c1, [g[0] + E.coax, c1[1], c1[2] - .3], rest); wires.push(W(c1, c2, 'coax')); draw.coax.push(c2); }
+    }
     if (lay === 'sloper') {
       const D = len(sub(P.sTop, P.f0)), L = Lsel === 'fit' ? D : +Lsel;
-      if (L <= D + 1e-6) { const e = along(P.f0, P.sTop, L); wires.push(W(P.f0, e, 'antenna')); draw.wire.push([P.f0, e]); draw.ends.push(e); draw.halyards.push([e, P.block]); }
+      if (L <= D + 1e-6) { const e = along(F, P.sTop, L); wires.push(W(F, e, 'antenna')); draw.wire.push([F, e]); draw.ends.push(e); draw.halyards.push([e, P.block]); }
       else {
         const R = HF.rods.find(r => r.id === st.rod), k = Math.tan(HF.rodRise*Math.PI/180), u0 = [R.dir[0], k, R.dir[1]], un = len(u0), u = u0.map(v => v/un);
         const tipAt = t => P.f0.map((v, i) => v + u[i]*t), tot = t => t + len(sub(P.sTop, tipAt(t)));
@@ -66,7 +96,7 @@
       else { const e = along(P.apex, P.bow, L - d1); wires.push(W(P.f0, P.apex, 'antenna'), W(P.apex, e, 'antenna')); draw.wire.push([P.f0, P.apex, e]); draw.ends.push(e); if (L < fit - .3) draw.halyards.push([e, P.bow]); }
       if (L <= d1) draw.halyards.push([draw.ends[0], P.block]); info.reach = fit; info.total = L;
     }
-    return { wires, feed: S(P.f0), loads: [[[lead[0], 0, lead[2]], HF.groundOhm]], draw, info, P };
+    return { wires, feed: S(F), loads, draw, info, P };
   }
 
   /* ---------- Matching ---------- */
@@ -90,8 +120,9 @@
   function workerFn() {
     const M = hfMoMFactory();
     onmessage = e => {
-      const { id, wires, segLen, feed, loads, jobs } = e.data, m = M.build(wires, segLen), fb = m.basisAt(feed), ld = {};
+      const { id, group, key, wires, segLen, feed, loads, jobs } = e.data, m = M.build(wires, segLen), fb = m.basisAt(feed), ld = {};
       loads.forEach(([p, R]) => { const b = m.basisAt(p); if (b >= 0) ld[b] = R; });
+      if (group) { postMessage({ id, group, key, kind: 'opt', Z: jobs.map(j => M.solve(m, j.f, fb, ld).Z) }); return; }
       postMessage({ id, kind: 'model', segs: m.segs.map(s => [s.A, s.B, s.r, wires[s.wire].kind]), N: m.N });
       jobs.forEach((j, i) => {
         const s = M.solve(m, j.f, fb, ld), out = { id, kind: 'job', i, tag: j.tag, f: j.f, Z: s.Z, Pin: s.Pin, loss: s.loss, earth: s.earth };
@@ -109,18 +140,49 @@
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url); URL.revokeObjectURL(url); return w;
     } catch (e) { return null; }
   }
-  let busy = false;
+  let busy = false, optPending = 0;
+  /* ---------- Every choice's SWR, so the panel can mark the ones above 3:1 ----------
+     Each alternative to the current choices (one changed at a time) is solved at the band's edges and centre, after the main run. */
+  const optZ = new Map();
+  const stateKey = () => JSON.stringify([st.layout, st.len[st.layout], st.rod, st.rig, st.earth, st.cpLen, st.hoist, st.band]);
+  function withState(change, fn) { const keep = JSON.parse(JSON.stringify(st)); change(st); try { return fn(); } finally { Object.keys(keep).forEach(k => { st[k] = keep[k]; }); } }
+  const hoistable = () => { if (st.layout !== 'sloper' || st.len.sloper === 'fit') return false; const P = places(); return +st.len.sloper < len(sub(P.sTop, P.f0)) - .05; };
+  function choiceChanges() {
+    const lay = HF.layouts.find(l => l.id === st.layout), out = [];
+    lay.lengths.forEach(([v]) => out.push(s => { s.len[s.layout] = v === 'fit' ? 'fit' : +v; }));
+    if (st.layout !== 'dipole') {
+      HF.earths.forEach(e => out.push(s => { s.earth = e.id; }));
+      if (HF.earths.find(e => e.id === st.earth).cp) HF.counterpoise.lengths.forEach(l => out.push(s => { s.cpLen = l; }));
+    }
+    if (hoistable()) HF.hoists.forEach(h => out.push(s => { s.hoist = h.id; }));
+    if (st.layout === 'sloper' && !hoistable() && st.len.sloper !== 'fit') HF.rods.forEach(r => out.push(s => { s.rod = r.id; }));
+    HF.rigEarths.forEach(([v]) => out.push(s => { s.rig = v; }));
+    return out;
+  }
+  function queueChoices() {
+    if (!worker || !on) return;
+    const band = HF.bands.find(b => b.id === st.band), seen = new Set([stateKey()]);
+    choiceChanges().forEach(ch => withState(ch, () => {
+      const k = stateKey(); if (seen.has(k) || optZ.has(k)) return; seen.add(k);
+      const L = layout(); optPending++;
+      worker.postMessage({ id: run, group: 'opt', key: k, wires: L.wires, segLen: HF.segment, feed: L.feed, loads: L.loads, jobs: [band.lo, band.f, band.hi].map(f => ({ f })) });
+    }));
+  }
+  /* Worst SWR across the band for a set of impedances and a match; null when an autotuner takes it (the radio then sees a match). */
+  const worstSwr = (Zs, mid) => { const m = HF.matches[mid]; if (!Zs || Zs.some(z => !z)) return undefined; return m.tuner ? (Zs.every(z => tunerLoss(z) < 3 && Math.hypot(z.re, z.im) < 5000) ? null : Infinity) : Math.max(...Zs.map(z => swr(z, m.ratio))); };
+  const markOf = w => w === undefined || w === null ? null : { bad: w > HF.radioTuner, note: w === Infinity ? 'tuner cannot match' : `SWR ${swrTxt(w)}` };
+  const choiceMark = ch => withState(ch, () => markOf(worstSwr(optZ.get(stateKey()), st.match[st.layout])));
   function start(onlyBand) {          // onlyBand: same wire, another band; the other bands and the sweep are kept
     run++; const id = run, band = HF.bands.find(b => b.id === st.band), jobs = [{ f: band.f, tag: 'main', pattern: [HF.pattern.az, HF.pattern.el], cur: true }];
     if (onlyBand) { res.main = null; }
     else {
-      cfg = { L: layout() }; res = { bands: {}, sweep: [] }; segs = null;
-      HF.bands.forEach(b => jobs.push({ f: b.f, tag: 'band:' + b.id, pattern: [24, 18] }));
+      cfg = { L: layout() }; res = { bands: {}, edges: {}, sweep: [] }; segs = null;
+      HF.bands.forEach(b => jobs.push({ f: b.f, tag: 'band:' + b.id, pattern: [24, 18] }, { f: b.lo, tag: 'edge:' + b.id }, { f: b.hi, tag: 'edge:' + b.id }));
       const n = 48, f0 = 1.75, f1 = 30.5; for (let i = 0; i <= n; i++) jobs.push({ f: f0*Math.pow(f1/f0, i/n), tag: 'sweep' });
     }
     const L = cfg.L;
     const msg = { id, wires: L.wires, segLen: HF.segment, feed: L.feed, loads: L.loads, jobs };
-    if (busy && worker) { worker.terminate(); worker = null; }
+    if ((busy || optPending) && worker) { worker.terminate(); worker = null; } optPending = 0;
     if (!worker) { worker = makeWorker(); if (worker) worker.onmessage = e => receive(e.data); }
     busy = true; if (!onlyBand) drawHardware(); render();
     if (worker) worker.postMessage(msg);
@@ -137,9 +199,15 @@
     }, 0);
   }
   function receive(d) {
+    if (d.group === 'opt') { optPending = Math.max(0, optPending - 1); optZ.set(d.key, d.Z); if (on) controls(); return; }
     if (!on || d.id !== run) return;
     if (d.kind === 'model') { segs = d.segs; return; }
-    if (d.kind === 'done') { busy = false; render(); return; }
+    if (d.kind === 'done') {
+      busy = false; const b = HF.bands.find(q => q.id === st.band), e = res.edges[b.id], c = res.bands[b.id] || res.main;
+      if (e && c) { const lo = e.find(z => z.f === b.lo), hi = e.find(z => z.f === b.hi); if (lo && hi) optZ.set(stateKey(), [lo.Z, c.Z, hi.Z]); }
+      controls(); render(); queueChoices(); return;
+    }
+    if (d.tag.startsWith('edge:')) { (res.edges[d.tag.slice(5)] ||= []).push({ f: d.f, Z: d.Z }); return; }
     if (d.tag === 'main') { res.main = d; drawResult(); }
     else if (d.tag.startsWith('band:')) res.bands[d.tag.slice(5)] = d;
     else res.sweep.push(d);
@@ -156,6 +224,8 @@
     d.halyards.forEach(([a, b]) => rod(g, a, b, .003, rope, 5));
     d.ends.forEach(p => put(g, new T.SphereGeometry(.03, 12, 8), white).position.set(...p));
     if (d.rod) { rod(g, d.rod[0], d.rod[1], .022, white, 12, .016); }
+    if (d.cp && d.cp.length) for (let i = 0; i < d.cp.length - 1; i++) rod(g, d.cp[i], d.cp[i + 1], .004, wireMat, 6);
+    if (d.coax) for (let i = 0; i < d.coax.length - 1; i++) rod(g, d.coax[i], d.coax[i + 1], .004, mat.dark, 6);
     if (d.tuner) box(g, [d.tuner[0] + .12, d.tuner[1] + .07, d.tuner[2] - .08], [.26, .14, .18], M('#8d9399', { roughness: .5 }));
     if (d.balun) box(g, [d.balun[0], d.balun[1] - .08, d.balun[2]], [.06, .14, .06], mat.dark);
     A.renderer.shadowMap.needsUpdate = true;
@@ -168,7 +238,7 @@
       if (st.show === 'pattern' && kind !== 'antenna') return;
       const c = cmap(1 + 20*Math.log10(Math.max(r.cur[k], 1e-9)/max)/30), A0 = new V3(a[0], a[1] + ws, a[2]), B0 = new V3(b[0], b[1] + ws, b[2]);
       const ax = B0.clone().sub(A0).normalize(), p1 = Math.abs(ax.y) < .9 ? new V3(0, 1, 0) : new V3(1, 0, 0), u = p1.cross(ax).normalize(), v = ax.clone().cross(u);
-      const R = kind === 'antenna' ? .022 : kind === 'mast' ? .115 : kind === 'post' || kind === 'lead' || kind === 'bond' ? .03 : kind === 'boom' ? .07 : kind === 'spreader' ? .035 : .014, base = pos.length/3;
+      const R = kind === 'antenna' ? .022 : kind === 'mast' ? .115 : kind === 'post' || kind === 'lead' || kind === 'bond' ? .03 : kind === 'counterpoise' || kind === 'coax' ? .02 : kind === 'boom' ? .07 : kind === 'spreader' ? .035 : .014, base = pos.length/3;
       for (const P of [A0, B0]) for (let i = 0; i < n; i++) { const t = i/n*Math.PI*2, o = u.clone().multiplyScalar(Math.cos(t)*R).addScaledVector(v, Math.sin(t)*R); pos.push(P.x + o.x, P.y + o.y, P.z + o.z); col.push(...c); }
       for (let i = 0; i < n; i++) { const j = (i + 1)%n; idx.push(base + i, base + n + i, base + j, base + j, base + n + i, base + n + j); }
     });
@@ -197,16 +267,23 @@
   #hfPanel canvas{display:block;width:100%;margin:6px 0 0}.hf-plots{display:grid;grid-template-columns:1fr;gap:8px}.hf-plots figure:last-child canvas{max-width:230px;margin:6px auto 0}#hfPanel .stats dd.bad{color:#a4331f}.hf-plots figure{margin:0}.hf-plots figcaption,.hf-cap{font-size:11.5px;color:var(--ink2);margin:2px 2px 0}
   .hf-key{margin:8px 2px 0;font-size:12px;color:var(--ink2)}.hf-key i{display:block;height:9px;margin:3px 0 2px;border-radius:5px;background:linear-gradient(90deg,#2b3a8c,#1fa0a8 35%,#7bd148 60%,#f2d03b 80%,#e0402a)}.hf-key span{display:flex;justify-content:space-between}
   .hf-table{width:100%;border-collapse:collapse;font-size:12px;margin:2px 0 4px}.hf-table th{text-align:left;font-weight:600;color:var(--ink2);padding:3px 2px;vertical-align:bottom}.hf-table td{padding:4px 2px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}.hf-table tr.me td{font-weight:700}
-  .hf-table td.good{color:#2d7a3a}.hf-table td.bad{color:#a4331f}.hf-busy{font-size:12px;color:var(--ink2);margin:6px 2px 0}`;
+  .hf-table td.good{color:#2d7a3a}.hf-table td.bad{color:#a4331f}.hf-busy{font-size:12px;color:var(--ink2);margin:6px 2px 0}
+  #hfMatch,#hfEarth,#hfHoist,#hfRod,#hfBond{flex-wrap:wrap}#hfMatch label,#hfEarth label,#hfHoist label,#hfRod label,#hfBond label{flex:1 1 40%}
+  .hf-swr{display:block;font-size:11px;font-weight:500;opacity:.9;font-variant-numeric:tabular-nums}.chips .hf-swr{display:inline;margin-left:6px}
+  #hfPanel label.hf-bad{color:#a4331f;background:rgba(164,51,31,.10);font-weight:600}#hfPanel label.hf-bad:has(input:checked){background:#a4331f;color:#fff}`;
   document.head.append(css);
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'hfPanel'; panel.open = true; panel.hidden = true;
   panel.innerHTML = `<summary>HF antenna <span id="hfCurrent"></span></summary><div class="arch-body">
     <fieldset class="pick" id="hfLayout" style="grid-template-columns:1fr"><legend>Layout</legend></fieldset>
     <fieldset class="seg"><legend id="hfLenLegend">Wire length</legend><div class="chips" id="hfLen"></div></fieldset>
     <fieldset class="seg" id="hfRodWrap"><legend>Rod, if the wire is longer than the reach</legend><div id="hfRod"></div></fieldset>
+    <fieldset class="seg" id="hfHoistWrap"><legend>Where the wire sits on its line from the stern corner to the masthead</legend><div id="hfHoist"></div></fieldset>
+    <p class="hf-cap">Red: the worst SWR across the band is above 3:1 with that choice, everything else as it is now. Figures appear once the choice has been worked out.</p>
     <fieldset class="seg"><legend>Matching at the feed</legend><div id="hfMatch"></div></fieldset>
+    <fieldset class="seg" id="hfEarthWrap"><legend>Earth at the tuner</legend><div id="hfEarth"></div></fieldset>
+    <fieldset class="seg" id="hfCpWrap"><legend>Counterpoise along the toe rail</legend><div class="chips" id="hfCp"></div></fieldset>
     <fieldset class="seg"><legend>Band</legend><div class="chips" id="hfBand"></div></fieldset>
-    <fieldset class="seg"><legend>Stays at deck level</legend><div id="hfBond"></div></fieldset>
+    <fieldset class="seg"><legend>Rig earth</legend><div id="hfBond"></div></fieldset>
     <fieldset class="seg"><legend>Show</legend><div id="hfShow"></div></fieldset>
     <div class="hf-key"><i></i><span><b style="font-weight:500">Weak</b><b style="font-weight:500">Pattern: ${HF.pattern.floorDb} dB range · currents: 30 dB</b><b style="font-weight:500">Strong</b></span></div>
     <p class="hf-busy" id="hfBusy"></p>
@@ -215,14 +292,16 @@
     <div class="stats"><h2 id="hfSweepTitle">SWR from 1.8 to 30 MHz</h2></div><canvas id="hfSweep" width="660" height="260"></canvas><p class="hf-cap" id="hfSweepCap"></p>
     <div class="stats" id="hfBands"></div>
     <div class="stats" id="hfVhf"></div>
-    <p class="fine">Method of moments on thin wires: the antenna wire with the mast, spreaders, stays and boom, all of them connected at the masthead and grounded to the sea through the mast step and the lead keel. The sea is a perfect conductor next to the boat and real sea water for the far-off reflection. Copper and stainless losses are included; the tuner earth is taken as ${HF.groundOhm} Ω. Not modelled: lifelines, pulpit, pushpit, the solar arch, the coax and the sails, all of which shift the figures a little. Treat SWR and gain as estimates, and check with an antenna analyser on board.</p></div>`;
+    <p class="fine">Method of moments on thin wires: the antenna wire with the mast, spreaders, stays and boom, all of them connected at the masthead. As the boat is, the rig reaches the sea only through the VHF coax, the radio's negative, the engine and the shaft, along a route estimated here; the other rig earth choices choke that off, or strap the mast foot, and then every stay too, to electrodes in the sea. The sea is a perfect conductor next to the boat and real sea water for the far-off reflection. Copper and stainless losses are included; a sea earth is taken as ${HF.groundOhm} Ω. A counterpoise is a wire along the starboard toe rail, 3 cm above the deck; with neither, the coax's outer braid is the only earth, as far as a choke 2 m along it. Not modelled: lifelines, pulpit, pushpit, the solar arch, the rest of the coax and the sails, all of which shift the figures a little. Treat SWR and gain as estimates, and check with an antenna analyser on board.</p></div>`;
   document.body.append(panel);
   const $ = id => panel.querySelector('#' + id);
   const radios = (id, name, items, get, set) => {
     const box = $(id); box.innerHTML = '';
-    items.forEach(([v, label, dis]) => {
+    items.forEach(([v, label, dis, mark]) => {
       const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = name; i.value = v; i.checked = String(get()) === String(v); i.disabled = !!dis;
-      i.addEventListener('change', () => { set(v); refresh(); }); l.append(i, document.createTextNode(label)); box.append(l);
+      i.addEventListener('change', () => { set(v); refresh(); }); l.append(i, document.createTextNode(label));
+      if (mark) { const s = document.createElement('span'); s.className = 'hf-swr'; s.textContent = mark.note; l.append(s); l.classList.toggle('hf-bad', mark.bad); }
+      box.append(l);
     });
   };
   function controls() {
@@ -230,19 +309,28 @@
     radios('hfLayout', 'hfLayout', HF.layouts.map(l => [l.id, l.name]), () => st.layout, v => { st.layout = v; });
     const reach = st.layout === 'vee' ? len(sub(P.vTop, P.f0)) + len(sub(P.bow, P.vTop)) : len(sub(P.sTop, P.f0));
     $('hfLenLegend').textContent = st.layout === 'dipole' ? 'Leg length' : 'Wire length';
-    radios('hfLen', 'hfLen', lay.lengths.map(([v, label]) => [v, v === 'fit' ? `${label}, ${f1(reach)} m` : label, st.layout === 'vee' && v !== 'fit' && v > reach]), () => st.len[st.layout], v => { st.len[st.layout] = v === 'fit' ? 'fit' : +v; });
-    $('hfRodWrap').hidden = st.layout !== 'sloper';
-    radios('hfRod', 'hfRod', HF.rods.map(r => [r.id, r.name]), () => st.rod, v => { st.rod = v; });
     if (!lay.matches.includes(st.match[st.layout])) st.match[st.layout] = lay.matches[0];
-    radios('hfMatch', 'hfMatch', lay.matches.map(m => [m, HF.matches[m].name]), () => st.match[st.layout], v => { st.match[st.layout] = v; });
-    radios('hfBand', 'hfBand', HF.bands.map(b => [b.id, b.name]), () => st.band, v => { st.band = v; });
-    radios('hfBond', 'hfBond', [[0, 'Grounded through the mast'], [1, 'Every stay bonded']], () => +st.bonded, v => { st.bonded = !!+v; });
+    const mk = ch => choiceMark(ch);           // the worst SWR in the band with that one choice changed; red above 3:1
+    radios('hfLen', 'hfLen', lay.lengths.map(([v, label]) => [v, v === 'fit' ? `${label}, ${f1(reach)} m` : label, st.layout === 'vee' && v !== 'fit' && v > reach, mk(s => { s.len[s.layout] = v === 'fit' ? 'fit' : +v; })]), () => st.len[st.layout], v => { st.len[st.layout] = v === 'fit' ? 'fit' : +v; });
+    $('hfRodWrap').hidden = st.layout !== 'sloper' || hoistable() || st.len.sloper === 'fit';
+    radios('hfRod', 'hfRod', HF.rods.map(r => [r.id, r.name, false, mk(s => { s.rod = r.id; })]), () => st.rod, v => { st.rod = v; });
+    $('hfHoistWrap').hidden = !hoistable();
+    radios('hfHoist', 'hfHoist', HF.hoists.map(h => [h.id, h.name, false, mk(s => { s.hoist = h.id; })]), () => st.hoist, v => { st.hoist = v; });
+    const here = optZ.get(stateKey());
+    radios('hfMatch', 'hfMatch', lay.matches.map(m => [m, HF.matches[m].name, false, markOf(worstSwr(here, m))]), () => st.match[st.layout], v => { st.match[st.layout] = v; });
+    $('hfEarthWrap').hidden = st.layout === 'dipole';
+    radios('hfEarth', 'hfEarth', HF.earths.map(q => [q.id, q.name, false, mk(s => { s.earth = q.id; })]), () => st.earth, v => { st.earth = v; });
+    $('hfCpWrap').hidden = st.layout === 'dipole' || !HF.earths.find(q => q.id === st.earth).cp;
+    radios('hfCp', 'hfCp', HF.counterpoise.lengths.map(l => [l, `${f1(l)} m`, false, mk(s => { s.cpLen = l; })]), () => st.cpLen, v => { st.cpLen = +v; });
+    const bandMark = b => { const e = (res.edges || {})[b.id], c = (res.bands || {})[b.id]; if (!e || !c) return null; const lo = e.find(z => z.f === b.lo), hi = e.find(z => z.f === b.hi); return lo && hi ? markOf(worstSwr([lo.Z, c.Z, hi.Z], st.match[st.layout])) : null; };
+    radios('hfBand', 'hfBand', HF.bands.map(b => [b.id, b.name, false, bandMark(b)]), () => st.band, v => { st.band = v; });
+    radios('hfBond', 'hfBond', HF.rigEarths.map(([v, label]) => [v, label, false, mk(s => { s.rig = v; })]), () => st.rig, v => { st.rig = v; });
     radios('hfShow', 'hfShow', [['both', 'Pattern and currents'], ['pattern', 'Pattern'], ['currents', 'Currents']], () => st.show, v => { st.show = v; });
   }
   let lastKey = '', lastBand = '';
   function refresh() {
     controls();
-    const key = JSON.stringify([st.layout, st.len[st.layout], st.rod, st.bonded]);
+    const key = JSON.stringify([st.layout, st.len[st.layout], st.rod, st.rig, st.earth, st.cpLen, st.hoist]);
     if (key !== lastKey) { lastKey = key; lastBand = st.band; start(false); }
     else if (st.band !== lastBand) { lastBand = st.band; start(!busy); }
     else { drawResult(); render(); }
@@ -272,10 +360,13 @@
     if (info.reach) wireRows.push(row(st.layout === 'vee' ? 'Stern to masthead to bow' : 'Stern corner to masthead', `${f1(info.reach)} m`));
     if (info.rod !== undefined) wireRows.push(row('Rod needed', `${f1(info.rod)} m`, info.rod > HF.rodMax ? 'bad' : ''));
     if (info.short) wireRows.push(row('Legs', 'Cut short: do not fit', 'bad'));
+    if (info.hoist) wireRows.push(row('Feed hoisted above the stern corner', `${f1(info.hoist)} m`));
+    if (st.layout !== 'dipole') wireRows.push(row('Earth at the tuner', HF.earths.find(q => q.id === st.earth).name + (info.cp ? `, ${f1(info.cp)} m` : '')));
     $('hfStats').innerHTML = `<h2>The wire</h2><dl>${wireRows.join('')}</dl>
       <h2>At the feed, ${band.name} (${band.f.toFixed(3)} MHz)</h2><dl>
       ${row('Impedance', zTxt(r.Z))}
-      ${row(j.m.ratio > 1 ? `SWR after the ${j.m.name}` : 'SWR on 50 Ω coax', swrTxt(j.s), !j.m.tuner && j.s > HF.radioTuner ? 'bad' : '')}
+      ${row(j.m.ratio > 1 ? `SWR after the ${j.m.name}, mid-band` : 'SWR on 50 Ω coax', swrTxt(j.s), !j.m.tuner && j.s > HF.radioTuner ? 'bad' : '')}
+      ${(() => { const w = worstSwr(optZ.get(stateKey()), st.match[st.layout]); return w === undefined || w === null ? '' : row('Worst SWR across the band', w === Infinity ? 'tuner cannot match' : swrTxt(w), w > HF.radioTuner ? 'bad' : ''); })()}
       ${j.m.tuner ? row('Autotuner', j.tunerOk ? `matches, loses ${dB(j.tl)}` : `hard to match, about ${dB(j.tl)} lost`, j.tunerOk ? '' : 'bad') : row(`Radio's own tuner (up to ${HF.radioTuner}:1)`, j.radioOk ? 'copes' : 'cannot match', j.radioOk ? '' : 'bad')}
       ${row('Lost in the wire and rig', dB(lossDb(j.wire)))}${j.earth > 1e-4 ? row('Lost in the tuner earth', dB(lossDb(j.earth))) : ''}</dl>
       <h2>Beam</h2><dl>

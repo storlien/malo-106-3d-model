@@ -19,6 +19,43 @@ const HF = {
   sea: { er: 80, sigma: 5 },                       // sea water, for the reflection off the sea far from the boat
   sigma: { copper: 5.8e7, stainless: 1.4e6, alu: 3.5e7 },
   groundOhm: 3,                                    // [E] tuner earth through a sintered plate or the keel bolts into the sea
+  // what the end-fed wire works against at the tuner: a strap to a sea earth, a counterpoise wire, both, or neither (only the coax's outer)
+  earths: [
+    { id: 'sea', name: 'Strap to a sea earth', sea: true },
+    { id: 'cp', name: 'Counterpoise wire, not earthed', cp: true },
+    { id: 'cpsea', name: 'Counterpoise wire and a sea earth', cp: true, sea: true },
+    { id: 'none', name: 'Neither: only the coax outer, to a choke 2 m away', coax: 2 },
+  ],
+  // the counterpoise runs forward from the tuner along the starboard toe rail, just above the deck [E]
+  counterpoise: { lengths: [2.5, 5, 10], above: 0.03, inset: 0.06 },
+  // a sloper shorter than its line from the stern corner to the masthead can sit anywhere on that line: t = 0 has the feed at the deck,
+  // t = 1 has the top end at the masthead and the feed hoisted, its transformer hanging in the air with a downhaul to the deck
+  hoists: [
+    { id: 'deck', name: 'Feed at the deck, top end below the masthead', t: 0 },
+    { id: 'mid', name: 'Halfway', t: 0.5 },
+    { id: 'top', name: 'Top end at the masthead, feed hoisted', t: 1 },
+  ],
+  // the rig's own earth [M owner 2026-12-14]: the chainplates are bolted to the GRP hull, there are no keel bolts or earth plate, and the
+  // mast reaches the sea only through the VHF coax: its braid leaves the mast foot for the radio, whose negative runs through the DC
+  // system to the engine and out through the shaft and propeller. 'mast' and 'stays' are what fitting sea electrodes would give:
+  // one under the mast, and one at the waterline under every chainplate, the stem fitting and the backstay foot
+  rigEarths: [
+    ['coax', 'As now: only through the VHF coax, the radio and the engine'],
+    ['float', 'Not earthed: a ferrite choke on the VHF coax at the mast foot'],
+    ['dc', 'Mast and chainplates strapped inside to the engine and shaft'],
+    ['dcchoke', 'The same, with ferrite chokes on the strap and the VHF coax'],
+    ['mast', 'Mast foot strapped to a sea electrode under it'],
+    ['stays', 'Mast and every stay strapped to sea electrodes at the waterline'],
+  ],
+  // 'dc': a heavy strap from the mast foot down the compression post (dcHub) and aft to the engine block and the shaft (the last two
+  // points of vhfPath), every chainplate strapped across to the hub and the backstay foot to the shaft; the coax path stays as well.
+  // 'dcchoke': ferrite on the strap below the hub, on the backstay's strap and on the VHF coax: at HF the rig and its chainplate straps float,
+  // while lightning saturates the ferrite in nanoseconds and finds the strap as before
+  dcHub: [0, 0.45, 0],
+  // the coax and DC path, boat frame [E]: mast foot, down the compression post, aft to the radio at the chart table, its negative
+  // to the battery, the engine block, and the shaft where it leaves the hull
+  vhfPath: [[0, 0.45, 0.1], [3.6, 0.45, 0.85], [3.6, 0.95, 0.85], [2.6, 0.25, 0.5], [1.9, 0.30, 0], [1.0, 'sea', 0]],
+  earthStub: 0.15,                                 // m from the feed down to where the earth, counterpoise or coax outer meet: the tuner's earth terminal
   tunerQ: { L: 100, C: 600 },                      // [E] coil and capacitor quality of a typical automatic tuner
   radioTuner: 3,                                   // most HF radios' built-in tuners match up to 3:1
   segment: 0.70,                                   // m, about a fifteenth of a wavelength on 10 m
@@ -38,15 +75,18 @@ const HF = {
   wires: {
     antenna: [0.0012, 'copper'],  // 2.5 mm² stranded copper
     lead: [0.008, 'copper'],      // 25 mm copper strap from the tuner to the sea earth
+    counterpoise: [0.0012, 'copper'],   // 2.5 mm² wire, as the antenna
+    coax: [0.0025, 'copper'],
+    strap: [0.004, 'copper'],     // 25 mm² lightning conductor inside the hull     // the outer braid of RG-58 class coax
     post: [0.03, 'alu'],          // compression post and keel bolts, mast to the lead keel
     mast: [0.08, 'alu'], spreader: [0.02, 'alu'], boom: [0.045, 'alu'], crane: [0.02, 'alu'],
     forestay: [0.012, 'alu'],     // stay inside the aluminium furler foil
     stay: [0.0042, 'stainless'], backstay: [0.0045, 'stainless'], bond: [0.003, 'copper'],
   },
   layouts: [
-    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun49'],
-      lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, '10.1 m, half wave on 20 m'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, '20.1 m, half wave on 40 m, on a rod']] },
-    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun49'],
+    { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
+      lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, '10.1 m, half wave on 20 m'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [14.2, '14.2 m, half wave on 30 m'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, '20.1 m, half wave on 40 m, on a rod']] },
+    { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
       lengths: [[17.7, '17.7 m (58 ft)'], [20.1, '20.1 m, half wave on 40 m'], [21.6, '21.6 m (71 ft)'], [25.6, '25.6 m (84 ft)'], ['fit', 'All the way to the bow']] },
     { id: 'dipole', name: 'Inverted-V dipole fed at the masthead', matches: ['balun', 'tuner'],
       lengths: [[13.1, '2 × 13.1 m, for 60 m'], [9.95, '2 × 9.95 m, for 40 m'], [6.95, '2 × 6.95 m, for 30 m'], [4.97, '2 × 4.97 m, for 20 m'], [3.32, '2 × 3.32 m, for 15 m'], [2.47, '2 × 2.47 m, for 10 m']] },
@@ -55,6 +95,7 @@ const HF = {
     tuner: { name: 'Autotuner at the feed', ratio: 1, tuner: true },
     unun9: { name: '9:1 unun', ratio: 9 },
     unun49: { name: '49:1 transformer', ratio: 49 },
+    unun64: { name: '64:1 transformer', ratio: 64 },
     balun: { name: '1:1 choke balun', ratio: 1 },
   },
   pattern: { radius: 13, floorDb: 30, az: 72, el: 30 },   // drawn lobe: metres for the strongest direction, dB shown below it, grid steps
