@@ -39,6 +39,13 @@ const iput = (geo, m) => put(IG, geo, m, false);
 const ibox = (c, s, m) => { const b = iput(new T.BoxGeometry(s[0], s[1], s[2]), m); b.position.set(...c); return b; };
 const igrid = (rows, m, uv) => { const geo = gridGeo(rows, uv ? { uv } : undefined); return iput(geo, m); };
 
+/* Underside of what is overhead at (x, |z|): coachroof, side decks, and the cockpit's seats and floor over the aft cabins. */
+const intCeil = (x, a) => {
+  if (x >= CP.fwd && x < HO.fwd - .02 && a < houseHalf(x) - .03) return HO.roof - .04;
+  // the footwell is wider than the passage between the cabin walls; inside the cabins the side bench is overhead instead
+  if (x < CP.fwd) { if (x > footAft && (a < Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall) || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; return deckLevel(x, Math.max(a, houseHalf(x) + .01)) - .045; }   // outboard of the bench: flat, at the side deck's underside (the coaming is closed off)
+  return deckLevel(x, a) - .045;
+};
 /* Inside face of the hull lining at station x and height y. */
 const hin = (x, y) => Math.max(0, hullHalf(x, Math.min(y, sheerY(x) - .005)) - INT.lining);
 const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i/n));
@@ -78,20 +85,19 @@ function front(c, w, h, normal, kind = 'door') {
 
   // hull lining from the sole up to the deck, both sides
   const lx = span(.45, 8.86, 90);
-  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), sheerY(x) - .03, 8).map(y => [x, y, s*hin(x, y)])), intMat.wood));
+  const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);   // up to the side-deck ceiling, leaving no gap
+  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood));
 
   // ceiling: coachroof, side decks, and the cockpit seats and sole over the aft cabins
-  const ceilY = (x, a) => {
-    if (x >= CP.fwd && x < HO.fwd - .02 && a < houseHalf(x) - .03) return HO.roof - .04;
-    if (x < CP.fwd) { if (x > footAft && (a < CP.footHalf || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; if (a < houseHalf(x) - .03) return HO.roof - .05; }
-    return deckLevel(x, a) - .045;
+  const ceilY = intCeil;
+  const cx = [...span(.45, 8.86, 180), ...[CP.fwd, footAft, sideAft, HO.fwd - .02].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);   // stations either side of each step, so it stands vertical
+  const across = (x, w) => {                                   // each row: the same samples between the same edges, so rows line up and the steps stand vertical
+    const e = [Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall), CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].map(v => clamp(v, .006, w - .006)).sort((a, b) => a - b);
+    const bp = [0, ...e.flatMap(v => [v - .0015, v + .0015]), w], out = [];
+    for (let k = 0; k < bp.length - 1; k++) { const n = k % 2 ? 1 : 6; for (let i = 0; i < n; i++) out.push(lerp(bp[k], bp[k + 1], i/n)); }
+    return [...out, w];
   };
-  const cx = span(.45, 8.86, 180);
-  const across = (x, w) => {                                   // sample densely, and twice at each edge so the steps stand vertical
-    const edges = [CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].filter(e => e > .01 && e < w).flatMap(e => [e - .0015, e + .0015]);
-    return [...span(0, w, 30), ...edges].sort((a, b) => a - b);
-  };
-  [1, -1].forEach(s => { const g = gridGeo(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).slice(0, 36).concat(Array(Math.max(0, 36 - across(x, w).length)).fill(w)).map(a => [x, ceilY(x, a), s*a]); })); put(G.ceiling, g, intMat.headliner, false); });
+  [1, -1].forEach(s => { const g = gridGeo(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).map(a => [x, ceilY(x, a), s*a]); })); put(G.ceiling, g, intMat.headliner, false); });
   // mahogany battens along the coachroof
   [-.72, -.36, .36, .72].forEach(z => { const b = put(G.ceiling, new T.BoxGeometry(HO.fwd - CP.fwd - .5, .02, .035), intMat.trim, false); b.position.set((CP.fwd + HO.fwd)/2 - .15, HO.roof - .05, z); });
 
@@ -230,7 +236,7 @@ function front(c, w, h, normal, kind = 'door') {
 
 /* ---------- Head, aft cabin and engine box ---------- */
 (function aft() {
-  const H = INT.head, A = INT.aftCabin, fy = INT.aftSole, ceil = x => CP.seat - .04;
+  const H = INT.head, A = INT.aftCabin, fy = INT.aftSole, ceil = x => CP.seat - .004;   // the cabin walls stand up to the underside of the cockpit seats
   const wall = (a, b, m = intMat.wood) => igrid(span(fy, ceil(), 6).map(y => [[a[0], y, a[1]], [b[0], y, b[1]]]), m);   // straight wall, sole to ceiling
   const door = ([a, b]) => {                                     // angled door with a framed panel and a steel handle
     wall(a, b, intMat.trim); const mx = (a[0] + b[0])/2, mz = (a[1] + b[1])/2, ang = Math.atan2(b[0] - a[0], b[1] - a[1]), w = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -249,36 +255,59 @@ function front(c, w, h, normal, kind = 'door') {
   const basin = iput(new T.CircleGeometry(.14, 24), new T.MeshStandardMaterial({ color: C('#e8e6e0'), roughness: .2 })); basin.rotation.x = -Math.PI/2; basin.scale.set(1.5, 1, 1); basin.position.set((H.basin[0] + H.basin[1])/2, fy + .805, zi + .16);
 
   // aft cabin: the berth aft, a standing area forward of it, an inboard wall beside the ladder and an angled door
-  aftBerth();
-  wall([A.aft, A.wall], [A.door[0][0], A.wall]);
+  const B = aftBerth();
+  wall([B.aft, A.wall], [A.door[0][0], A.wall]);
   door(A.door);
 })();
 
 /* ---------- Aft cabin double berth ----------
-   From the brochure plan: a wide berth under the cockpit to port, from the stern forward to the standing area,
-   inboard edge at the cabin wall. It sits low, so there is sitting headroom under the cockpit seat. */
+   From the owner's measurements and photos (2026-12-13): a berth 0.62 m off the floor running aft under the cockpit to a mahogany
+   aft wall, its inboard edge on the cabin wall. Along the hull an extension carries it forward past the floor to a small closet,
+   where it is 1.10 m wide. A loose plate and cushion can fill the floor beside the extension. Overhead, the cockpit's side bench
+   gives the lowest ceiling (0.73 m above the berth), and curves in at its forward end; outboard of it the coaming is higher, and
+   under the side deck lower again. Returns the berth's extent. */
 function aftBerth() {
-  const B = INT.aftBerth, z0 = -B.inner, top = B.top, base = top - B.mattress, xs = span(B.aft, B.fwd, 30);
-  const out = (x, y) => Math.max(B.inner + .1, hin(x, y) - .01);
-  // mahogany platform with a front facing the standing area, and a lee board along the inboard side
-  hullBlock(B.aft, B.fwd, INT.sole, base, B.inner, -1, intMat.wood);
-  ibox([B.fwd + .012, (INT.sole + base + .04)/2, -(B.inner + out(B.fwd, base))/2], [.024, base + .04 - INT.sole, out(B.fwd, base) - B.inner], intMat.trim);
-  for (let i = 0; i < 2; i++) front([B.fwd + .026, INT.sole + .14 + i*.2, -(B.inner + .25)], .32, .15, [1, 0], 'drawer');
-  ibox([(B.aft + B.fwd)/2, base + .03, z0 - .012], [B.fwd - B.aft, .06, .024], intMat.trim);
-  // mattress: rounded edges, following the hull on its outboard side, with a seam along the middle
-  const rows = xs.map(x => { const o = out(x, top); return span(B.inner + .02, o - .02, 10).map(a => [x, top, -a]); });
-  igrid(rows, intMat.cushion);
-  igrid(xs.map(x => [[x, base, -(B.inner)], [x, top - .025, -(B.inner)], [x, top, -(B.inner + .02)]]), intMat.cushion);
-  igrid(xs.map(x => { const o = out(x, top); return [[x, top, -(o - .02)], [x, top - .025, -o], [x, base, -out(x, base)]]; }), intMat.cushion);
-  [B.aft, B.fwd].forEach((x, k) => { const o = out(x, top); igrid(span(B.inner, o, 10).map(a => [[x + (k ? .004 : -.004), base, -a], [x + (k ? .004 : -.004), top - .01, -a]]), intMat.cushion); });
-  ibox([(B.aft + B.fwd)/2, top + .002, -(B.inner + out(1.4, top))/2], [B.fwd - B.aft - .08, .004, .012], new T.MeshStandardMaterial({ color: C('#8796a0'), roughness: .9 }));
-  // two pillows at the forward end, where the headroom is
-  [.27, .62].forEach(d => { const p = iput(new T.SphereGeometry(1, 20, 12), new T.MeshStandardMaterial({ color: C('#f2f0ea'), roughness: .9 }));
-    p.scale.set(.2, .06, .26); p.position.set(B.fwd - .26, top + .05, -(B.inner + d)); });
-  // folded blanket at the foot
-  ibox([B.aft + .45, top + .025, -(B.inner + out(B.aft + .45, top))/2], [.35, .05, out(B.aft + .45, top) - B.inner - .1], new T.MeshStandardMaterial({ color: C('#23457f'), roughness: .95 }));
-  // reading lamp on the hull side
-  const lx = B.fwd - .45, ly = top + .4, lz = -(hin(lx, ly) - .03); const l = iput(new T.CylinderGeometry(.03, .045, .07, 16), intMat.brass); l.position.set(lx, ly, lz);
+  const B = INT.aftBerth, A = INT.aftCabin, base = INT.aftSole + B.height, top = base + B.mattress, zi = B.inner, zo = B.extInner;
+  const out = (x, y = base) => Math.max(zi + .1, hin(x, y) - .005);
+  const xe = B.extEnd;                                                            // forward end of the extension, at the closet
+  const aft = Math.max(xe - B.extLength, sideAft + .02), fwd = xe - (B.extLength - B.length), cl = xe + B.closet;
+  const fy = INT.aftSole;
+  // platform: the main berth, and the extension along the hull
+  hullBlock(aft, fwd, fy, base, zi, -1, intMat.laminate, 'top');
+  hullBlock(fwd, xe, fy, base, zo, -1, intMat.laminate, 'top');
+  // mahogany fronts: across the main berth, facing the floor, with a hatch, a red fuel shut-off and a power socket
+  const fr = (x0, z0, x1, z1) => igrid(span(fy, base, 3).map(y => [[x0, y, -z0], [x1, y, -z1]]), intMat.wood);
+  fr(fwd, zi, fwd, zo); fr(fwd, zo, xe, zo);
+  ibox([fwd + .006, base - .012, -(zi + zo)/2], [.03, .024, zo - zi], intMat.trim);                       // edge lip
+  ibox([(fwd + xe)/2, base - .012, -zo - .006], [xe - fwd, .024, .03], intMat.trim);
+  front([fwd + .002, fy + .30, -(zi + .32)], .24, .34, [1, 0]);
+  const knob = iput(new T.SphereGeometry(.024, 14, 10), new T.MeshStandardMaterial({ color: C('#d8341e'), roughness: .4 })); knob.position.set(fwd + .02, fy + .45, -(zi + .52)); knob.scale.set(.7, 1, 1);
+  const sock = ibox([fwd + .008, fy + .16, -(zi + .08)], [.012, .09, .09], intMat.dark);
+  // vent grille in the extension's inboard face
+  const grille = (c, n) => { const g = iput(new T.CircleGeometry(.045, 24), intMat.steel); g.position.set(...c); g.lookAt(c[0] + n[0], c[1], c[2] + n[1]);
+    const d = iput(new T.RingGeometry(.012, .036, 18), intMat.dark); d.position.set(c[0] + n[0]*.002, c[1], c[2] + n[1]*.002); d.lookAt(c[0] + n[0], c[1], c[2] + n[1]); };
+  grille([(fwd + xe)/2, fy + .2, -zo + .003], [0, 1]);
+  // berth top, with the mattress: L-shaped, tufted, its edges following the hull
+  const xs = span(aft, xe, 40), oz = x => (x < fwd ? zi : zo) + .005;
+  igrid(xs.map(x => span(0, 1, 10).map(f => [x, top, -lerp(oz(x), out(x, top) - .01, f)])), intMat.cushion);
+  igrid(span(aft, fwd, 20).map(x => [[x, base, -zi - .005], [x, top - .02, -zi - .005], [x, top, -zi - .02]]), intMat.cushion);
+  igrid(span(fwd, xe, 8).map(x => [[x, base, -zo - .005], [x, top - .02, -zo - .005], [x, top, -zo - .02]]), intMat.cushion);
+  igrid(span(zi, zo, 8).map(a => [[fwd + .005, base, -a], [fwd + .005, top - .02, -a], [fwd - .01, top, -a]]), intMat.cushion);
+  igrid(xs.map(x => [[x, top, -(out(x, top) - .01)], [x, top - .02, -out(x, top)], [x, base, -out(x, base)]]), intMat.cushion);
+  // aft wall from the berth up to the ceiling, with a round vent, and the closet forward of the extension
+  const wallTo = (x, z0, z1, m = intMat.wood) => igrid(span(z0, z1, 40).map(a => [[x, base, -a], [x, Math.min(intCeil(x + .002, a), sheerY(x) - .04), -Math.min(a, out(x, intCeil(x + .002, a) - .01))]]), m);
+  wallTo(aft, zi, out(aft, top + .2));
+  igrid(span(zi, out(aft), 8).map(a => [[aft, fy, -a], [aft, base, -Math.min(a, out(aft, fy + .05))]]), intMat.wood);
+  grille([aft + .003, base + .38, -(zi + .38)], [1, 0]);
+  [xe, cl].forEach(x => igrid(span(zo, out(x), 8).map(a => [[x, fy, -a], [x, intCeil(x, a) - .002, -Math.min(a, out(x, intCeil(x, a) - .02))]]), intMat.wood));
+  igrid(span(fy, intCeil(xe, zo) - .002, 6).map(y => [[xe, y, -zo], [cl, y, -zo]]), intMat.wood);
+  front([(xe + cl)/2, fy + .95, -zo + .002], .2, 1.2, [0, 1]);
+  // overhead: mahogany faces where the ceiling steps, along the bench and its curved forward end, and under the side deck
+  const xc = span(aft, CP.fwd - .001, 60), lowY = CP.seat - .04, roofY0 = HO.roof - .05;
+  igrid(xc.map(x => [[x, lowY, -(cockpitHalf(x) + .003)], [x, intCeil(x, cockpitHalf(x) + .01) - .002, -(cockpitHalf(x) + .003)]]), intMat.wood);
+  igrid(span(zi, cockpitHalf(CP.fwd - .001), 8).map(a => [[CP.fwd + .003, lowY, -a], [CP.fwd + .003, HO.roof - .042, -a]]), intMat.wood);
+  tube(IG, xc.map(x => [x, lowY - .006, -(cockpitHalf(x) - .004)]), .009, intMat.trim, false, 6);                // rounded lip along the bench edge
+  return { aft, fwd, xe, closet: cl, base, top };
 }
 
 /* ---------- Warm cabin lights, on only when the interior is open ---------- */

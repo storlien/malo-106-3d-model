@@ -28,9 +28,13 @@ const INT = {
   // each with an angled door in its forward inboard corner
   steps: { topX: 2.32, botX: 2.76, z: 0.0, half: 0.26, treads: 4 },   // [B] companionway ladder, rising aft
   head: { aft: 1.80, fwd: 2.95, inner: 0.28, floorAft: 2.30, door: [[2.77, 0.28], [2.95, 0.90]], toilet: [2.04, 0.60], basin: [2.37, 2.90] },   // starboard aft [B][P]
-  aftCabin: { aft: 0.42, fwd: 2.37, inner: -0.27, berth: 0.40, floorFwd: 2.74, wall: -0.31, door: [[2.74, -0.31], [2.95, -0.78]] },   // port aft: berth, then a standing area [B][P]
+  aftCabin: { fwd: 2.37, inner: -0.27, berth: 0.40, floorFwd: 2.74, wall: -0.31, door: [[2.74, -0.31], [2.95, -0.78]] },   // port aft: berth, then a standing area [B][P]
 
-  aftBerth: { aft: 0.45, fwd: 2.30, inner: 0.31, top: 0.24, mattress: 0.12 },   // [B] double berth on top of the 220 l diesel tank: 0.62 m above the sole, 0.59 m sitting room under the cockpit seat
+  // [M 2026-12-13] double berth on top of the 220 l diesel tank: 0.62 m above the sole (without mattress), 1.10 m wide at its widest, where the
+  // extension meets the closet; 1.50 m long, 1.85 m with the extension along the hull. The extension ends at the closet where the brochure plan
+  // has it [B] (the hull gives 1.07-1.10 m there). The aft wall may not stand under the cockpit's open floor, so until the side benches are
+  // measured again the berth is cut short there [E].
+  aftBerth: { inner: 0.31, height: 0.62, mattress: 0.12, width: 1.10, length: 1.50, extLength: 1.85, extEnd: 2.62, extInner: 0.95, closet: 0.25 },
   // Tanks from Malö's wiring and tank drawing [B], both 220 l stainless steel [M owner]. Each tank runs from just aft of the
   // ladder towards the stern, from 0.40 m off the centreline out to the hull; its top height is solved for 220 l.
   tanks: [

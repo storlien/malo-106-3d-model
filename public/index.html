@@ -230,6 +230,9 @@ const SPEC = {
     maxHalf: 1.2,             // [P]
     tumble: 0.93,             // [P] top half-width / base half-width
     sternTumble: 0.985,       // [P] the coamings stand nearly upright at the stern, leaning in like the trunk by the companionway
+    // [M 2026-12-14] one station on the cockpit coaming, 0.95 m forward of the vertical arch's fore pipes (so x = foreLimitX + 0.95): the teak top runs
+    // from 0.83 to 1.00 m off the centreline, and the outside slopes 7 cm out to its foot on deck at 1.07. The coaming is shaped through it.
+    coaming: { x: 1.20, inner: 0.83, top: 1.00, foot: 1.07 },
     teakFrom: 2.33,            // [P] teak from the companionway forward, under the windscreen too
     band: { y0: 1.265, y1: 1.325, from: 0.24, to: 6.92 }, // [D] navy stripe
     windows: [2.539, 3.444, 5.124, 6.574], // [D] port-light centres
@@ -247,7 +250,9 @@ const SPEC = {
     capWidth: 0.20,           // [M 2026-11-25] the raised coaming is 0.20 m wide at the stern, then widens with the hull
     minCap: 0.10,             // narrowest coaming top, by the companionway
     fwd: 2.32, halfWidth: 0.90,   // [B][P] companionway bulkhead, at the aft side of the ladder; [M 2026-11-25] the cockpit is 1.80 m wide there
-    footHalf: 0.40, footFwd: 2.32,   // [P] footwell between the side benches, which run right up to the bulkhead
+    fwdCorner: [0.40, 0.20],  // [M 2026-12-13] the side benches curve in at their forward end over 0.40 m fore-and-aft (seen from the aft cabin); 0.20 m across [P]
+    footHalf: 0.30, footFwd: 2.32,   // [E 2026-12-14] footwell between the side benches, which run right up to the bulkhead. Was 0.40 [P]; the aft cabin's
+                                     // inboard wall stands at 0.31 and its berth is 1.10 m wide from there [M], so the footwell can be no wider
     sideLength: 1.20,         // [M 2026-11-25] each side bench is 1.20 m long, from the companionway aft; open floor between it and the cross bench
     // [M 2026-11-25] side benches 0.80 m above the top of the water tank under the starboard one (0.215 m, solved for 220 l), floor 0.50 m below them
     seat: 1.015, sole: 0.515,
@@ -329,7 +334,7 @@ const SPEC = {
   },
 
   solarArches: {   // DESIGN PROPOSALS in stainless steel. Check against tape measurements before fabrication.
-    panel: { length: 0.895, width: 0.580, thick: 0.030, watts: 100, kg: 4.7 }, // [M] owner's panels
+    panel: { length: 0.900, width: 0.580, thick: 0.030, watts: 100, kg: 4.7 }, // [M] owner's panels
     panelCounts: [2, 3, 4],
     panelGap: 0.015,        // [E] between neighbouring panels
     pipes: [0.025, 0.032],  // [M] pipe sizes available to the owner, outer diameter
@@ -369,16 +374,19 @@ const SPEC = {
       },
       // supporting pipes; presets combine them. Every one meets the pipes square or at 60°, so it can be built from tees and Ys:
       // knee: equilateral, 'down' along the rear pipe and the side rail from their 60° corner; side: diagonal from about 'low' up the fore pipe;
-      // stays: on the vertical arch, the cross tube over the fore pipes runs on out over the toe rail; from each end a 90° elbow turns the stay
-      // straight forward and down at 60° below level onto a 60° 'base' taken as standing level on the wide stern toe rail [E] (nothing may stand on the
-      // raised coaming round the cockpit); aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      // stays: on the vertical arch, from a base on deck 'fwd' forward of the fore pipes and 'half' off the centreline [M 2026-12-14], outboard of the
+      // raised coaming round the cockpit (nothing may stand on it), up to the fore pipe 'below' under the frame (room for the tee there) [M owner:
+      // the stays brace the fore pipes, as high as possible]; the base takes whatever slope that gives;
+      // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
+      // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
+      // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { fwd: 0.95, half: 1.20, below: 0.15 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
       // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
-      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays']]],
+      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays', 'pushpit']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays', 'pushpit']]],
     },
     backstaySlot: 0.09,     // half-width of the opening around the backstay in the split layout
     crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
@@ -814,11 +822,14 @@ const TR = SPEC.deck.toeRail;
 const sternRail = x => lerp(TR.cornerWidth, TR.endWidth, clamp((x - HO.aft)/(TR.sternCapTo - HO.aft), 0, 1));
 function houseSide(x) {
   const side = x > 5.66 ? HO.sideDeck*(1 + (x - 5.66)*.06) : HO.sideDeck, normal = Math.min(HO.maxHalf, Math.max(.05, halfB(x) - side));
-  if (x <= TR.sternCapTo) return halfB(x) - sternRail(x);
-  const end = halfB(TR.sternCapTo) - TR.endWidth;
-  return x < 4 ? Math.max(normal, lerp(end, normal, smooth(clamp((x - TR.sternCapTo)/(CP.fwd - TR.sternCapTo), 0, 1)))) : normal;
+  // along the cockpit the coaming's foot runs from the stern toe rail through the measured station to where the trunk takes over at the companionway
+  const C = HO.coaming, aft = halfB(HO.aft + 1e-3) - sternRail(HO.aft + 1e-3);
+  if (x <= C.x) return lerp(aft, C.foot, smooth(clamp((x - HO.aft)/(C.x - HO.aft), 0, 1)));
+  const fwd = Math.min(HO.maxHalf, Math.max(.05, halfB(CP.fwd) - HO.sideDeck));
+  return x < CP.fwd ? lerp(C.foot, fwd, smooth((x - C.x)/(CP.fwd - C.x))) : normal;
 }
-const tumbleAt = x => lerp(HO.sternTumble, HO.tumble, smooth(clamp((x - HO.aft)/(CP.fwd - HO.aft), 0, 1)));   // upright at the stern
+const tumbleAt = x => { const C = HO.coaming, k = C.top/C.foot;   // upright at the stern; at the measured station the top is 'top' wide over a foot at 'foot'
+  return x < C.x ? lerp(HO.sternTumble, k, smooth(clamp((x - HO.aft)/(C.x - HO.aft), 0, 1))) : lerp(k, HO.tumble, smooth(clamp((x - C.x)/(CP.fwd - C.x), 0, 1))); };
 function houseHalf(x) {
   if (x <= HO.aft || x >= HO.fwd) return 0;
   const R = HO.frontCorner; let k = 1;
@@ -837,9 +848,10 @@ const frontStations = (end, n = 48) => Array.from({ length: n + 1 }, (_, i) => e
 /* Half-width of the cockpit well. Its aft edge curves with the transom, right behind the stern toe rail. */
 const cockpitHalf = x => {
   if (x <= CP.aftRail || x >= CP.fwd) return 0;
-  const knee = CP.aftRail + CP.aftCorner, side = Math.min(lerp(CP.aftInnerHalf, CP.halfWidth, clamp((x - knee)/(CP.fwd - knee), 0, 1)), roofHalf(Math.max(x, HO.topAft + 1e-3)) - CP.minCap);
+  const knee = CP.aftRail + CP.aftCorner, C = HO.coaming, inner = x < C.x ? lerp(CP.aftInnerHalf, C.inner, clamp((x - knee)/(C.x - knee), 0, 1)) : lerp(C.inner, CP.halfWidth, clamp((x - C.x)/(CP.fwd - C.x), 0, 1));
+  const side = Math.min(inner, roofHalf(Math.max(x, HO.topAft + 1e-3)) - CP.minCap);
   const aft = Math.pow(1 - Math.pow(clamp((knee - x)/CP.aftCorner, 0, 1), 2.6), 1/2.6);
-  const r = .16, d = CP.fwd - x, fwd = d >= r ? side : side - r + Math.sqrt(Math.max(0, r*r - (r - d)*(r - d)));
+  const [L, Wc] = CP.fwdCorner, d = CP.fwd - x, fwd = d >= L ? side : side - Wc*(1 - Math.sqrt(Math.max(0, 1 - Math.pow((L - d)/L, 2))));   // elliptic forward corner
   return fwd*aft;
 };
 
@@ -1008,10 +1020,10 @@ const footAft = CP.aftRail + CP.benchDepth, sideAft = CP.fwd - CP.sideLength, be
   [1, -1].forEach(s => {
     grid(G.deck, [[[cx, CP.sole, s*ch], [cx, top(ch), s*ch]], [[cx, CP.sole, s*CP.footHalf], [cx, top(CP.footHalf), s*CP.footHalf]]], mat.gelDeck);
     grid(G.deck, [[[cx, CP.seat, s*CP.footHalf], [cx, top(CP.footHalf), s*CP.footHalf]], [[cx, CP.seat, s*Wb], [cx, top(Wb), s*Wb]]], mat.gelDeck);
-    box(G.deck, [cx - .012, (th + top(ch))/2, s*(ch + .02)], [.03, top(ch) - th, .045], mat.teakRail);          // frame sides
+    box(G.deck, [cx - .012, (th + top(ch))/2, s*(ch + .005)], [.03, top(ch) - th, .045], mat.teakRail);         // frame sides, inside the aft cabin's wall
   });
   box(G.deck, [cx, (CP.sole + th)/2, 0], [.012, th - CP.sole, ch*2], mat.gelDeck);                                    // below the sill
-  box(G.deck, [cx - .012, th + .012, 0], [.035, .03, ch*2 + .09], mat.teakRail);                                     // sill
+  box(G.deck, [cx - .012, th + .012, 0], [.035, .03, ch*2 + .05], mat.teakRail);                                     // sill
   G.companionShade = box(G.deck, [cx + .45, (th + top(0))/2, 0], [.01, top(0) - th, ch*2 + .2], mat.dark);         // the dim saloon seen through the opening
   // sliding hatch: smoked acrylic over the opening, running forward between teak rails to the instrument console
   const gEnd = SPEC.screen.base[0][0] - .06, gy = roofY((cx + gEnd)/2, 0) + .012;
@@ -1866,9 +1878,8 @@ const toeMid = x => halfB(x) - sternRail(x)/2;
    with a 90° elbow and goes straight forward and down at the base's angle to the middle of the wide stern toe rail, where its base stands level.
    Null when that lands past the wide part of the toe rail. Nothing may stand on the raised coaming round the cockpit. */
 function stayFoot(x0, yRail) {
-  const t = Math.tan(AC.strength.braces.stays.base*Math.PI/180); let x = x0 + 1;
-  for (let k = 0; k < 20; k++) x = x0 + (yRail - toeRailTop(x))/t;
-  return x <= SPEC.deck.toeRail.sternCapTo - .045 ? { x, z: toeMid(x) } : null;
+  const S = AC.strength.braces.stays, x = x0 + S.fwd, z = S.half, y = Math.max(deckY(x - .065, z), deckY(x, z));   // on top of the wide toe rail where the plate overlaps its end
+  return { x, z, y };
 }
 function pipeLayout(d, count, D, orient, o) {
   const A = rearStrut(d, count, orient), raw = panelLayout(d, count, orient), rawFwd = Math.max(...raw.map(q => q[0])), depth = rawFwd - Math.min(...raw.map(q => q[1]));
@@ -1984,7 +1995,7 @@ function buildArch(d, count, D, orient, o = {}) {
   // a chosen rear angle fixes where the pipe reaches the frame; the frame extends aft to meet it
   const strutTop = LY ? LY.rearTop : Math.min(aft, -.04);
   // a leaning fore pipe meets the side rail with a Y, which needs the rail to run on past it to the forward cross tube
-  // on the vertical arch, forward stays hang from a cross tube over the fore pipes that runs on out over the toe rail (stayFoot)
+  // on the vertical arch, forward stays brace the fore pipes from a base on deck (stayFoot)
   const stayOut = straight && (o.braces || []).includes('stays') ? stayFoot(H.topX, yRail) : null;
   // and where a panel-edge rail runs just inboard of the fore pipes, it does the side rail's work: the fore pipes meet a cross tube over them instead
   const noSide = straight && panels.some(q => [q[2], q[3]].some(z => Math.abs(z) < foreHalf && foreHalf - Math.abs(z) < .15));
@@ -2022,7 +2033,7 @@ function buildArch(d, count, D, orient, o = {}) {
   const crossHalf = x => {
     if (!straight) return frameHalf;
     const w = Math.max(.1, ...rails.filter(r => x >= Math.min(r.from, r.to) - 1e-6 && x <= Math.max(r.from, r.to) + 1e-6).map(r => Math.abs(r.z)));
-    return Math.abs(x - H.topX) < 1e-6 ? Math.max(w, foreHalf, stayOut ? stayOut.z : 0) : w;
+    return Math.abs(x - H.topX) < 1e-6 ? Math.max(w, foreHalf) : w;
   };
   crossAt.forEach(x => { const w = crossHalf(x); pipe([[x, yRail, -w], [x, yRail, w]]); });
 
@@ -2053,9 +2064,15 @@ function buildArch(d, count, D, orient, o = {}) {
   // optional supporting pipes on the straight-piped designs (46-arch-strength.js)
   if ((straight || foreStraight) && o.braces && o.braces.length) {
     const before = steelM;
-    archBraces({ list: o.braces, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
+    archBraces({ list: o.braces, pipe, footPlate, toPushpit: p => supports.push({ p: p.slice(), kind: 'pushpit' }), legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX: H.topX });
     braceM = steelM - before;
   }
+  // which supporting pipes this design can take at all: a dry run of each, so the page can grey out the ones that would add nothing
+  const braceOK = (straight || foreStraight) ? ST.braceNames.map(q => q[0]).filter(id => {
+    let n = 0; const noop = () => {};
+    archBraces({ list: [id], pipe: () => { n++; }, footPlate: noop, toPushpit: noop, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut: straight ? stayFoot(H.topX, yRail) : null, foreX: H.topX });
+    return n > 0;
+  }) : [];
 
   // panels in anodised aluminium frames
   panels.forEach(([f, a, z0, z1]) => {
@@ -2071,7 +2088,7 @@ function buildArch(d, count, D, orient, o = {}) {
   rod(extras, [railFwd, yRail, -frameHalf], [railFwd, yRail, az], .012, mat.steel);
   antenna(extras, [railFwd, yRail, az], [railFwd, yRail + .42, az]);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
-    braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [] };
+    braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [], braceOK };
 }
 
 /* ---------- Measurements ----------
@@ -2354,7 +2371,6 @@ function setArch(id, opts = {}) {
   document.getElementById('archBraceWrap').hidden = !piped;
   const preset = ST.presets.find(q => q[2].length === archState.braces.length && q[2].every(k => archState.braces.includes(k)));
   document.querySelectorAll('input[name="archBracePreset"]').forEach(el => { el.checked = preset ? el.value === preset[0] : el.value === 'custom'; });
-  document.querySelectorAll('input[name="archBrace"]').forEach(el => { el.checked = archState.braces.includes(el.value); });
   edges.forEach(e => { const el = document.querySelector(`input[name="archEdge"][value="${e}"]`); if (el) el.disabled = !anyHeight(e); });
   AC.archHeights.forEach(q => { const el = document.querySelector(`input[name="archHeight"][value="${q.id}"]`); if (el) el.disabled = piped && !feasible(o.edge, q.id); });
   document.getElementById('archForeWrap').hidden = !angled; document.getElementById('archEdgeWrap').hidden = edges.length < 2;
@@ -2364,6 +2380,8 @@ function setArch(id, opts = {}) {
     const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${o.rear}|${o.fore}|${o.edge}|${o.height}|${o.braces.join('.')}|${feet}`;
     const b = archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, o), { key }));
     b.group.visible = true; currentBuilt = b;
+    // supports this design cannot take are greyed out, not silently ignored
+    document.querySelectorAll('input[name="archBrace"]').forEach(el => { const ok = (b.braceOK || []).includes(el.value); el.disabled = !ok; el.checked = ok && archState.braces.includes(el.value); el.parentElement.title = ok ? '' : 'Not possible on this arch'; el.parentElement.style.opacity = ok ? '' : .45; });
   }
   const n = archState.sides;
   currentSide = n ? (sideBuilt[n] || (sideBuilt[n] = buildSidePanels(n))) : null;
@@ -2426,7 +2444,7 @@ const ST = AC.strength;
 /* ---------- Supporting pipes ----------
    Every brace meets the pipes at its ends square or at 60°, so it can be built from tees and Ys (fittings/) as well as welded:
    a brace across a square corner cannot, so the knee braces sit in the 60° corner between the rear pipe and the side rail. */
-function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
+function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
   const on = id => list.includes(id), at = (leg, t) => leg.base.map((v, i) => lerp(v, leg.top[i], t));
   const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map(v => v*k);
   const unit = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, ang = (a, b) => Math.acos(clamp(unit(a).reduce((s, v, i) => s + v*unit(b)[i], 0), -1, 1))*180/Math.PI;
@@ -2450,10 +2468,24 @@ function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, fram
     for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
   });
   if (on('stays') && stayOut) [1, -1].forEach(k => {
-    // from the end of the cross tube over the fore pipes, run on out over the toe rail: a 90° elbow, then straight forward and down
-    // at 60° below level onto a 60° base taken as standing level on the wide stern toe rail
-    const s = [foreX, yRail, k*stayOut.z], foot = [stayOut.x, toeRailTop(stayOut.x), k*stayOut.z];
-    pipe([s, foot]); footPlate(foot, { base: B.stays.base, level: true });
+    // from a base on deck outboard of the coaming up to the fore pipe, as high as a clamp fitting allows below the frame's tee;
+    // seen from above it runs in a little, from the stay's foot to the fore pipe
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    const s = onLeg(f, f.top[1] - B.stays.below), foot = [stayOut.x, stayOut.y, k*stayOut.z], d = sub(s, foot);
+    pipe([s, foot]); taken.push(s); footPlate(foot, { base: Math.round(Math.atan2(d[1], Math.hypot(d[0], d[2]))*180/Math.PI), level: true });
+  });
+  if (on('pushpit') && foreX != null) [1, -1].forEach(k => {
+    // from the pushpit's top rail, 'inset' along it from the corner at the split round the backstay, straight out to the fore pipe at the same height
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    let q = PP.curve[0], run = 0;
+    for (let i = 1; i < PP.curve.length && run < B.pushpit.inset; i++) { const a = PP.curve[i - 1], b = PP.curve[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = Math.min(1, (B.pushpit.inset - run)/l); q = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]; run += l; }
+    // it rises from the rail to meet the fore pipe at 'toPipe' (a Y fitting), so it holds the pipe against sideways loads; it keeps clear of the stay's clamp
+    const c = [q[0], PP.yt, k*q[1]], out = Math.hypot(f.base[0] - c[0], f.base[2] - c[2]), lean = Math.abs(unit(sub(f.top, f.base))[1]);
+    let y = PP.yt + out/Math.tan(B.pushpit.toPipe*Math.PI/180)*lean;
+    const clash = taken.filter(t => Math.abs(t[2] - k*Math.abs(t[2])) < 1e-9 && Math.abs(t[1] - y) < .15 && Math.hypot(t[0] - f.top[0], t[2] - f.top[2]) < .3);
+    if (clash.length) y = Math.min(...clash.map(t => t[1])) - .15;
+    const p = onLeg(f, Math.max(PP.yt, Math.min(y, f.top[1] - .15)));
+    pipe([c, p]); toPushpit(c); taken.push(p);
   });
   if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
     const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;
@@ -3790,9 +3822,13 @@ const INT = {
   // each with an angled door in its forward inboard corner
   steps: { topX: 2.32, botX: 2.76, z: 0.0, half: 0.26, treads: 4 },   // [B] companionway ladder, rising aft
   head: { aft: 1.80, fwd: 2.95, inner: 0.28, floorAft: 2.30, door: [[2.77, 0.28], [2.95, 0.90]], toilet: [2.04, 0.60], basin: [2.37, 2.90] },   // starboard aft [B][P]
-  aftCabin: { aft: 0.42, fwd: 2.37, inner: -0.27, berth: 0.40, floorFwd: 2.74, wall: -0.31, door: [[2.74, -0.31], [2.95, -0.78]] },   // port aft: berth, then a standing area [B][P]
+  aftCabin: { fwd: 2.37, inner: -0.27, berth: 0.40, floorFwd: 2.74, wall: -0.31, door: [[2.74, -0.31], [2.95, -0.78]] },   // port aft: berth, then a standing area [B][P]
 
-  aftBerth: { aft: 0.45, fwd: 2.30, inner: 0.31, top: 0.24, mattress: 0.12 },   // [B] double berth on top of the 220 l diesel tank: 0.62 m above the sole, 0.59 m sitting room under the cockpit seat
+  // [M 2026-12-13] double berth on top of the 220 l diesel tank: 0.62 m above the sole (without mattress), 1.10 m wide at its widest, where the
+  // extension meets the closet; 1.50 m long, 1.85 m with the extension along the hull. The extension ends at the closet where the brochure plan
+  // has it [B] (the hull gives 1.07-1.10 m there). The aft wall may not stand under the cockpit's open floor, so until the side benches are
+  // measured again the berth is cut short there [E].
+  aftBerth: { inner: 0.31, height: 0.62, mattress: 0.12, width: 1.10, length: 1.50, extLength: 1.85, extEnd: 2.62, extInner: 0.95, closet: 0.25 },
   // Tanks from Malö's wiring and tank drawing [B], both 220 l stainless steel [M owner]. Each tank runs from just aft of the
   // ladder towards the stern, from 0.40 m off the centreline out to the hull; its top height is solved for 220 l.
   tanks: [
@@ -3844,6 +3880,13 @@ const iput = (geo, m) => put(IG, geo, m, false);
 const ibox = (c, s, m) => { const b = iput(new T.BoxGeometry(s[0], s[1], s[2]), m); b.position.set(...c); return b; };
 const igrid = (rows, m, uv) => { const geo = gridGeo(rows, uv ? { uv } : undefined); return iput(geo, m); };
 
+/* Underside of what is overhead at (x, |z|): coachroof, side decks, and the cockpit's seats and floor over the aft cabins. */
+const intCeil = (x, a) => {
+  if (x >= CP.fwd && x < HO.fwd - .02 && a < houseHalf(x) - .03) return HO.roof - .04;
+  // the footwell is wider than the passage between the cabin walls; inside the cabins the side bench is overhead instead
+  if (x < CP.fwd) { if (x > footAft && (a < Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall) || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; return deckLevel(x, Math.max(a, houseHalf(x) + .01)) - .045; }   // outboard of the bench: flat, at the side deck's underside (the coaming is closed off)
+  return deckLevel(x, a) - .045;
+};
 /* Inside face of the hull lining at station x and height y. */
 const hin = (x, y) => Math.max(0, hullHalf(x, Math.min(y, sheerY(x) - .005)) - INT.lining);
 const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i/n));
@@ -3883,20 +3926,19 @@ function front(c, w, h, normal, kind = 'door') {
 
   // hull lining from the sole up to the deck, both sides
   const lx = span(.45, 8.86, 90);
-  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), sheerY(x) - .03, 8).map(y => [x, y, s*hin(x, y)])), intMat.wood));
+  const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);   // up to the side-deck ceiling, leaving no gap
+  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood));
 
   // ceiling: coachroof, side decks, and the cockpit seats and sole over the aft cabins
-  const ceilY = (x, a) => {
-    if (x >= CP.fwd && x < HO.fwd - .02 && a < houseHalf(x) - .03) return HO.roof - .04;
-    if (x < CP.fwd) { if (x > footAft && (a < CP.footHalf || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; if (a < houseHalf(x) - .03) return HO.roof - .05; }
-    return deckLevel(x, a) - .045;
+  const ceilY = intCeil;
+  const cx = [...span(.45, 8.86, 180), ...[CP.fwd, footAft, sideAft, HO.fwd - .02].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);   // stations either side of each step, so it stands vertical
+  const across = (x, w) => {                                   // each row: the same samples between the same edges, so rows line up and the steps stand vertical
+    const e = [Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall), CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].map(v => clamp(v, .006, w - .006)).sort((a, b) => a - b);
+    const bp = [0, ...e.flatMap(v => [v - .0015, v + .0015]), w], out = [];
+    for (let k = 0; k < bp.length - 1; k++) { const n = k % 2 ? 1 : 6; for (let i = 0; i < n; i++) out.push(lerp(bp[k], bp[k + 1], i/n)); }
+    return [...out, w];
   };
-  const cx = span(.45, 8.86, 180);
-  const across = (x, w) => {                                   // sample densely, and twice at each edge so the steps stand vertical
-    const edges = [CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].filter(e => e > .01 && e < w).flatMap(e => [e - .0015, e + .0015]);
-    return [...span(0, w, 30), ...edges].sort((a, b) => a - b);
-  };
-  [1, -1].forEach(s => { const g = gridGeo(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).slice(0, 36).concat(Array(Math.max(0, 36 - across(x, w).length)).fill(w)).map(a => [x, ceilY(x, a), s*a]); })); put(G.ceiling, g, intMat.headliner, false); });
+  [1, -1].forEach(s => { const g = gridGeo(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).map(a => [x, ceilY(x, a), s*a]); })); put(G.ceiling, g, intMat.headliner, false); });
   // mahogany battens along the coachroof
   [-.72, -.36, .36, .72].forEach(z => { const b = put(G.ceiling, new T.BoxGeometry(HO.fwd - CP.fwd - .5, .02, .035), intMat.trim, false); b.position.set((CP.fwd + HO.fwd)/2 - .15, HO.roof - .05, z); });
 
@@ -4035,7 +4077,7 @@ function front(c, w, h, normal, kind = 'door') {
 
 /* ---------- Head, aft cabin and engine box ---------- */
 (function aft() {
-  const H = INT.head, A = INT.aftCabin, fy = INT.aftSole, ceil = x => CP.seat - .04;
+  const H = INT.head, A = INT.aftCabin, fy = INT.aftSole, ceil = x => CP.seat - .004;   // the cabin walls stand up to the underside of the cockpit seats
   const wall = (a, b, m = intMat.wood) => igrid(span(fy, ceil(), 6).map(y => [[a[0], y, a[1]], [b[0], y, b[1]]]), m);   // straight wall, sole to ceiling
   const door = ([a, b]) => {                                     // angled door with a framed panel and a steel handle
     wall(a, b, intMat.trim); const mx = (a[0] + b[0])/2, mz = (a[1] + b[1])/2, ang = Math.atan2(b[0] - a[0], b[1] - a[1]), w = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -4054,36 +4096,59 @@ function front(c, w, h, normal, kind = 'door') {
   const basin = iput(new T.CircleGeometry(.14, 24), new T.MeshStandardMaterial({ color: C('#e8e6e0'), roughness: .2 })); basin.rotation.x = -Math.PI/2; basin.scale.set(1.5, 1, 1); basin.position.set((H.basin[0] + H.basin[1])/2, fy + .805, zi + .16);
 
   // aft cabin: the berth aft, a standing area forward of it, an inboard wall beside the ladder and an angled door
-  aftBerth();
-  wall([A.aft, A.wall], [A.door[0][0], A.wall]);
+  const B = aftBerth();
+  wall([B.aft, A.wall], [A.door[0][0], A.wall]);
   door(A.door);
 })();
 
 /* ---------- Aft cabin double berth ----------
-   From the brochure plan: a wide berth under the cockpit to port, from the stern forward to the standing area,
-   inboard edge at the cabin wall. It sits low, so there is sitting headroom under the cockpit seat. */
+   From the owner's measurements and photos (2026-12-13): a berth 0.62 m off the floor running aft under the cockpit to a mahogany
+   aft wall, its inboard edge on the cabin wall. Along the hull an extension carries it forward past the floor to a small closet,
+   where it is 1.10 m wide. A loose plate and cushion can fill the floor beside the extension. Overhead, the cockpit's side bench
+   gives the lowest ceiling (0.73 m above the berth), and curves in at its forward end; outboard of it the coaming is higher, and
+   under the side deck lower again. Returns the berth's extent. */
 function aftBerth() {
-  const B = INT.aftBerth, z0 = -B.inner, top = B.top, base = top - B.mattress, xs = span(B.aft, B.fwd, 30);
-  const out = (x, y) => Math.max(B.inner + .1, hin(x, y) - .01);
-  // mahogany platform with a front facing the standing area, and a lee board along the inboard side
-  hullBlock(B.aft, B.fwd, INT.sole, base, B.inner, -1, intMat.wood);
-  ibox([B.fwd + .012, (INT.sole + base + .04)/2, -(B.inner + out(B.fwd, base))/2], [.024, base + .04 - INT.sole, out(B.fwd, base) - B.inner], intMat.trim);
-  for (let i = 0; i < 2; i++) front([B.fwd + .026, INT.sole + .14 + i*.2, -(B.inner + .25)], .32, .15, [1, 0], 'drawer');
-  ibox([(B.aft + B.fwd)/2, base + .03, z0 - .012], [B.fwd - B.aft, .06, .024], intMat.trim);
-  // mattress: rounded edges, following the hull on its outboard side, with a seam along the middle
-  const rows = xs.map(x => { const o = out(x, top); return span(B.inner + .02, o - .02, 10).map(a => [x, top, -a]); });
-  igrid(rows, intMat.cushion);
-  igrid(xs.map(x => [[x, base, -(B.inner)], [x, top - .025, -(B.inner)], [x, top, -(B.inner + .02)]]), intMat.cushion);
-  igrid(xs.map(x => { const o = out(x, top); return [[x, top, -(o - .02)], [x, top - .025, -o], [x, base, -out(x, base)]]; }), intMat.cushion);
-  [B.aft, B.fwd].forEach((x, k) => { const o = out(x, top); igrid(span(B.inner, o, 10).map(a => [[x + (k ? .004 : -.004), base, -a], [x + (k ? .004 : -.004), top - .01, -a]]), intMat.cushion); });
-  ibox([(B.aft + B.fwd)/2, top + .002, -(B.inner + out(1.4, top))/2], [B.fwd - B.aft - .08, .004, .012], new T.MeshStandardMaterial({ color: C('#8796a0'), roughness: .9 }));
-  // two pillows at the forward end, where the headroom is
-  [.27, .62].forEach(d => { const p = iput(new T.SphereGeometry(1, 20, 12), new T.MeshStandardMaterial({ color: C('#f2f0ea'), roughness: .9 }));
-    p.scale.set(.2, .06, .26); p.position.set(B.fwd - .26, top + .05, -(B.inner + d)); });
-  // folded blanket at the foot
-  ibox([B.aft + .45, top + .025, -(B.inner + out(B.aft + .45, top))/2], [.35, .05, out(B.aft + .45, top) - B.inner - .1], new T.MeshStandardMaterial({ color: C('#23457f'), roughness: .95 }));
-  // reading lamp on the hull side
-  const lx = B.fwd - .45, ly = top + .4, lz = -(hin(lx, ly) - .03); const l = iput(new T.CylinderGeometry(.03, .045, .07, 16), intMat.brass); l.position.set(lx, ly, lz);
+  const B = INT.aftBerth, A = INT.aftCabin, base = INT.aftSole + B.height, top = base + B.mattress, zi = B.inner, zo = B.extInner;
+  const out = (x, y = base) => Math.max(zi + .1, hin(x, y) - .005);
+  const xe = B.extEnd;                                                            // forward end of the extension, at the closet
+  const aft = Math.max(xe - B.extLength, sideAft + .02), fwd = xe - (B.extLength - B.length), cl = xe + B.closet;
+  const fy = INT.aftSole;
+  // platform: the main berth, and the extension along the hull
+  hullBlock(aft, fwd, fy, base, zi, -1, intMat.laminate, 'top');
+  hullBlock(fwd, xe, fy, base, zo, -1, intMat.laminate, 'top');
+  // mahogany fronts: across the main berth, facing the floor, with a hatch, a red fuel shut-off and a power socket
+  const fr = (x0, z0, x1, z1) => igrid(span(fy, base, 3).map(y => [[x0, y, -z0], [x1, y, -z1]]), intMat.wood);
+  fr(fwd, zi, fwd, zo); fr(fwd, zo, xe, zo);
+  ibox([fwd + .006, base - .012, -(zi + zo)/2], [.03, .024, zo - zi], intMat.trim);                       // edge lip
+  ibox([(fwd + xe)/2, base - .012, -zo - .006], [xe - fwd, .024, .03], intMat.trim);
+  front([fwd + .002, fy + .30, -(zi + .32)], .24, .34, [1, 0]);
+  const knob = iput(new T.SphereGeometry(.024, 14, 10), new T.MeshStandardMaterial({ color: C('#d8341e'), roughness: .4 })); knob.position.set(fwd + .02, fy + .45, -(zi + .52)); knob.scale.set(.7, 1, 1);
+  const sock = ibox([fwd + .008, fy + .16, -(zi + .08)], [.012, .09, .09], intMat.dark);
+  // vent grille in the extension's inboard face
+  const grille = (c, n) => { const g = iput(new T.CircleGeometry(.045, 24), intMat.steel); g.position.set(...c); g.lookAt(c[0] + n[0], c[1], c[2] + n[1]);
+    const d = iput(new T.RingGeometry(.012, .036, 18), intMat.dark); d.position.set(c[0] + n[0]*.002, c[1], c[2] + n[1]*.002); d.lookAt(c[0] + n[0], c[1], c[2] + n[1]); };
+  grille([(fwd + xe)/2, fy + .2, -zo + .003], [0, 1]);
+  // berth top, with the mattress: L-shaped, tufted, its edges following the hull
+  const xs = span(aft, xe, 40), oz = x => (x < fwd ? zi : zo) + .005;
+  igrid(xs.map(x => span(0, 1, 10).map(f => [x, top, -lerp(oz(x), out(x, top) - .01, f)])), intMat.cushion);
+  igrid(span(aft, fwd, 20).map(x => [[x, base, -zi - .005], [x, top - .02, -zi - .005], [x, top, -zi - .02]]), intMat.cushion);
+  igrid(span(fwd, xe, 8).map(x => [[x, base, -zo - .005], [x, top - .02, -zo - .005], [x, top, -zo - .02]]), intMat.cushion);
+  igrid(span(zi, zo, 8).map(a => [[fwd + .005, base, -a], [fwd + .005, top - .02, -a], [fwd - .01, top, -a]]), intMat.cushion);
+  igrid(xs.map(x => [[x, top, -(out(x, top) - .01)], [x, top - .02, -out(x, top)], [x, base, -out(x, base)]]), intMat.cushion);
+  // aft wall from the berth up to the ceiling, with a round vent, and the closet forward of the extension
+  const wallTo = (x, z0, z1, m = intMat.wood) => igrid(span(z0, z1, 40).map(a => [[x, base, -a], [x, Math.min(intCeil(x + .002, a), sheerY(x) - .04), -Math.min(a, out(x, intCeil(x + .002, a) - .01))]]), m);
+  wallTo(aft, zi, out(aft, top + .2));
+  igrid(span(zi, out(aft), 8).map(a => [[aft, fy, -a], [aft, base, -Math.min(a, out(aft, fy + .05))]]), intMat.wood);
+  grille([aft + .003, base + .38, -(zi + .38)], [1, 0]);
+  [xe, cl].forEach(x => igrid(span(zo, out(x), 8).map(a => [[x, fy, -a], [x, intCeil(x, a) - .002, -Math.min(a, out(x, intCeil(x, a) - .02))]]), intMat.wood));
+  igrid(span(fy, intCeil(xe, zo) - .002, 6).map(y => [[xe, y, -zo], [cl, y, -zo]]), intMat.wood);
+  front([(xe + cl)/2, fy + .95, -zo + .002], .2, 1.2, [0, 1]);
+  // overhead: mahogany faces where the ceiling steps, along the bench and its curved forward end, and under the side deck
+  const xc = span(aft, CP.fwd - .001, 60), lowY = CP.seat - .04, roofY0 = HO.roof - .05;
+  igrid(xc.map(x => [[x, lowY, -(cockpitHalf(x) + .003)], [x, intCeil(x, cockpitHalf(x) + .01) - .002, -(cockpitHalf(x) + .003)]]), intMat.wood);
+  igrid(span(zi, cockpitHalf(CP.fwd - .001), 8).map(a => [[CP.fwd + .003, lowY, -a], [CP.fwd + .003, HO.roof - .042, -a]]), intMat.wood);
+  tube(IG, xc.map(x => [x, lowY - .006, -(cockpitHalf(x) - .004)]), .009, intMat.trim, false, 6);                // rounded lip along the bench edge
+  return { aft, fwd, xe, closet: cl, base, top };
 }
 
 /* ---------- Warm cabin lights, on only when the interior is open ---------- */
@@ -4225,6 +4290,7 @@ INT.tankReport = [];
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
     ['forward', 'Forward cabin', eye(6.55, s0 + h, 0, -Math.PI/2, 1.3)],
     ['aftCabin', 'Aft cabin and galley', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: -.5, th: -.6, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
+    ['aftBerth', 'Aft cabin, from the door', eye(2.32, s0 + 1.10, -.58, Math.PI/2, 1.22)],
     ['head', 'Head and navigation', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: .5, th: -2.5, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
   ];
   let on = false, saved = null, place = 'cutaway';

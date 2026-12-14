@@ -6,7 +6,7 @@ const ST = AC.strength;
 /* ---------- Supporting pipes ----------
    Every brace meets the pipes at its ends square or at 60°, so it can be built from tees and Ys (fittings/) as well as welded:
    a brace across a square corner cannot, so the knee braces sit in the 60° corner between the rear pipe and the side rail. */
-function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
+function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut, foreX }) {
   const on = id => list.includes(id), at = (leg, t) => leg.base.map((v, i) => lerp(v, leg.top[i], t));
   const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map(v => v*k);
   const unit = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, ang = (a, b) => Math.acos(clamp(unit(a).reduce((s, v, i) => s + v*unit(b)[i], 0), -1, 1))*180/Math.PI;
@@ -30,10 +30,24 @@ function archBraces({ list, pipe, footPlate, legs, yRail, railFwd, railAft, fram
     for (let k = 0; k < n; k++) { const y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1)); pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
   });
   if (on('stays') && stayOut) [1, -1].forEach(k => {
-    // from the end of the cross tube over the fore pipes, run on out over the toe rail: a 90° elbow, then straight forward and down
-    // at 60° below level onto a 60° base taken as standing level on the wide stern toe rail
-    const s = [foreX, yRail, k*stayOut.z], foot = [stayOut.x, toeRailTop(stayOut.x), k*stayOut.z];
-    pipe([s, foot]); footPlate(foot, { base: B.stays.base, level: true });
+    // from a base on deck outboard of the coaming up to the fore pipe, as high as a clamp fitting allows below the frame's tee;
+    // seen from above it runs in a little, from the stay's foot to the fore pipe
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    const s = onLeg(f, f.top[1] - B.stays.below), foot = [stayOut.x, stayOut.y, k*stayOut.z], d = sub(s, foot);
+    pipe([s, foot]); taken.push(s); footPlate(foot, { base: Math.round(Math.atan2(d[1], Math.hypot(d[0], d[2]))*180/Math.PI), level: true });
+  });
+  if (on('pushpit') && foreX != null) [1, -1].forEach(k => {
+    // from the pushpit's top rail, 'inset' along it from the corner at the split round the backstay, straight out to the fore pipe at the same height
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    let q = PP.curve[0], run = 0;
+    for (let i = 1; i < PP.curve.length && run < B.pushpit.inset; i++) { const a = PP.curve[i - 1], b = PP.curve[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = Math.min(1, (B.pushpit.inset - run)/l); q = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]; run += l; }
+    // it rises from the rail to meet the fore pipe at 'toPipe' (a Y fitting), so it holds the pipe against sideways loads; it keeps clear of the stay's clamp
+    const c = [q[0], PP.yt, k*q[1]], out = Math.hypot(f.base[0] - c[0], f.base[2] - c[2]), lean = Math.abs(unit(sub(f.top, f.base))[1]);
+    let y = PP.yt + out/Math.tan(B.pushpit.toPipe*Math.PI/180)*lean;
+    const clash = taken.filter(t => Math.abs(t[2] - k*Math.abs(t[2])) < 1e-9 && Math.abs(t[1] - y) < .15 && Math.hypot(t[0] - f.top[0], t[2] - f.top[2]) < .3);
+    if (clash.length) y = Math.min(...clash.map(t => t[1])) - .15;
+    const p = onLeg(f, Math.max(PP.yt, Math.min(y, f.top[1] - .15)));
+    pipe([c, p]); toPushpit(c); taken.push(p);
   });
   if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
     const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;

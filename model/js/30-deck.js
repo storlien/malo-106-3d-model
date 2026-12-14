@@ -8,11 +8,14 @@ const TR = SPEC.deck.toeRail;
 const sternRail = x => lerp(TR.cornerWidth, TR.endWidth, clamp((x - HO.aft)/(TR.sternCapTo - HO.aft), 0, 1));
 function houseSide(x) {
   const side = x > 5.66 ? HO.sideDeck*(1 + (x - 5.66)*.06) : HO.sideDeck, normal = Math.min(HO.maxHalf, Math.max(.05, halfB(x) - side));
-  if (x <= TR.sternCapTo) return halfB(x) - sternRail(x);
-  const end = halfB(TR.sternCapTo) - TR.endWidth;
-  return x < 4 ? Math.max(normal, lerp(end, normal, smooth(clamp((x - TR.sternCapTo)/(CP.fwd - TR.sternCapTo), 0, 1)))) : normal;
+  // along the cockpit the coaming's foot runs from the stern toe rail through the measured station to where the trunk takes over at the companionway
+  const C = HO.coaming, aft = halfB(HO.aft + 1e-3) - sternRail(HO.aft + 1e-3);
+  if (x <= C.x) return lerp(aft, C.foot, smooth(clamp((x - HO.aft)/(C.x - HO.aft), 0, 1)));
+  const fwd = Math.min(HO.maxHalf, Math.max(.05, halfB(CP.fwd) - HO.sideDeck));
+  return x < CP.fwd ? lerp(C.foot, fwd, smooth((x - C.x)/(CP.fwd - C.x))) : normal;
 }
-const tumbleAt = x => lerp(HO.sternTumble, HO.tumble, smooth(clamp((x - HO.aft)/(CP.fwd - HO.aft), 0, 1)));   // upright at the stern
+const tumbleAt = x => { const C = HO.coaming, k = C.top/C.foot;   // upright at the stern; at the measured station the top is 'top' wide over a foot at 'foot'
+  return x < C.x ? lerp(HO.sternTumble, k, smooth(clamp((x - HO.aft)/(C.x - HO.aft), 0, 1))) : lerp(k, HO.tumble, smooth(clamp((x - C.x)/(CP.fwd - C.x), 0, 1))); };
 function houseHalf(x) {
   if (x <= HO.aft || x >= HO.fwd) return 0;
   const R = HO.frontCorner; let k = 1;
@@ -31,9 +34,10 @@ const frontStations = (end, n = 48) => Array.from({ length: n + 1 }, (_, i) => e
 /* Half-width of the cockpit well. Its aft edge curves with the transom, right behind the stern toe rail. */
 const cockpitHalf = x => {
   if (x <= CP.aftRail || x >= CP.fwd) return 0;
-  const knee = CP.aftRail + CP.aftCorner, side = Math.min(lerp(CP.aftInnerHalf, CP.halfWidth, clamp((x - knee)/(CP.fwd - knee), 0, 1)), roofHalf(Math.max(x, HO.topAft + 1e-3)) - CP.minCap);
+  const knee = CP.aftRail + CP.aftCorner, C = HO.coaming, inner = x < C.x ? lerp(CP.aftInnerHalf, C.inner, clamp((x - knee)/(C.x - knee), 0, 1)) : lerp(C.inner, CP.halfWidth, clamp((x - C.x)/(CP.fwd - C.x), 0, 1));
+  const side = Math.min(inner, roofHalf(Math.max(x, HO.topAft + 1e-3)) - CP.minCap);
   const aft = Math.pow(1 - Math.pow(clamp((knee - x)/CP.aftCorner, 0, 1), 2.6), 1/2.6);
-  const r = .16, d = CP.fwd - x, fwd = d >= r ? side : side - r + Math.sqrt(Math.max(0, r*r - (r - d)*(r - d)));
+  const [L, Wc] = CP.fwdCorner, d = CP.fwd - x, fwd = d >= L ? side : side - Wc*(1 - Math.sqrt(Math.max(0, 1 - Math.pow((L - d)/L, 2))));   // elliptic forward corner
   return fwd*aft;
 };
 
@@ -202,10 +206,10 @@ const footAft = CP.aftRail + CP.benchDepth, sideAft = CP.fwd - CP.sideLength, be
   [1, -1].forEach(s => {
     grid(G.deck, [[[cx, CP.sole, s*ch], [cx, top(ch), s*ch]], [[cx, CP.sole, s*CP.footHalf], [cx, top(CP.footHalf), s*CP.footHalf]]], mat.gelDeck);
     grid(G.deck, [[[cx, CP.seat, s*CP.footHalf], [cx, top(CP.footHalf), s*CP.footHalf]], [[cx, CP.seat, s*Wb], [cx, top(Wb), s*Wb]]], mat.gelDeck);
-    box(G.deck, [cx - .012, (th + top(ch))/2, s*(ch + .02)], [.03, top(ch) - th, .045], mat.teakRail);          // frame sides
+    box(G.deck, [cx - .012, (th + top(ch))/2, s*(ch + .005)], [.03, top(ch) - th, .045], mat.teakRail);         // frame sides, inside the aft cabin's wall
   });
   box(G.deck, [cx, (CP.sole + th)/2, 0], [.012, th - CP.sole, ch*2], mat.gelDeck);                                    // below the sill
-  box(G.deck, [cx - .012, th + .012, 0], [.035, .03, ch*2 + .09], mat.teakRail);                                     // sill
+  box(G.deck, [cx - .012, th + .012, 0], [.035, .03, ch*2 + .05], mat.teakRail);                                     // sill
   G.companionShade = box(G.deck, [cx + .45, (th + top(0))/2, 0], [.01, top(0) - th, ch*2 + .2], mat.dark);         // the dim saloon seen through the opening
   // sliding hatch: smoked acrylic over the opening, running forward between teak rails to the instrument console
   const gEnd = SPEC.screen.base[0][0] - .06, gy = roofY((cx + gEnd)/2, 0) + .012;

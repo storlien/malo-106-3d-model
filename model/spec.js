@@ -119,6 +119,9 @@ const SPEC = {
     maxHalf: 1.2,             // [P]
     tumble: 0.93,             // [P] top half-width / base half-width
     sternTumble: 0.985,       // [P] the coamings stand nearly upright at the stern, leaning in like the trunk by the companionway
+    // [M 2026-12-14] one station on the cockpit coaming, 0.95 m forward of the vertical arch's fore pipes (so x = foreLimitX + 0.95): the teak top runs
+    // from 0.83 to 1.00 m off the centreline, and the outside slopes 7 cm out to its foot on deck at 1.07. The coaming is shaped through it.
+    coaming: { x: 1.20, inner: 0.83, top: 1.00, foot: 1.07 },
     teakFrom: 2.33,            // [P] teak from the companionway forward, under the windscreen too
     band: { y0: 1.265, y1: 1.325, from: 0.24, to: 6.92 }, // [D] navy stripe
     windows: [2.539, 3.444, 5.124, 6.574], // [D] port-light centres
@@ -136,7 +139,9 @@ const SPEC = {
     capWidth: 0.20,           // [M 2026-11-25] the raised coaming is 0.20 m wide at the stern, then widens with the hull
     minCap: 0.10,             // narrowest coaming top, by the companionway
     fwd: 2.32, halfWidth: 0.90,   // [B][P] companionway bulkhead, at the aft side of the ladder; [M 2026-11-25] the cockpit is 1.80 m wide there
-    footHalf: 0.40, footFwd: 2.32,   // [P] footwell between the side benches, which run right up to the bulkhead
+    fwdCorner: [0.40, 0.20],  // [M 2026-12-13] the side benches curve in at their forward end over 0.40 m fore-and-aft (seen from the aft cabin); 0.20 m across [P]
+    footHalf: 0.30, footFwd: 2.32,   // [E 2026-12-14] footwell between the side benches, which run right up to the bulkhead. Was 0.40 [P]; the aft cabin's
+                                     // inboard wall stands at 0.31 and its berth is 1.10 m wide from there [M], so the footwell can be no wider
     sideLength: 1.20,         // [M 2026-11-25] each side bench is 1.20 m long, from the companionway aft; open floor between it and the cross bench
     // [M 2026-11-25] side benches 0.80 m above the top of the water tank under the starboard one (0.215 m, solved for 220 l), floor 0.50 m below them
     seat: 1.015, sole: 0.515,
@@ -218,7 +223,7 @@ const SPEC = {
   },
 
   solarArches: {   // DESIGN PROPOSALS in stainless steel. Check against tape measurements before fabrication.
-    panel: { length: 0.895, width: 0.580, thick: 0.030, watts: 100, kg: 4.7 }, // [M] owner's panels
+    panel: { length: 0.900, width: 0.580, thick: 0.030, watts: 100, kg: 4.7 }, // [M] owner's panels
     panelCounts: [2, 3, 4],
     panelGap: 0.015,        // [E] between neighbouring panels
     pipes: [0.025, 0.032],  // [M] pipe sizes available to the owner, outer diameter
@@ -258,16 +263,19 @@ const SPEC = {
       },
       // supporting pipes; presets combine them. Every one meets the pipes square or at 60°, so it can be built from tees and Ys:
       // knee: equilateral, 'down' along the rear pipe and the side rail from their 60° corner; side: diagonal from about 'low' up the fore pipe;
-      // stays: on the vertical arch, the cross tube over the fore pipes runs on out over the toe rail; from each end a 90° elbow turns the stay
-      // straight forward and down at 60° below level onto a 60° 'base' taken as standing level on the wide stern toe rail [E] (nothing may stand on the
-      // raised coaming round the cockpit); aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      // stays: on the vertical arch, from a base on deck 'fwd' forward of the fore pipes and 'half' off the centreline [M 2026-12-14], outboard of the
+      // raised coaming round the cockpit (nothing may stand on it), up to the fore pipe 'below' under the frame (room for the tee there) [M owner:
+      // the stays brace the fore pipes, as high as possible]; the base takes whatever slope that gives;
+      // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
+      // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
+      // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { fwd: 0.95, half: 1.20, below: 0.15 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
       // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
-      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays']]],
+      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays', 'pushpit']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays', 'pushpit']]],
     },
     backstaySlot: 0.09,     // half-width of the opening around the backstay in the split layout
     crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
