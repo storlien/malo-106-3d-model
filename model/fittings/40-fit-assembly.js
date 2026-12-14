@@ -222,7 +222,7 @@ function fitAssemble(members, supports, size, opt = {}) {
       const eyeL = fitV(eye, 'length')*FIT_MM, pin = eyeL - .007, sock = fitV(eye, 'sock')*FIT_MM, w = fa.cross(u, t);
       place.push({ kind: 'jaw', f: jaw, R: fitRot([1, 0, 0], [0, -1, 0], t, u), origin: n.p, node: n },
         { kind: 'eye', f: eye, R: fitRot([-1, 0, 0], [0, 0, 1], d, w), origin: fa.add(P, fa.mul(d, pin)), node: n, arm: r });
-      r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock));
+      r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.railPin = { H: n.p.slice(), P, axis: fa.norm(w), jaw, eye, size: n.plate.railSize };
       notes.push({ kind: 'rail', node: n, p: n.p, text: `A pipe meets the ${n.plate.surface} on a ${n.plate.railSize} mm jaw slide and eye end, free to take any angle (${where(n.p)})` });
       return;
     }
@@ -285,8 +285,9 @@ function fitAssemble(members, supports, size, opt = {}) {
       place.push(J, Y);
       r.fit = Y; r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.pinned = { host: h, at: sj, H, P, axis: fa.norm(w), jaw, eye, moved: fa.ang(fa.sub(far, n.p), d) };
       if (r.size !== size) notes.push({ kind: 'mixed', node: n, p: n.p, text: `A ${r.size} mm pipe meets a ${size} mm tube at ${fa.ang(h.dir, r.dir).toFixed(0)}°, pinned on with a ${size} mm jaw slide and a ${r.size} mm eye end (${where(n.p)})` });
-      // a strut from a base or a rail, pinned at its top, is a two-force strut and does its job pinned (a forward stay); any other pinned pipe can swing
-      else if (r.piece.ends[1 - r.k].node.plate) notes.push({ kind: 'strut', node: n, p: n.p, text: `A strut meets the tube at ${fa.ang(h.dir, r.dir).toFixed(0)}° on a jaw slide and eye end, pinned, as a strut from a base should be (${where(n.p)})` });
+      // a pipe whose other end is held (a base, a rail, or a joint with other pipes) is a strut and does its job pinned (a forward stay, a
+      // rear diagonal); only a pipe pinned here with an open end beyond can swing
+      else if (r.piece.ends[1 - r.k].node.plate || r.piece.ends[1 - r.k].node.arms.length > 1) notes.push({ kind: 'strut', node: n, p: n.p, text: `A strut meets the tube at ${fa.ang(h.dir, r.dir).toFixed(0)}° on a jaw slide and eye end, pinned, as a strut held at its other end can be (${where(n.p)})` });
       else issues.push({ kind: 'jaw', node: n, p: n.p, text: `A pipe at ${fa.ang(h.dir, r.dir).toFixed(0)}° to the tube it meets, where no tee or Y fits, is pinned on with a jaw slide and eye end, which can swing (${where(n.p)})` });
     });
   });
@@ -307,7 +308,8 @@ function fitAssemble(members, supports, size, opt = {}) {
     inner.forEach(n => {
       const d = fa.sub(on(n.p), n.p); if (fa.dist(d, [0, 0, 0]) < 1e-5) return;
       place.forEach(pl => { if (pl.node === n) { pl.origin = fa.add(pl.origin, d); if (pl.H) pl.H = fa.add(pl.H, d); } });
-      n.arms.forEach(r => { if (own.has(r)) return; if (r.endAt) r.endAt = fa.add(r.endAt, d); if (r.joinAt) r.joinAt = fa.add(r.joinAt, d); });
+      n.arms.forEach(r => { if (own.has(r)) return; if (r.endAt) r.endAt = fa.add(r.endAt, d); if (r.joinAt) r.joinAt = fa.add(r.joinAt, d);
+        if (r.pinned) { r.pinned.P = fa.add(r.pinned.P, d); r.pinned.H = own.has(r.pinned.host) ? on(fa.add(r.pinned.H, d)) : fa.add(r.pinned.H, d); } });
     });
     m.pieces.forEach(pc => pc.ends.forEach(e => { if (e.endAt) e.endAt = on(e.endAt); if (e.joinAt) e.joinAt = on(e.joinAt); e.dir = fa.mul(u, e.k ? -1 : 1); }));
   });
@@ -441,6 +443,11 @@ function fitFrame(asm, b) {
     if (a.pinned) {   // jaw slide clamped on the tube (its set screw), its body out to the pin, and the eye end turning on the pin
       const q = a.pinned; members.push([q.H.slice(), q.P.slice()]); memberD.push(q.host.size*FIT_MM);
       add(q.H, q.host.dir, 'pass', q.jaw, 1, q.host.size);
+      add(q.P, a.dir, 'end', q.eye, 1, a.size, { pin: true, axis: q.axis, hold: G.pin, holdT: Infinity });
+      return;
+    }
+    if (a.railPin) {   // on the pushpit: the jaw slide is fixed to the rail (the support), its body out to the pin, the eye end turning on the pin
+      const q = a.railPin; members.push([q.H.slice(), q.P.slice()]); memberD.push(q.size*FIT_MM);
       add(q.P, a.dir, 'end', q.eye, 1, a.size, { pin: true, axis: q.axis, hold: G.pin, holdT: Infinity });
       return;
     }

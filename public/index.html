@@ -383,18 +383,21 @@ const SPEC = {
       // the fore pipes; at 60° they land nearer, depending on the arch height;
       // stays45 / stays30: [M owner 2026-12-14] 25 mm stays from bases 'fwd' (0.95 m) forward of the fore pipes at 45° or 30°, the angles 25 mm
       // bases are sold at; they meet the fore pipe where that angle takes them, on a 32 mm jaw slide and 25 mm eye end;
+      // rungs: the top one 'below' under the frame, lowered 7.5 cm at the owner's wish [M owner 2026-12-14]; every rung keeps 'pushpit' (centre to
+      // centre) from the pushpit's rails, which pass right under them by the fore pipes; two rungs sit where the middle and top of three would;
       // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
       // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
       // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, aftDiag: { at: 0.55 }, rungs: { above: 0.25, below: 0.275, pushpit: 0.07, gap: 0.12 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['aftDiag', 'Rear diagonals'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
       // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
-      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays', 'pushpit']], ['bluewater', 'Bluewater', ['knee', 'aftBar', 'stays', 'pushpit']]],
+      presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays', 'pushpit']], ['bluewater', 'Bluewater', ['knee', 'aftDiag', 'stays', 'pushpit']]],
     },
     backstaySlot: 0.09,     // half-width of the opening around the backstay in the split layout
+    jawLead: 0.06,          // [E] the same where a smaller rear pipe is pinned to the rail with a jaw slide (29 mm wide) and the end cross tube's fitting
     crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
     warnGap: 0.05,          // clearances below this are flagged as tight
     contactGap: 0.01,       // clearances below this are treated as contact
@@ -1944,15 +1947,15 @@ function rearFoot(A, s, feet) {
   return { f: at.map((v, i) => v + n[i]*F.pad), at, kind: 'transom', normal: n, F };
 }
 /* The rear pipe's slope from level, degrees, when it stands in a base (feet set). On a wedge pad it is the wedge's slope. On the flat pad it is the
-   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless tees and Ys of its own size have to meet it at 60°:
-   the rail it stands under; or when knee braces, level rungs or side diagonals have to meet it at 60° (in any size).
-   Then it is 60° and the pad tilts by the few degrees between. */
+   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless it is the frame's own size and stands under a
+   rail, which meets it with a 60° Y: then it is 60° and the pad tilts by the few degrees between. The supporting pipes never change it: they
+   meet the pipe where it is, with a jaw slide where no tee or Y takes the angle. */
 function rearSlope(d, feet, D, braces = [], count = 3, orient = 'across') {
   const F = AC.rearFeet.find(q => q.id === feet); if (!F) return null;
   if (F.slope) return F.slope;
   const size = F.size || D, same = Math.abs(size - D) < 1e-6;
   const A = rearStrut(d, count, orient);
-  if (same && A.onRail || braces.some(k => k.startsWith('rungs') || k === 'side' || k === 'knee')) return 60;
+  if (same && A.onRail) return 60;
   const n = transomNormal(A.footY, A.footHalf), R = Math.hypot(n[0], n[1]), phi = Math.atan2(n[1], -n[0]);
   return (phi + Math.acos(Math.sin(F.base*Math.PI/180)/R))*180/Math.PI;   // u = (-cos e, sin e, 0) with u·n = sin(base)
 }
@@ -2010,7 +2013,9 @@ function buildArch(d, count, D, orient, o = {}) {
   // the rear pipes stand inboard of the side rails (the transom is narrower than the toe rail where the fore pipes stand).
   // Under a rail they meet it with a Y, so the rails run on past them to the aft cross tube; otherwise they meet a cross tube square, whatever
   // their slope: the aft one, or on the vertical arch one under the panels where the panels reach more than 15 cm further aft
-  const railAft = A.onRail ? Math.min(aft, strutTop - AC.crossLead) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
+  // (a rear pipe of a smaller size than the frame is pinned on with a jaw slide instead, which needs only 'jawLead')
+  const RF = AC.rearFeet.find(q => q.id === o.feet), pinnedRear = RF && RF.size && Math.abs(RF.size - D) > 1e-6;
+  const railAft = A.onRail ? Math.min(aft, strutTop - (pinnedRear ? AC.jawLead : AC.crossLead)) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
   // each rail runs under the panels it carries; the outer pair also ties the hoop to the struts
   const rails = [];
   panels.forEach(([f, a, z0, z1]) => [z0, z1].forEach(z => {
@@ -2073,10 +2078,13 @@ function buildArch(d, count, D, orient, o = {}) {
     braceM = steelM - before;
   }
   // which supporting pipes this design can take at all: a dry run of each, so the page can grey out the ones that would add nothing
+  // (with the other supports chosen, since they take room on the pipes: a choice that would add nothing beside them greys out too)
   const braceOK = (straight || foreStraight) ? ST.braceNames.map(q => q[0]).filter(id => {
-    let n = 0; const noop = () => {};
-    archBraces({ list: [id], pipe: () => { n++; }, footPlate: noop, toPushpit: noop, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut: straight ? stayFoot(H.topX, yRail) : null, foreX: H.topX });
-    return n > 0;
+    const noop = () => {}, count = list => { let n = 0;
+      archBraces({ list, pipe: () => { n++; }, footPlate: noop, toPushpit: noop, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut: straight ? stayFoot(H.topX, yRail) : null, foreX: H.topX });
+      return n; };
+    const others = (o.braces || []).filter(k => k !== id && braceGroup(k) !== braceGroup(id));
+    return count([...others, id]) > count(others);
   }) : [];
 
   // panels in anodised aluminium frames
@@ -2300,7 +2308,8 @@ function measureSides(sb, b) {
 /* ---------- Selection and page panel ---------- */
 const archBuilt = {}, sideBuilt = {};
 const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
-const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off', feet: null };
+// the arch the page opens with: the owner's choice [M owner 2026-12-14] (built from fittings, 50-fit-arch.js)
+const archState = { design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -2477,7 +2486,7 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
   // On each fore pipe the pushpit support comes first (the pushpit fixes where it meets the pipe at its Y's angle), then the stay as high as
   // it can go clear of it, then the rungs clear of both: every joint on a pipe keeps 15 cm from the next, room for its fitting
   const onPipe = (l, p) => { const u = unit(sub(l.top, l.base)), w = sub(p, l.base), t = w.reduce((q, v, i) => q + v*u[i], 0); return Math.hypot(...w.map((v, i) => v - u[i]*t)) < .03; };
-  const busy = (l, y) => taken.filter(t => onPipe(l, t) && Math.abs(t[1] - y) < .15);
+  const busy = (l, y, gap = .15) => taken.filter(t => onPipe(l, t) && Math.abs(t[1] - y) < gap), stayAt = {};
   const pushpit = () => { if (on('pushpit') && foreX != null) [1, -1].forEach(k => {
     // from the pushpit's top rail, 'inset' along it from the corner at the split round the backstay, rising to the fore pipe at 'toPipe' (a Y
     // fitting), so it holds the pipe against sideways loads. At the pushpit a jaw slide takes it at any angle
@@ -2503,7 +2512,7 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
       const tn = Math.tan(fixedStay*Math.PI/180), x = f.base[0] + B.stays.fwd, foot = [x, Math.max(deckY(x - .065, stayOut.z), deckY(x, stayOut.z)), k*stayOut.z];   // on top of the wide toe rail where the plate overlaps its end
       let y = foot[1] + .5; for (let i = 0; i < 8; i++) { const s = onLeg(f, y); y = foot[1] + Math.hypot(s[0] - foot[0], s[2] - foot[2])*tn; }
       if (y > f.top[1] - B.stays.below || y < f.base[1] + .2 || busy(f, y).length) return;
-      const s = onLeg(f, y); pipe([s, foot], 12, B.stays.small); taken.push(s); footPlate(foot, { base: fixedStay, level: true, size: B.stays.small });
+      const s = onLeg(f, y); pipe([s, foot], 12, B.stays.small); taken.push(s); stayAt[k] = y; footPlate(foot, { base: fixedStay, level: true, size: B.stays.small });
       return;
     }
     let y = f.top[1] - B.stays.below;
@@ -2512,20 +2521,45 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
     let x = s[0] + .8, fy = deckY(x, stayOut.z);
     for (let i = 0; i < 8; i++) { const D = (s[1] - fy)/tn; x = s[0] + Math.sqrt(Math.max(0, D*D - dz*dz)); fy = deckY(x, stayOut.z); }
     const foot = [x, fy, k*stayOut.z];
-    pipe([s, foot]); taken.push(s); footPlate(foot, { base: B.stays.base, level: true });
+    pipe([s, foot]); taken.push(s); stayAt[k] = y; footPlate(foot, { base: B.stays.base, level: true });
   }); };
   if (fixedStay) { stays(); pushpit(); } else { pushpit(); stays(); }
   const rungs = list.find(id => id.startsWith('rungs')), rungY = [];
-  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, evenly up the legs, clear of the joints already there
+  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, clear of the joints already there
     const kneeY = on('knee') ? r.top[1] - B.knee.down*Math.abs(unit(sub(r.top, r.base))[1]) - .12 : Infinity;   // the top rung stays under the knee
-    const n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = Math.min(yRail - B.rungs.below, kneeY);
-    const free = y => !busy(f, y).length && !busy(r, y).length;
-    for (let k = 0; k < n; k++) {
-      let y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1));
-      for (let d = 0; d < .6 && !free(y); d += .01) { if (y + d <= y1 && free(y + d)) { y += d; break; } if (y - d >= y0 && free(y - d)) { y -= d; break; } }
-      if (!free(y)) continue;
-      pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y));
+    const sd = Math.sign(f.base[2]), n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, lo = Math.max(f.base[1], r.base[1]) + .15;
+    // the top rung just under the forward stay's clamp [M owner 2026-12-14], or 'below' under the frame without stays
+    // (a stay meeting the pipe low, below the pushpit's top rail, leaves the rungs above it as without stays)
+    const y1 = Math.min(stayAt[sd] != null && stayAt[sd] > PP.yt + .1 ? stayAt[sd] - B.rungs.gap : yRail - B.rungs.below, kneeY);
+    // clear of the pushpit too: its top and middle rails and its sloped fore leg, which pass close under the rungs by the fore pipe
+    const yl = lerp(PP.railTop, PP.yt, .52), ppTubes = [PP.curve.map(q => [q[0], PP.yt, sd*q[1]]), PP.curve.map(q => [q[0], yl, sd*q[1]]), [PP.leg(sd, 0), PP.leg(sd, 1)]];
+    const segDist = (a, b, p) => { const d = sub(b, a), L2 = d.reduce((q, v) => q + v*v, 0), t = clamp(d.reduce((q, v, i) => q + v*(p[i] - a[i]), 0)/L2, 0, 1); return Math.hypot(...p.map((v, i) => v - a[i] - d[i]*t)); };
+    const clearPP = y => { const a = onLeg(f, y), b = onLeg(r, y); return ppTubes.every(line => line.every((p, i) => i === 0 || Math.min(segDist(a, b, p), segDist(p, line[i - 1], a), segDist(p, line[i - 1], b)) >= B.rungs.pushpit)); };
+    // every joint on a pipe keeps 'gap' from the next: room for a 69 mm tee beside a 76 mm Y or a 29 mm jaw slide
+    const free = y => !busy(f, y, B.rungs.gap).length && !busy(r, y, B.rungs.gap).length && clearPP(y);
+    const near = (y, top) => { for (let d = 0; d < 1.2; d += .005) { if (y - d >= lo && free(y - d)) return y - d; if (d && y + d <= top && free(y + d)) return y + d; } return null; };
+    const mark = taken.length, ys = [];
+    // the top rung first, from there down; then the others evenly between the lowest and the top: two rungs sit where the middle and top of three would
+    const top = near(y1, y1); if (top == null) return;
+    ys.push(top); taken.push(onLeg(f, top), onLeg(r, top));
+    const below = n === 2 ? [(y0 + top)/2] : [...Array(n - 1)].map((_, k) => lerp(y0, top, k/(n - 1)));
+    for (const t of below) { const y = near(t, top); if (y == null) break; ys.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
+    if (ys.length < n) { taken.length = mark; return; }   // all the rungs asked for, or none: the choice greys out where they do not fit
+    ys.forEach(y => { pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); });
+  });
+  if (on('aftDiag')) [1, -1].forEach(k => {           // rear diagonals: from each rear pipe up and in to the aft cross tube, meeting it at 60° (a Y);
+    // in the frame's size; it meets the rear pipe at about 30°, which no tee or Y has, so a jaw slide and eye end pin it there: a strut.
+    // 'at' of the way up the rear pipe, or the nearest point clear of other joints
+    const r = legs.find(l => l.kind === 'rear' && l.s === k); if (!r) return;
+    const zs = rails.map(q => q.z), clearZ = z => zs.every(q => Math.abs(q - z) > .1);
+    let best = null;
+    for (let i = 0; i <= 400; i++) {
+      const t = .25 + .65*i/400, p = at(r, t), dx = railAft - p[0], dy = yRail - p[1]; if (dy < .25) continue;
+      const z = p[2] - k*Math.sqrt((dx*dx + dy*dy)/3), q = [railAft, yRail, z], d = sub(q, p);
+      if (k*z < .12 || !clearZ(z) || near(p) || near(q)) continue;
+      const score = Math.abs(t - B.aftDiag.at); if (!best || score < best.score) best = { p, q, score };
     }
+    if (best) { pipe([best.p, best.q]); taken.push(best.p, best.q); }
   });
   if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
     const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;
@@ -5867,7 +5901,7 @@ function fitAssemble(members, supports, size, opt = {}) {
       const eyeL = fitV(eye, 'length')*FIT_MM, pin = eyeL - .007, sock = fitV(eye, 'sock')*FIT_MM, w = fa.cross(u, t);
       place.push({ kind: 'jaw', f: jaw, R: fitRot([1, 0, 0], [0, -1, 0], t, u), origin: n.p, node: n },
         { kind: 'eye', f: eye, R: fitRot([-1, 0, 0], [0, 0, 1], d, w), origin: fa.add(P, fa.mul(d, pin)), node: n, arm: r });
-      r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock));
+      r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.railPin = { H: n.p.slice(), P, axis: fa.norm(w), jaw, eye, size: n.plate.railSize };
       notes.push({ kind: 'rail', node: n, p: n.p, text: `A pipe meets the ${n.plate.surface} on a ${n.plate.railSize} mm jaw slide and eye end, free to take any angle (${where(n.p)})` });
       return;
     }
@@ -5930,8 +5964,9 @@ function fitAssemble(members, supports, size, opt = {}) {
       place.push(J, Y);
       r.fit = Y; r.dir = d; r.joinAt = P; r.endAt = fa.add(P, fa.mul(d, pin - sock)); r.pinned = { host: h, at: sj, H, P, axis: fa.norm(w), jaw, eye, moved: fa.ang(fa.sub(far, n.p), d) };
       if (r.size !== size) notes.push({ kind: 'mixed', node: n, p: n.p, text: `A ${r.size} mm pipe meets a ${size} mm tube at ${fa.ang(h.dir, r.dir).toFixed(0)}°, pinned on with a ${size} mm jaw slide and a ${r.size} mm eye end (${where(n.p)})` });
-      // a strut from a base or a rail, pinned at its top, is a two-force strut and does its job pinned (a forward stay); any other pinned pipe can swing
-      else if (r.piece.ends[1 - r.k].node.plate) notes.push({ kind: 'strut', node: n, p: n.p, text: `A strut meets the tube at ${fa.ang(h.dir, r.dir).toFixed(0)}° on a jaw slide and eye end, pinned, as a strut from a base should be (${where(n.p)})` });
+      // a pipe whose other end is held (a base, a rail, or a joint with other pipes) is a strut and does its job pinned (a forward stay, a
+      // rear diagonal); only a pipe pinned here with an open end beyond can swing
+      else if (r.piece.ends[1 - r.k].node.plate || r.piece.ends[1 - r.k].node.arms.length > 1) notes.push({ kind: 'strut', node: n, p: n.p, text: `A strut meets the tube at ${fa.ang(h.dir, r.dir).toFixed(0)}° on a jaw slide and eye end, pinned, as a strut held at its other end can be (${where(n.p)})` });
       else issues.push({ kind: 'jaw', node: n, p: n.p, text: `A pipe at ${fa.ang(h.dir, r.dir).toFixed(0)}° to the tube it meets, where no tee or Y fits, is pinned on with a jaw slide and eye end, which can swing (${where(n.p)})` });
     });
   });
@@ -5952,7 +5987,8 @@ function fitAssemble(members, supports, size, opt = {}) {
     inner.forEach(n => {
       const d = fa.sub(on(n.p), n.p); if (fa.dist(d, [0, 0, 0]) < 1e-5) return;
       place.forEach(pl => { if (pl.node === n) { pl.origin = fa.add(pl.origin, d); if (pl.H) pl.H = fa.add(pl.H, d); } });
-      n.arms.forEach(r => { if (own.has(r)) return; if (r.endAt) r.endAt = fa.add(r.endAt, d); if (r.joinAt) r.joinAt = fa.add(r.joinAt, d); });
+      n.arms.forEach(r => { if (own.has(r)) return; if (r.endAt) r.endAt = fa.add(r.endAt, d); if (r.joinAt) r.joinAt = fa.add(r.joinAt, d);
+        if (r.pinned) { r.pinned.P = fa.add(r.pinned.P, d); r.pinned.H = own.has(r.pinned.host) ? on(fa.add(r.pinned.H, d)) : fa.add(r.pinned.H, d); } });
     });
     m.pieces.forEach(pc => pc.ends.forEach(e => { if (e.endAt) e.endAt = on(e.endAt); if (e.joinAt) e.joinAt = on(e.joinAt); e.dir = fa.mul(u, e.k ? -1 : 1); }));
   });
@@ -6089,6 +6125,11 @@ function fitFrame(asm, b) {
       add(q.P, a.dir, 'end', q.eye, 1, a.size, { pin: true, axis: q.axis, hold: G.pin, holdT: Infinity });
       return;
     }
+    if (a.railPin) {   // on the pushpit: the jaw slide is fixed to the rail (the support), its body out to the pin, the eye end turning on the pin
+      const q = a.railPin; members.push([q.H.slice(), q.P.slice()]); memberD.push(q.size*FIT_MM);
+      add(q.P, a.dir, 'end', q.eye, 1, a.size, { pin: true, axis: q.axis, hold: G.pin, holdT: Infinity });
+      return;
+    }
     if (a.free || !a.fit || a.fit.kind !== 'fitting' && !a.inline) return;
     if (a.inline) { add(a.joinAt, a.dir, 'end', a.fit.f, 1, a.size); add(a.joinAt, a.inline.host.dir, 'pass', a.fit.f, 2, a.inline.host.size); return; }
     if (a.pass) { if (a.pair && !done.has(a.pair)) { done.add(a); add(a.joinAt, a.dir, 'pass', a.fit.f, 2, a.size); } return; }
@@ -6157,11 +6198,11 @@ if (typeof module !== 'undefined') module.exports = { FIT_ASM, fitAssemble, fitF
    "Build with: Fittings" in the Solar arch panel takes the arch as designed (every pipe, brace and foot) and builds it
    from catalogued fittings and tubes no longer than FIT_ASM.maxTube (40-fit-assembly.js): the fittings and tubes in 3D,
    red spheres where something does not fit, and the parts list, cut list and stock bars in the panel.
-   Add &build=fittings to a link to open it that way. Its strength is worked out as built: set screws that slip, and bolts where they must not. */
+   The page opens built from fittings; add &build=welded to a link to open it welded. Its strength is worked out as built: set screws that slip, and bolts where they must not. */
 (function fittingsArch() {
   if (typeof archHooks === 'undefined') return;
   const h0 = new URLSearchParams(archHash0.slice(1));
-  let build = h0.get('build') === 'fittings' ? 'fittings' : 'welded';
+  let build = h0.get('build') === 'welded' ? 'welded' : 'fittings';   // built from fittings unless a link asks for welded
   // how the rear pipes stand on the transom, built from fittings (AC.rearFeet in spec.js)
   let feet = AC.rearFeet.some(q => q.id === h0.get('feet')) ? h0.get('feet') : AC.rearFeet[0].id;
 
@@ -6291,7 +6332,7 @@ if (typeof module !== 'undefined') module.exports = { FIT_ASM, fitAssemble, fitF
       document.getElementById('archStressWrap').hidden = !can; fitStress(b, can ? archState.stress : 'off');
       try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '') + `&build=fittings&feet=${feet}`); } catch (e) { /* file:// */ }
     }
-    if (build !== 'fittings') try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '')); } catch (e) { /* file:// */ }
+    if (build !== 'fittings') try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '') + '&build=welded'); } catch (e) { /* file:// */ }
     const A = window.alizee; if (A) { A.renderer.shadowMap.needsUpdate = true; if (kick) A.wake(); }
   }
   archHooks.push(b => update(b));

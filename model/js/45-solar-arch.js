@@ -118,15 +118,15 @@ function rearFoot(A, s, feet) {
   return { f: at.map((v, i) => v + n[i]*F.pad), at, kind: 'transom', normal: n, F };
 }
 /* The rear pipe's slope from level, degrees, when it stands in a base (feet set). On a wedge pad it is the wedge's slope. On the flat pad it is the
-   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless tees and Ys of its own size have to meet it at 60°:
-   the rail it stands under; or when knee braces, level rungs or side diagonals have to meet it at 60° (in any size).
-   Then it is 60° and the pad tilts by the few degrees between. */
+   slope at which a pipe in a fore-and-aft plane meets the transom at the base's angle, unless it is the frame's own size and stands under a
+   rail, which meets it with a 60° Y: then it is 60° and the pad tilts by the few degrees between. The supporting pipes never change it: they
+   meet the pipe where it is, with a jaw slide where no tee or Y takes the angle. */
 function rearSlope(d, feet, D, braces = [], count = 3, orient = 'across') {
   const F = AC.rearFeet.find(q => q.id === feet); if (!F) return null;
   if (F.slope) return F.slope;
   const size = F.size || D, same = Math.abs(size - D) < 1e-6;
   const A = rearStrut(d, count, orient);
-  if (same && A.onRail || braces.some(k => k.startsWith('rungs') || k === 'side' || k === 'knee')) return 60;
+  if (same && A.onRail) return 60;
   const n = transomNormal(A.footY, A.footHalf), R = Math.hypot(n[0], n[1]), phi = Math.atan2(n[1], -n[0]);
   return (phi + Math.acos(Math.sin(F.base*Math.PI/180)/R))*180/Math.PI;   // u = (-cos e, sin e, 0) with u·n = sin(base)
 }
@@ -184,7 +184,9 @@ function buildArch(d, count, D, orient, o = {}) {
   // the rear pipes stand inboard of the side rails (the transom is narrower than the toe rail where the fore pipes stand).
   // Under a rail they meet it with a Y, so the rails run on past them to the aft cross tube; otherwise they meet a cross tube square, whatever
   // their slope: the aft one, or on the vertical arch one under the panels where the panels reach more than 15 cm further aft
-  const railAft = A.onRail ? Math.min(aft, strutTop - AC.crossLead) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
+  // (a rear pipe of a smaller size than the frame is pinned on with a jaw slide instead, which needs only 'jawLead')
+  const RF = AC.rearFeet.find(q => q.id === o.feet), pinnedRear = RF && RF.size && Math.abs(RF.size - D) > 1e-6;
+  const railAft = A.onRail ? Math.min(aft, strutTop - (pinnedRear ? AC.jawLead : AC.crossLead)) : straight && aft > strutTop - .15 ? strutTop : Math.min(aft, strutTop);
   // each rail runs under the panels it carries; the outer pair also ties the hoop to the struts
   const rails = [];
   panels.forEach(([f, a, z0, z1]) => [z0, z1].forEach(z => {
@@ -247,10 +249,13 @@ function buildArch(d, count, D, orient, o = {}) {
     braceM = steelM - before;
   }
   // which supporting pipes this design can take at all: a dry run of each, so the page can grey out the ones that would add nothing
+  // (with the other supports chosen, since they take room on the pipes: a choice that would add nothing beside them greys out too)
   const braceOK = (straight || foreStraight) ? ST.braceNames.map(q => q[0]).filter(id => {
-    let n = 0; const noop = () => {};
-    archBraces({ list: [id], pipe: () => { n++; }, footPlate: noop, toPushpit: noop, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut: straight ? stayFoot(H.topX, yRail) : null, foreX: H.topX });
-    return n > 0;
+    const noop = () => {}, count = list => { let n = 0;
+      archBraces({ list, pipe: () => { n++; }, footPlate: noop, toPushpit: noop, legs, yRail, railFwd, railAft, frameHalf, crossAt, rails, stayOut: straight ? stayFoot(H.topX, yRail) : null, foreX: H.topX });
+      return n; };
+    const others = (o.braces || []).filter(k => k !== id && braceGroup(k) !== braceGroup(id));
+    return count([...others, id]) > count(others);
   }) : [];
 
   // panels in anodised aluminium frames
@@ -474,7 +479,8 @@ function measureSides(sb, b) {
 /* ---------- Selection and page panel ---------- */
 const archBuilt = {}, sideBuilt = {};
 const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
-const archState = { design: AC.designs[0].id, panels: 3, pipe: AC.pipes[1], orient: 'across', sides: 0, rear: 60, height: 'highest', fore: AC.foreAngles[0], edge: 'rear', braces: [], stress: 'off', feet: null };
+// the arch the page opens with: the owner's choice [M owner 2026-12-14] (built from fittings, 50-fit-arch.js)
+const archState = { design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });

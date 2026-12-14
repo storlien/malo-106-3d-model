@@ -2,11 +2,11 @@
    "Build with: Fittings" in the Solar arch panel takes the arch as designed (every pipe, brace and foot) and builds it
    from catalogued fittings and tubes no longer than FIT_ASM.maxTube (40-fit-assembly.js): the fittings and tubes in 3D,
    red spheres where something does not fit, and the parts list, cut list and stock bars in the panel.
-   Add &build=fittings to a link to open it that way. Its strength is worked out as built: set screws that slip, and bolts where they must not. */
+   The page opens built from fittings; add &build=welded to a link to open it welded. Its strength is worked out as built: set screws that slip, and bolts where they must not. */
 (function fittingsArch() {
   if (typeof archHooks === 'undefined') return;
   const h0 = new URLSearchParams(archHash0.slice(1));
-  let build = h0.get('build') === 'fittings' ? 'fittings' : 'welded';
+  let build = h0.get('build') === 'welded' ? 'welded' : 'fittings';   // built from fittings unless a link asks for welded
   // how the rear pipes stand on the transom, built from fittings (AC.rearFeet in spec.js)
   let feet = AC.rearFeet.some(q => q.id === h0.get('feet')) ? h0.get('feet') : AC.rearFeet[0].id;
 
@@ -136,7 +136,7 @@
       document.getElementById('archStressWrap').hidden = !can; fitStress(b, can ? archState.stress : 'off');
       try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '') + `&build=fittings&feet=${feet}`); } catch (e) { /* file:// */ }
     }
-    if (build !== 'fittings') try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '')); } catch (e) { /* file:// */ }
+    if (build !== 'fittings') try { history.replaceState(null, '', location.hash.replace(/&(build|feet)=[a-z]+/g, '') + '&build=welded'); } catch (e) { /* file:// */ }
     const A = window.alizee; if (A) { A.renderer.shadowMap.needsUpdate = true; if (kick) A.wake(); }
   }
   archHooks.push(b => update(b));

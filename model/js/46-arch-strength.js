@@ -26,7 +26,7 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
   // On each fore pipe the pushpit support comes first (the pushpit fixes where it meets the pipe at its Y's angle), then the stay as high as
   // it can go clear of it, then the rungs clear of both: every joint on a pipe keeps 15 cm from the next, room for its fitting
   const onPipe = (l, p) => { const u = unit(sub(l.top, l.base)), w = sub(p, l.base), t = w.reduce((q, v, i) => q + v*u[i], 0); return Math.hypot(...w.map((v, i) => v - u[i]*t)) < .03; };
-  const busy = (l, y) => taken.filter(t => onPipe(l, t) && Math.abs(t[1] - y) < .15);
+  const busy = (l, y, gap = .15) => taken.filter(t => onPipe(l, t) && Math.abs(t[1] - y) < gap), stayAt = {};
   const pushpit = () => { if (on('pushpit') && foreX != null) [1, -1].forEach(k => {
     // from the pushpit's top rail, 'inset' along it from the corner at the split round the backstay, rising to the fore pipe at 'toPipe' (a Y
     // fitting), so it holds the pipe against sideways loads. At the pushpit a jaw slide takes it at any angle
@@ -52,7 +52,7 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
       const tn = Math.tan(fixedStay*Math.PI/180), x = f.base[0] + B.stays.fwd, foot = [x, Math.max(deckY(x - .065, stayOut.z), deckY(x, stayOut.z)), k*stayOut.z];   // on top of the wide toe rail where the plate overlaps its end
       let y = foot[1] + .5; for (let i = 0; i < 8; i++) { const s = onLeg(f, y); y = foot[1] + Math.hypot(s[0] - foot[0], s[2] - foot[2])*tn; }
       if (y > f.top[1] - B.stays.below || y < f.base[1] + .2 || busy(f, y).length) return;
-      const s = onLeg(f, y); pipe([s, foot], 12, B.stays.small); taken.push(s); footPlate(foot, { base: fixedStay, level: true, size: B.stays.small });
+      const s = onLeg(f, y); pipe([s, foot], 12, B.stays.small); taken.push(s); stayAt[k] = y; footPlate(foot, { base: fixedStay, level: true, size: B.stays.small });
       return;
     }
     let y = f.top[1] - B.stays.below;
@@ -61,20 +61,45 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
     let x = s[0] + .8, fy = deckY(x, stayOut.z);
     for (let i = 0; i < 8; i++) { const D = (s[1] - fy)/tn; x = s[0] + Math.sqrt(Math.max(0, D*D - dz*dz)); fy = deckY(x, stayOut.z); }
     const foot = [x, fy, k*stayOut.z];
-    pipe([s, foot]); taken.push(s); footPlate(foot, { base: B.stays.base, level: true });
+    pipe([s, foot]); taken.push(s); stayAt[k] = y; footPlate(foot, { base: B.stays.base, level: true });
   }); };
   if (fixedStay) { stays(); pushpit(); } else { pushpit(); stays(); }
   const rungs = list.find(id => id.startsWith('rungs')), rungY = [];
-  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, evenly up the legs, clear of the joints already there
+  if (rungs) pairs.forEach(([f, r]) => {                 // level pipes between the fore and rear pipe on each side, clear of the joints already there
     const kneeY = on('knee') ? r.top[1] - B.knee.down*Math.abs(unit(sub(r.top, r.base))[1]) - .12 : Infinity;   // the top rung stays under the knee
-    const n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, y1 = Math.min(yRail - B.rungs.below, kneeY);
-    const free = y => !busy(f, y).length && !busy(r, y).length;
-    for (let k = 0; k < n; k++) {
-      let y = n === 1 ? y0 : lerp(y0, y1, k/(n - 1));
-      for (let d = 0; d < .6 && !free(y); d += .01) { if (y + d <= y1 && free(y + d)) { y += d; break; } if (y - d >= y0 && free(y - d)) { y -= d; break; } }
-      if (!free(y)) continue;
-      pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); taken.push(onLeg(f, y), onLeg(r, y));
+    const sd = Math.sign(f.base[2]), n = +rungs.slice(5), y0 = Math.max(f.base[1], r.base[1]) + B.rungs.above, lo = Math.max(f.base[1], r.base[1]) + .15;
+    // the top rung just under the forward stay's clamp [M owner 2026-12-14], or 'below' under the frame without stays
+    // (a stay meeting the pipe low, below the pushpit's top rail, leaves the rungs above it as without stays)
+    const y1 = Math.min(stayAt[sd] != null && stayAt[sd] > PP.yt + .1 ? stayAt[sd] - B.rungs.gap : yRail - B.rungs.below, kneeY);
+    // clear of the pushpit too: its top and middle rails and its sloped fore leg, which pass close under the rungs by the fore pipe
+    const yl = lerp(PP.railTop, PP.yt, .52), ppTubes = [PP.curve.map(q => [q[0], PP.yt, sd*q[1]]), PP.curve.map(q => [q[0], yl, sd*q[1]]), [PP.leg(sd, 0), PP.leg(sd, 1)]];
+    const segDist = (a, b, p) => { const d = sub(b, a), L2 = d.reduce((q, v) => q + v*v, 0), t = clamp(d.reduce((q, v, i) => q + v*(p[i] - a[i]), 0)/L2, 0, 1); return Math.hypot(...p.map((v, i) => v - a[i] - d[i]*t)); };
+    const clearPP = y => { const a = onLeg(f, y), b = onLeg(r, y); return ppTubes.every(line => line.every((p, i) => i === 0 || Math.min(segDist(a, b, p), segDist(p, line[i - 1], a), segDist(p, line[i - 1], b)) >= B.rungs.pushpit)); };
+    // every joint on a pipe keeps 'gap' from the next: room for a 69 mm tee beside a 76 mm Y or a 29 mm jaw slide
+    const free = y => !busy(f, y, B.rungs.gap).length && !busy(r, y, B.rungs.gap).length && clearPP(y);
+    const near = (y, top) => { for (let d = 0; d < 1.2; d += .005) { if (y - d >= lo && free(y - d)) return y - d; if (d && y + d <= top && free(y + d)) return y + d; } return null; };
+    const mark = taken.length, ys = [];
+    // the top rung first, from there down; then the others evenly between the lowest and the top: two rungs sit where the middle and top of three would
+    const top = near(y1, y1); if (top == null) return;
+    ys.push(top); taken.push(onLeg(f, top), onLeg(r, top));
+    const below = n === 2 ? [(y0 + top)/2] : [...Array(n - 1)].map((_, k) => lerp(y0, top, k/(n - 1)));
+    for (const t of below) { const y = near(t, top); if (y == null) break; ys.push(y); taken.push(onLeg(f, y), onLeg(r, y)); }
+    if (ys.length < n) { taken.length = mark; return; }   // all the rungs asked for, or none: the choice greys out where they do not fit
+    ys.forEach(y => { pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); });
+  });
+  if (on('aftDiag')) [1, -1].forEach(k => {           // rear diagonals: from each rear pipe up and in to the aft cross tube, meeting it at 60° (a Y);
+    // in the frame's size; it meets the rear pipe at about 30°, which no tee or Y has, so a jaw slide and eye end pin it there: a strut.
+    // 'at' of the way up the rear pipe, or the nearest point clear of other joints
+    const r = legs.find(l => l.kind === 'rear' && l.s === k); if (!r) return;
+    const zs = rails.map(q => q.z), clearZ = z => zs.every(q => Math.abs(q - z) > .1);
+    let best = null;
+    for (let i = 0; i <= 400; i++) {
+      const t = .25 + .65*i/400, p = at(r, t), dx = railAft - p[0], dy = yRail - p[1]; if (dy < .25) continue;
+      const z = p[2] - k*Math.sqrt((dx*dx + dy*dy)/3), q = [railAft, yRail, z], d = sub(q, p);
+      if (k*z < .12 || !clearZ(z) || near(p) || near(q)) continue;
+      const score = Math.abs(t - B.aftDiag.at); if (!best || score < best.score) best = { p, q, score };
     }
+    if (best) { pipe([best.p, best.q]); taken.push(best.p, best.q); }
   });
   if (on('aftBar')) {                                    // rear truss: a bar between the rear pipes above head height, and a post from its middle to the middle of the aft cross tube, square to both
     const rl = [1, -1].map(s => legs.find(l => l.kind === 'rear' && l.s === s)), L = Math.hypot(...sub(rl[0].top, rl[0].base)), knee = 1 - B.knee.down/L;
