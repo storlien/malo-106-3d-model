@@ -266,11 +266,8 @@ function buildArch(d, count, D, orient, o = {}) {
     face.rotation.x = -Math.PI/2; face.position.set(xc, panelY + AC.panel.thick/2 + .001, zc);
   });
 
-  // ensign under the panels, antenna on the forward port corner
+  // ensign under the panels; nothing stands above them [M owner 2026-12-14: no antenna on the arch]
   ensign(extras, AC.ensign.base, AC.ensign.tip);
-  const az = -frameHalf - .04;
-  rod(extras, [railFwd, yRail, -frameHalf], [railFwd, yRail, az], .012, mat.steel);
-  antenna(extras, [railFwd, yRail, az], [railFwd, yRail + .42, az]);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
     braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [], braceOK };
 }

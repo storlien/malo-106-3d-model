@@ -87,6 +87,20 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
     if (ys.length < n) { taken.length = mark; return; }   // all the rungs asked for, or none: the choice greys out where they do not fit
     ys.forEach(y => { pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); });
   });
+  if (on('foreDiag') && foreX != null && crossAt.some(x => Math.abs(x - foreX) < .01)) [1, -1].forEach(k => {
+    // fore diagonals: from each vertical fore pipe up and in to the cross tube over the fore pipes, meeting it at 60° (a Y); they brace the
+    // arch sideways on its own, as the rear diagonals do at the aft end. They meet the fore pipe at 30°, which no tee or Y has: a jaw slide
+    // and eye end pin them there, a strut. Reaching 'in' towards the centreline, or the nearest point clear of the other joints
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    const zs = rails.map(q => q.z), clearZ = z => zs.every(q => Math.abs(q - z) > .1);
+    let best = null;
+    for (let y = yRail - .25; y > f.base[1] + .3; y -= .005) {
+      const p = onLeg(f, y), dz = (yRail - y)/Math.sqrt(3), z = p[2] - k*dz, q = [foreX, yRail, z];
+      if (k*z < .12 || !clearZ(z) || busy(f, y, B.rungs.gap).length || near(q)) continue;
+      const score = Math.abs(dz - B.foreDiag.in); if (!best || score < best.score) best = { p, q, score };
+    }
+    if (best) { pipe([best.p, best.q]); taken.push(best.p, best.q); }
+  });
   if (on('aftDiag')) [1, -1].forEach(k => {           // rear diagonals: from each rear pipe up and in to the aft cross tube, meeting it at 60° (a Y);
     // in the frame's size; it meets the rear pipe at about 30°, which no tee or Y has, so a jaw slide and eye end pin it there: a strut.
     // 'at' of the way up the rear pipe, or the nearest point clear of other joints
@@ -350,10 +364,11 @@ function archStrength(b) {
   const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], D: e.D, avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
   // sway: 1 kN at the top corner, and natural frequencies by Rayleigh's method
   const push = evaluate(add(new Float64Array(N), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, 1000])).u, cn = near(b.railFwd, b.yRail, b.frameHalf);
+  const pushFore = evaluate(add(new Float64Array(N), cn, [1000, 0, 0])).u;   // and fore and aft
   const freq = (ax, az) => { const u = solve(inertia(ax, 0, az)); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const d = ax ? u[i*6] : u[i*6 + 2]; s1 += mass[i]*d; s2 += mass[i]*d*d; } return Math.sqrt(9.81*Math.abs(s1)/s2)/(2*Math.PI); };
   const gov = out.reduce((a, c) => c.util > a.util ? c : a, out[0]);
   return b.strength = {
-    cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000,
+    cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000, swayFore: Math.abs(pushFore[cn*6])*1000,
     freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: b.braceKg || 0,
     sockets: sockets.map((q, k) => Object.assign({}, q, sockMax[k], { ends: undefined, link: undefined })),
     stressMap: elements, footF: Math.max(...out.map(c => c.foot))/1000, footM: Math.max(...out.map(c => c.footM))/1000, nodes: n, elements: els.length, section: { D, t },
@@ -368,7 +383,8 @@ function strengthRows(s) {
   return [
     ...s.cases.map(c => [c.name, `${pc(c.util)} (${num(c.stress, 0)} MPa)`, cls(c.util)]),
     ['Everyday rolling, stress range', `${num(s.fatigueRange, 0)} MPa of ${ST.fatigueRange}`, cls(s.fatigueUtil)],
-    ['Sway at a corner under 1 kN', `${num(s.sway, 0)} mm`, s.sway > ST.swayLimit ? 'warn' : ''],
+    ['Sway at a corner under 1 kN, athwartships', `${num(s.sway, 0)} mm`, s.sway > ST.swayLimit ? 'warn' : ''],
+    ['Sway at a corner under 1 kN, fore and aft', `${num(s.swayFore, 0)} mm`, s.swayFore > ST.swayLimit ? 'warn' : ''],
     ['Sway frequency, athwartships', `${num(s.freqSide, 1)} Hz`, s.freqSide < ST.minFreq ? 'warn' : ''],
     ['Sway frequency, fore and aft', `${num(s.freqFore, 1)} Hz`, s.freqFore < ST.minFreq ? 'warn' : ''],
     ['Largest foot load', `${num(s.footF, 1)} kN, ${num(s.footM, 2)} kN·m`],

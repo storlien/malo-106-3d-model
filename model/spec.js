@@ -255,7 +255,7 @@ const SPEC = {
       fatigueRange: 40,                      // MPa stress range for welded tube joints over millions of rolls (about FAT 40)
       colourScale: { avg: 0.6, max: 1.0 },  // stress colours: deep red at this share of the allowed stress
       panelFrame: 0.6,                       // panel end frames (aluminium, bolted) as a fraction of the pipe's bending stiffness
-      warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, antenna, ensign
+      warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, ensign (kept at 4 kg though the antenna is off the arch)
       cases: {
         knock: { side: 2.0, down: 0.5 },     // sea trial: knocked down past 90° by a breaking crest (1 g from gravity, ~1 g from the snap roll)
         slam: { down: 3.0, side: 0.5 },      // falling off a wave
@@ -277,8 +277,8 @@ const SPEC = {
       // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
       // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
       // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, aftDiag: { at: 0.55 }, rungs: { above: 0.25, below: 0.275, pushpit: 0.07, gap: 0.12 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['aftDiag', 'Rear diagonals'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, aftDiag: { at: 0.55 }, foreDiag: { in: 0.45 }, rungs: { above: 0.25, below: 0.275, pushpit: 0.07, gap: 0.12 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['aftDiag', 'Rear diagonals'], ['foreDiag', 'Fore diagonals'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.

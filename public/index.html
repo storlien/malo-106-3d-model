@@ -366,7 +366,7 @@ const SPEC = {
       fatigueRange: 40,                      // MPa stress range for welded tube joints over millions of rolls (about FAT 40)
       colourScale: { avg: 0.6, max: 1.0 },  // stress colours: deep red at this share of the allowed stress
       panelFrame: 0.6,                       // panel end frames (aluminium, bolted) as a fraction of the pipe's bending stiffness
-      warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, antenna, ensign
+      warnUtil: 0.8, swayLimit: 15, minFreq: 4, element: 0.2, extraKg: 4,   // extraKg: cables, ensign (kept at 4 kg though the antenna is off the arch)
       cases: {
         knock: { side: 2.0, down: 0.5 },     // sea trial: knocked down past 90° by a breaking crest (1 g from gravity, ~1 g from the snap roll)
         slam: { down: 3.0, side: 0.5 },      // falling off a wave
@@ -388,8 +388,8 @@ const SPEC = {
       // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
       // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
       // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, aftDiag: { at: 0.55 }, rungs: { above: 0.25, below: 0.275, pushpit: 0.07, gap: 0.12 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['aftDiag', 'Rear diagonals'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, aftDiag: { at: 0.55 }, foreDiag: { in: 0.45 }, rungs: { above: 0.25, below: 0.275, pushpit: 0.07, gap: 0.12 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['aftDiag', 'Rear diagonals'], ['foreDiag', 'Fore diagonals'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
@@ -2095,11 +2095,8 @@ function buildArch(d, count, D, orient, o = {}) {
     face.rotation.x = -Math.PI/2; face.position.set(xc, panelY + AC.panel.thick/2 + .001, zc);
   });
 
-  // ensign under the panels, antenna on the forward port corner
+  // ensign under the panels; nothing stands above them [M owner 2026-12-14: no antenna on the arch]
   ensign(extras, AC.ensign.base, AC.ensign.tip);
-  const az = -frameHalf - .04;
-  rod(extras, [railFwd, yRail, -frameHalf], [railFwd, yRail, az], .012, mat.steel);
-  antenna(extras, [railFwd, yRail, az], [railFwd, yRail + .42, az]);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
     braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [], braceOK };
 }
@@ -2547,6 +2544,20 @@ function archBraces({ list, pipe, footPlate, toPushpit, legs, yRail, railFwd, ra
     if (ys.length < n) { taken.length = mark; return; }   // all the rungs asked for, or none: the choice greys out where they do not fit
     ys.forEach(y => { pipe([onLeg(f, y), onLeg(r, y)]); rungY.push(y); });
   });
+  if (on('foreDiag') && foreX != null && crossAt.some(x => Math.abs(x - foreX) < .01)) [1, -1].forEach(k => {
+    // fore diagonals: from each vertical fore pipe up and in to the cross tube over the fore pipes, meeting it at 60° (a Y); they brace the
+    // arch sideways on its own, as the rear diagonals do at the aft end. They meet the fore pipe at 30°, which no tee or Y has: a jaw slide
+    // and eye end pin them there, a strut. Reaching 'in' towards the centreline, or the nearest point clear of the other joints
+    const f = legs.find(l => l.kind === 'fore' && l.s === k); if (!f) return;
+    const zs = rails.map(q => q.z), clearZ = z => zs.every(q => Math.abs(q - z) > .1);
+    let best = null;
+    for (let y = yRail - .25; y > f.base[1] + .3; y -= .005) {
+      const p = onLeg(f, y), dz = (yRail - y)/Math.sqrt(3), z = p[2] - k*dz, q = [foreX, yRail, z];
+      if (k*z < .12 || !clearZ(z) || busy(f, y, B.rungs.gap).length || near(q)) continue;
+      const score = Math.abs(dz - B.foreDiag.in); if (!best || score < best.score) best = { p, q, score };
+    }
+    if (best) { pipe([best.p, best.q]); taken.push(best.p, best.q); }
+  });
   if (on('aftDiag')) [1, -1].forEach(k => {           // rear diagonals: from each rear pipe up and in to the aft cross tube, meeting it at 60° (a Y);
     // in the frame's size; it meets the rear pipe at about 30°, which no tee or Y has, so a jaw slide and eye end pin it there: a strut.
     // 'at' of the way up the rear pipe, or the nearest point clear of other joints
@@ -2810,10 +2821,11 @@ function archStrength(b) {
   const elements = Ts.map((e, k) => e.steel ? { a: nodes[e.i], b: nodes[e.j], D: e.D, avg: perCase.reduce((a, c) => a + c[k], 0)/perCase.length, max: Math.max(...perCase.map(c => c[k])) } : null).filter(Boolean);
   // sway: 1 kN at the top corner, and natural frequencies by Rayleigh's method
   const push = evaluate(add(new Float64Array(N), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, 1000])).u, cn = near(b.railFwd, b.yRail, b.frameHalf);
+  const pushFore = evaluate(add(new Float64Array(N), cn, [1000, 0, 0])).u;   // and fore and aft
   const freq = (ax, az) => { const u = solve(inertia(ax, 0, az)); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const d = ax ? u[i*6] : u[i*6 + 2]; s1 += mass[i]*d; s2 += mass[i]*d*d; } return Math.sqrt(9.81*Math.abs(s1)/s2)/(2*Math.PI); };
   const gov = out.reduce((a, c) => c.util > a.util ? c : a, out[0]);
   return b.strength = {
-    cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000,
+    cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000, swayFore: Math.abs(pushFore[cn*6])*1000,
     freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: b.braceKg || 0,
     sockets: sockets.map((q, k) => Object.assign({}, q, sockMax[k], { ends: undefined, link: undefined })),
     stressMap: elements, footF: Math.max(...out.map(c => c.foot))/1000, footM: Math.max(...out.map(c => c.footM))/1000, nodes: n, elements: els.length, section: { D, t },
@@ -2828,7 +2840,8 @@ function strengthRows(s) {
   return [
     ...s.cases.map(c => [c.name, `${pc(c.util)} (${num(c.stress, 0)} MPa)`, cls(c.util)]),
     ['Everyday rolling, stress range', `${num(s.fatigueRange, 0)} MPa of ${ST.fatigueRange}`, cls(s.fatigueUtil)],
-    ['Sway at a corner under 1 kN', `${num(s.sway, 0)} mm`, s.sway > ST.swayLimit ? 'warn' : ''],
+    ['Sway at a corner under 1 kN, athwartships', `${num(s.sway, 0)} mm`, s.sway > ST.swayLimit ? 'warn' : ''],
+    ['Sway at a corner under 1 kN, fore and aft', `${num(s.swayFore, 0)} mm`, s.swayFore > ST.swayLimit ? 'warn' : ''],
     ['Sway frequency, athwartships', `${num(s.freqSide, 1)} Hz`, s.freqSide < ST.minFreq ? 'warn' : ''],
     ['Sway frequency, fore and aft', `${num(s.freqFore, 1)} Hz`, s.freqFore < ST.minFreq ? 'warn' : ''],
     ['Largest foot load', `${num(s.footF, 1)} kN, ${num(s.footM, 2)} kN·m`],
@@ -6262,7 +6275,7 @@ if (typeof module !== 'undefined') module.exports = { FIT_ASM, fitAssemble, fitF
     const wb = F.worstBolt, wg = F.worstGrub, n = F.sockets.length;
     return `<h2>Strength as built, ${a.sizes.join(' and ')} × ${num(s.section.t*1000, 1)} mm tube</h2><dl>
       ${s.cases.map(c => row(c.name, pc(c.util), cls(c.util))).join('')}
-      ${row('Sway at a corner under 1 kN', `${num(s.sway, 0)} mm`)}${row('Sway frequency, athwartships and fore and aft', `${num(s.freqSide, 1)} and ${num(s.freqFore, 1)} Hz`)}
+      ${row('Sway at a corner under 1 kN, athwartships and fore and aft', `${num(s.sway, 0)} and ${num(s.swayFore, 0)} mm`)}${row('Sway frequency, athwartships and fore and aft', `${num(s.freqSide, 1)} and ${num(s.freqFore, 1)} Hz`)}
       ${row('Joints that need a bolt through', `${F.bolted} of ${n} sockets`)}
       ${wb ? row('Hardest-worked bolt', `${pc(wb.use)} of an M6 bolt (${num(wb.N/1000, 1)} kN, ${num(wb.T, 0)} N·m), ${esc(wb.case || '')}`, cls(wb.use)) : ''}
       ${wg ? row('Hardest-worked grub screws', `${pc(wg.use)} (${num(wg.N/1000, 2)} kN)`, cls(wg.use)) : ''}

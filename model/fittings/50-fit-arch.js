@@ -66,7 +66,7 @@
     const wb = F.worstBolt, wg = F.worstGrub, n = F.sockets.length;
     return `<h2>Strength as built, ${a.sizes.join(' and ')} × ${num(s.section.t*1000, 1)} mm tube</h2><dl>
       ${s.cases.map(c => row(c.name, pc(c.util), cls(c.util))).join('')}
-      ${row('Sway at a corner under 1 kN', `${num(s.sway, 0)} mm`)}${row('Sway frequency, athwartships and fore and aft', `${num(s.freqSide, 1)} and ${num(s.freqFore, 1)} Hz`)}
+      ${row('Sway at a corner under 1 kN, athwartships and fore and aft', `${num(s.sway, 0)} and ${num(s.swayFore, 0)} mm`)}${row('Sway frequency, athwartships and fore and aft', `${num(s.freqSide, 1)} and ${num(s.freqFore, 1)} Hz`)}
       ${row('Joints that need a bolt through', `${F.bolted} of ${n} sockets`)}
       ${wb ? row('Hardest-worked bolt', `${pc(wb.use)} of an M6 bolt (${num(wb.N/1000, 1)} kN, ${num(wb.T, 0)} N·m), ${esc(wb.case || '')}`, cls(wb.use)) : ''}
       ${wg ? row('Hardest-worked grub screws', `${pc(wg.use)} (${num(wg.N/1000, 2)} kN)`, cls(wg.use)) : ''}
