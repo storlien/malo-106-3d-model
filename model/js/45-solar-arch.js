@@ -436,9 +436,9 @@ function buildSidePanels(count) {
     const out = new V3().crossVectors(a, new V3(0, 1, 0)).normalize(); if (out.z*s < 0) out.negate();
     const up = new V3().crossVectors(out, a).normalize(); if (up.y < 0) up.negate();
     const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a, up, new V3().crossVectors(a, up)));
-    const d0 = (S.startX - A[0])/a.x;
+    // the foremost panel ends in line with the stanchion; the others follow aft of it, wherever that takes them
     for (let i = 0; i < count; i++) {
-      const d = d0 + i*(P + AC.panelGap) + P/2;
+      const d = span - P/2 - i*(P + AC.panelGap);
       const c = new V3(...A).addScaledVector(a, d).addScaledVector(out, S.standoff).addScaledVector(up, S.topAboveWire - W/2);
       const body = put(group, new T.BoxGeometry(P, W, thick), mat.alu); body.quaternion.copy(q); body.position.copy(c);
       const face = put(group, new T.PlaneGeometry(P - .03, W - .03), mat.cell, false); face.quaternion.copy(q); face.position.copy(c).addScaledVector(out, thick/2 + .001);

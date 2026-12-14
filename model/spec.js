@@ -290,7 +290,7 @@ const SPEC = {
     crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
     warnGap: 0.05,          // clearances below this are flagged as tight
     contactGap: 0.01,       // clearances below this are treated as contact
-    sidePanels: { counts: [0, 1, 2], startX: 0.84, standoff: 0.065, topAboveWire: 0.06 },  // hung outside the lifelines, just forward of the pushpit
+    sidePanels: { counts: [0, 1, 2], standoff: 0.065, topAboveWire: 0.06 },  // hung outside the lifelines, the foremost one's fore end in line with the first stanchion [M owner 2026-12-14]
     ensign: { base: [0.10, 1.22, 1.02], tip: [-0.62, 2.08, 1.02] },  // moved under the panels
 
     // To add a design, copy one entry and change its numbers. It appears on the page automatically.
@@ -318,7 +318,9 @@ const SPEC = {
   },
 
   rails: {
-    stanchions: [2.084, 3.784, 5.634, 7.564], // [D]
+    // the first stanchion 1.63 m from the centre of the pushpit's sloped fore leg at the deck [M owner 2026-12-14] (the drawing put it 0.28 m
+    // further aft, at 2.084); the others as drawn [D]
+    stanchions: [2.367, 3.784, 5.634, 7.564],
     height: 0.62, inset: 0.085, wires: [0.31, 0.60],
     pulpit: { aftX: 9.384, frontX: 10.964, topY: 1.87 },  // [D]
     pushpit: { tube: 0.025, topAboveRail: 0.62, opening: 0.42, aftSide: 0.80, foreTop: 0.26, foreBottom: 0.60, footInset: 0.075 },  // [M 2026-11-23] except footInset [P]

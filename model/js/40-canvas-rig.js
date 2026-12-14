@@ -384,10 +384,6 @@ function ensign(parent, base, tip) {
   const g = gridGeo(rows); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.attributes.position.setUsage(T.DynamicDrawUsage);
   FLAGS.push({ mesh: put(parent, g, mat.flag, false), base, tip, W, n });
 }
-function antenna(parent, base, top) {
-  rod(parent, base, top, .018, mat.steel);
-  const d = put(parent, new T.SphereGeometry(.16, 26, 14), mat.white); d.position.set(top[0], top[1] + .09, top[2]); d.scale.y = .42;
-}
 
 /* ---------- Stern gear (photo of the haul-out) ---------- */
 (function sternGear() {
