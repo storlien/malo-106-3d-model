@@ -1655,11 +1655,9 @@ function antenna(parent, base, top) {
   const ex2 = .24, ey2 = .36, ez2 = hullHalf(ex2, ey2) + .004;
   const out = put(G.hull, new T.TorusGeometry(.04, .011, 8, 24), mat.steel); out.position.set(ex2, ey2, ez2);
   const hole = put(G.hull, new T.CircleGeometry(.04, 20), mat.dark, false); hole.position.set(ex2, ey2, ez2 - .001);
-  // ensign and antenna as they are today; the solar arch carries its own versions
+  // the ensign as it is today (the solar arch carries its own); no antenna on the stern [M owner 2026-12-14]
   const fx = .10, fz = .74;
   ensign(G.asBuilt, [fx, deckY(fx, fz) + .02, fz], [-.34, 2.46, fz]);
-  const az = -.86, ax = .32;
-  antenna(G.asBuilt, [ax, deckY(ax, az) + .02, az], [ax - .05, 2.45, az]);
 })();
 
 /* ---------- Bow gear ---------- */
@@ -2410,7 +2408,7 @@ function setArch(id, opts = {}) {
   if (currentBuilt) showStress(currentBuilt, stressOn ? archState.stress : 'off');
   renderArchStats(r, q);
   document.getElementById('archCurrent').textContent = d ? `${d.name}, ${n ? `${archState.panels} + ${n*2}` : archState.panels} panels` : n ? `No arch, ${n*2} panels` : 'No arch';
-  document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff and antenna in their original places.';
+  document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff in its original place.';
   [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
   try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}`); } catch (e) { /* not available in some file:// contexts */ }
   archHooks.forEach(f => f(currentBuilt));

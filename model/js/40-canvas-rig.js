@@ -460,11 +460,9 @@ function antenna(parent, base, top) {
   const ex2 = .24, ey2 = .36, ez2 = hullHalf(ex2, ey2) + .004;
   const out = put(G.hull, new T.TorusGeometry(.04, .011, 8, 24), mat.steel); out.position.set(ex2, ey2, ez2);
   const hole = put(G.hull, new T.CircleGeometry(.04, 20), mat.dark, false); hole.position.set(ex2, ey2, ez2 - .001);
-  // ensign and antenna as they are today; the solar arch carries its own versions
+  // the ensign as it is today (the solar arch carries its own); no antenna on the stern [M owner 2026-12-14]
   const fx = .10, fz = .74;
   ensign(G.asBuilt, [fx, deckY(fx, fz) + .02, fz], [-.34, 2.46, fz]);
-  const az = -.86, ax = .32;
-  antenna(G.asBuilt, [ax, deckY(ax, az) + .02, az], [ax - .05, 2.45, az]);
 })();
 
 /* ---------- Bow gear ---------- */
