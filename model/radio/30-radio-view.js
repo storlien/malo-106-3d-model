@@ -46,7 +46,7 @@
   }
   /* The wire for the chosen layout: solver wires, feed point, earth load, and what to draw. */
   function layout() {
-    const P = places(), lay = st.layout, Lsel = st.len[lay], wires = rigWires(st.rig), draw = { wire: [], rod: null, ends: [], halyards: [], tuner: null, balun: null }, info = {};
+    const P = places(), lay = st.layout, Lsel = effLen(), wires = rigWires(st.rig), draw = { wire: [], rod: null, ends: [], halyards: [], tuner: null, balun: null }, info = {};
     if (lay === 'dipole') P.apex = P.dTop; else if (lay === 'vee') P.apex = P.vTop;
     if (lay === 'dipole') {
       const d1 = len(sub(P.f0, P.apex)), d2 = len(sub(P.bow, P.apex)), l = +Lsel;
@@ -120,6 +120,11 @@
   function workerFn() {
     const M = hfMoMFactory();
     onmessage = e => {
+      if (e.data.group === 'trim') {
+        const { id, group, key, mid, lens, models, segLen, freqs } = e.data;
+        postMessage({ id, group, key, mid, lens, Z: models.map(o => { const m = M.build(o.wires, segLen), fb = m.basisAt(o.feed), ld = {}; o.loads.forEach(([p, R]) => { const b = m.basisAt(p); if (b >= 0) ld[b] = R; }); return freqs.map(f => M.solve(m, f, fb, ld).Z); }) });
+        return;
+      }
       const { id, group, key, wires, segLen, feed, loads, jobs } = e.data, m = M.build(wires, segLen), fb = m.basisAt(feed), ld = {};
       loads.forEach(([p, R]) => { const b = m.basisAt(p); if (b >= 0) ld[b] = R; });
       if (group) { postMessage({ id, group, key, kind: 'opt', Z: jobs.map(j => M.solve(m, j.f, fb, ld).Z) }); return; }
@@ -144,9 +149,30 @@
   /* ---------- Every choice's SWR, so the panel can mark the ones above 3:1 ----------
      Each alternative to the current choices (one changed at a time) is solved at the band's edges and centre, after the main run. */
   const optZ = new Map();
-  const stateKey = () => JSON.stringify([st.layout, st.len[st.layout], st.rod, st.rig, st.earth, st.cpLen, st.hoist, st.band]);
+  /* ---------- Trimming: a resonant wire is cut to its best length for its band, with the setup as chosen ---------- */
+  const trimmed = new Map(), trimPending = new Set(); let forceLen = null;
+  const tagOf = () => { const e = HF.layouts.find(l => l.id === st.layout).lengths.find(([v]) => String(v) === String(st.len[st.layout])); return e && e[2]; };
+  const trimKey = () => JSON.stringify([st.layout, st.len[st.layout], st.rod, st.rig, st.earth, st.cpLen, st.hoist, st.match[st.layout]]);
+  function effLen() {
+    if (forceLen !== null) return forceLen;
+    const v = st.len[st.layout]; if (v === 'fit' || !tagOf()) return v;
+    return trimmed.has(trimKey()) ? trimmed.get(trimKey()) : +v;
+  }
+  function postTrim() {                  // the current state's wire at trim.n lengths, solved at the band's edges and centre
+    const k = trimKey(), nom = +st.len[st.layout], T = HF.trim, b = HF.bands.find(q => q.id === tagOf()); if (trimPending.has(k)) return;
+    const lens = Array.from({ length: T.n }, (_, i) => +(nom*(T.lo + (T.hi - T.lo)*i/(T.n - 1))).toFixed(2));
+    const models = lens.map(l => { forceLen = l; try { const L = layout(); return { wires: L.wires, feed: L.feed, loads: L.loads }; } finally { forceLen = null; } });
+    trimPending.add(k); worker.postMessage({ id: run, group: 'trim', key: k, mid: st.match[st.layout], lens, models, segLen: HF.segment, freqs: [b.lo, b.f, b.hi] });
+  }
+  function gotTrim(d) {
+    trimPending.delete(d.key);
+    const score = Zs => HF.matches[d.mid].tuner ? Math.max(...Zs.map(z => tunerLoss(z))) : Math.max(...Zs.map(z => swr(z, HF.matches[d.mid].ratio)));
+    let best = 0; d.Z.forEach((Zs, i) => { if (score(Zs) < score(d.Z[best])) best = i; });
+    trimmed.set(d.key, d.lens[best]);
+  }
+  const stateKey = () => JSON.stringify([st.layout, st.len[st.layout], effLen(), st.rod, st.rig, st.earth, st.cpLen, st.hoist, st.band]);
   function withState(change, fn) { const keep = JSON.parse(JSON.stringify(st)); change(st); try { return fn(); } finally { Object.keys(keep).forEach(k => { st[k] = keep[k]; }); } }
-  const hoistable = () => { if (st.layout !== 'sloper' || st.len.sloper === 'fit') return false; const P = places(); return +st.len.sloper < len(sub(P.sTop, P.f0)) - .05; };
+  const hoistable = () => { if (st.layout !== 'sloper' || st.len.sloper === 'fit') return false; const P = places(); return +effLen() < len(sub(P.sTop, P.f0)) - .05; };
   function choiceChanges() {
     const lay = HF.layouts.find(l => l.id === st.layout), out = [];
     lay.lengths.forEach(([v]) => out.push(s => { s.len[s.layout] = v === 'fit' ? 'fit' : +v; }));
@@ -163,6 +189,7 @@
     if (!worker || !on) return;
     const band = HF.bands.find(b => b.id === st.band), seen = new Set([stateKey()]);
     choiceChanges().forEach(ch => withState(ch, () => {
+      if (tagOf() && !trimmed.has(trimKey())) { if (!trimPending.has(trimKey())) { optPending++; postTrim(); } return; }   // trimmed first, solved on the next pass
       const k = stateKey(); if (seen.has(k) || optZ.has(k)) return; seen.add(k);
       const L = layout(); optPending++;
       worker.postMessage({ id: run, group: 'opt', key: k, wires: L.wires, segLen: HF.segment, feed: L.feed, loads: L.loads, jobs: [band.lo, band.f, band.hi].map(f => ({ f })) });
@@ -182,7 +209,7 @@
     }
     const L = cfg.L;
     const msg = { id, wires: L.wires, segLen: HF.segment, feed: L.feed, loads: L.loads, jobs };
-    if ((busy || optPending) && worker) { worker.terminate(); worker = null; } optPending = 0;
+    if ((busy || optPending || trimPending.size) && worker) { worker.terminate(); worker = null; trimPending.clear(); } optPending = 0;
     if (!worker) { worker = makeWorker(); if (worker) worker.onmessage = e => receive(e.data); }
     busy = true; if (!onlyBand) drawHardware(); render();
     if (worker) worker.postMessage(msg);
@@ -199,6 +226,12 @@
     }, 0);
   }
   function receive(d) {
+    if (d.group === 'trim') {
+      gotTrim(d);
+      if (d.key === trimKey()) { optPending = 0; refresh(); }                       // the wire being shown: now solve it at its trimmed length
+      else { optPending = Math.max(0, optPending - 1); if (on && !busy) { controls(); queueChoices(); } }
+      return;
+    }
     if (d.group === 'opt') { optPending = Math.max(0, optPending - 1); optZ.set(d.key, d.Z); if (on) controls(); return; }
     if (!on || d.id !== run) return;
     if (d.kind === 'model') { segs = d.segs; return; }
@@ -311,7 +344,13 @@
     $('hfLenLegend').textContent = st.layout === 'dipole' ? 'Leg length' : 'Wire length';
     if (!lay.matches.includes(st.match[st.layout])) st.match[st.layout] = lay.matches[0];
     const mk = ch => choiceMark(ch);           // the worst SWR in the band with that one choice changed; red above 3:1
-    radios('hfLen', 'hfLen', lay.lengths.map(([v, label]) => [v, v === 'fit' ? `${label}, ${f1(reach)} m` : label, st.layout === 'vee' && v !== 'fit' && v > reach, mk(s => { s.len[s.layout] = v === 'fit' ? 'fit' : +v; })]), () => st.len[st.layout], v => { st.len[st.layout] = v === 'fit' ? 'fit' : +v; });
+    const lenLabel = (v, label, band) => {
+      if (v === 'fit') return `${label}, ${f1(reach)} m`;
+      if (!band) return label;
+      const t = withState(s => { s.len[s.layout] = +v; }, () => trimmed.get(trimKey())), legs = st.layout === 'dipole' ? '2 × ' : '';
+      return t !== undefined ? `${label}, trimmed to ${legs}${f2(t)} m` : `${label}, about ${legs}${f2(+v)} m`;
+    };
+    radios('hfLen', 'hfLen', lay.lengths.map(([v, label, band]) => [v, lenLabel(v, label, band), st.layout === 'vee' && v !== 'fit' && v > reach, mk(s => { s.len[s.layout] = v === 'fit' ? 'fit' : +v; })]), () => st.len[st.layout], v => { st.len[st.layout] = v === 'fit' ? 'fit' : +v; });
     $('hfRodWrap').hidden = st.layout !== 'sloper' || hoistable() || st.len.sloper === 'fit';
     radios('hfRod', 'hfRod', HF.rods.map(r => [r.id, r.name, false, mk(s => { s.rod = r.id; })]), () => st.rod, v => { st.rod = v; });
     $('hfHoistWrap').hidden = !hoistable();
@@ -327,16 +366,24 @@
     radios('hfBond', 'hfBond', HF.rigEarths.map(([v, label]) => [v, label, false, mk(s => { s.rig = v; })]), () => st.rig, v => { st.rig = v; });
     radios('hfShow', 'hfShow', [['both', 'Pattern and currents'], ['pattern', 'Pattern'], ['currents', 'Currents']], () => st.show, v => { st.show = v; });
   }
-  let lastKey = '', lastBand = '';
+  let lastKey = '', lastBand = '', trimming = false;
   function refresh() {
     controls();
-    const key = JSON.stringify([st.layout, st.len[st.layout], st.rod, st.rig, st.earth, st.cpLen, st.hoist]);
+    if (tagOf() && !trimmed.has(trimKey())) {                                         // a resonant wire: find its best length first
+      if ((busy || optPending || trimPending.size) && worker) { worker.terminate(); worker = null; trimPending.clear(); }
+      optPending = 0; busy = false; run++;
+      if (!worker) { worker = makeWorker(); if (worker) worker.onmessage = e => receive(e.data); }
+      if (worker) { postTrim(); trimming = true; res = { bands: {}, edges: {}, sweep: [] }; render(); return; }
+    }
+    trimming = false;
+    const key = JSON.stringify([st.layout, st.len[st.layout], effLen(), st.rod, st.rig, st.earth, st.cpLen, st.hoist]);
     if (key !== lastKey) { lastKey = key; lastBand = st.band; start(false); }
     else if (st.band !== lastBand) { lastBand = st.band; start(!busy); }
     else { drawResult(); render(); }
   }
 
   const f0n = v => Math.round(v).toLocaleString('en-GB'), f1 = v => v.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const f2 = v => v.toLocaleString('en-GB', { minimumFractionDigits: v < 5 ? 2 : 1, maximumFractionDigits: v < 5 ? 2 : 1 });
   const zTxt = Z => `${f0n(Z.re)} ${Z.im < 0 ? '−' : '+'} j${f0n(Math.abs(Z.im))} Ω`;
   const bearingTxt = a => { a = ((a%360) + 360)%360; return a < 22.5 || a >= 337.5 ? 'ahead' : a < 67.5 ? 'starboard bow' : a < 112.5 ? 'starboard beam' : a < 157.5 ? 'starboard quarter' : a < 202.5 ? 'astern' : a < 247.5 ? 'port quarter' : a < 292.5 ? 'port beam' : 'port bow'; };
   const swrTxt = v => v > 50 ? 'over 50' : v.toFixed(v < 10 ? 1 : 0);
@@ -349,14 +396,15 @@
   function render() {
     if (!on) return;
     const band = HF.bands.find(b => b.id === st.band), r = res.main, info = cfg ? cfg.L.info : {}, done = Object.keys(res.bands || {}).length;
-    $('hfBusy').textContent = busy ? (r ? `Working through the other bands… ${done}/${HF.bands.length}` : 'Calculating…') : '';
+    $('hfBusy').textContent = trimming ? `Trimming the wire to its best length on ${HF.bands.find(q => q.id === tagOf()).name}…` : busy ? (r ? `Working through the other bands… ${done}/${HF.bands.length}` : 'Calculating…') : '';
     if (!r) { $('hfStats').innerHTML = ''; $('hfCurrent').textContent = band.name; return; }
     const j = judge(r), dB = v => `${v < .05 ? '0.0' : f1(v)} dB`, lossDb = p => -10*Math.log10(Math.max(1e-6, 1 - p));
     $('hfCurrent').textContent = `${band.name} · ${j.m.tuner ? `tuner loss ${dB(j.tl)}` : `SWR ${swrTxt(j.s)}`}`;
     const b = r.pat.best, low = r.pat.g[Math.round(10/90*r.pat.nEl)], lowAvg = 10*Math.log10(low.slice(0, -1).reduce((a, v) => a + 10**(v/10), 0)/(low.length - 1));
     const up = r.pat.g[r.pat.nEl][0];
     const wireRows = [];
-    if (info.total) wireRows.push(row(st.layout === 'dipole' ? 'Wire, both legs' : 'Wire, feed to end', `${f1(info.total)} m`));
+    if (info.total) wireRows.push(row(st.layout === 'dipole' ? 'Wire, both legs' : 'Wire, feed to end', `${f2(info.total)} m`));
+    if (tagOf()) wireRows.push(row('Trimmed for', `lowest worst-in-band SWR on ${HF.bands.find(q => q.id === tagOf()).name}`));
     if (info.reach) wireRows.push(row(st.layout === 'vee' ? 'Stern to masthead to bow' : 'Stern corner to masthead', `${f1(info.reach)} m`));
     if (info.rod !== undefined) wireRows.push(row('Rod needed', `${f1(info.rod)} m`, info.rod > HF.rodMax ? 'bad' : ''));
     if (info.short) wireRows.push(row('Legs', 'Cut short: do not fit', 'bad'));

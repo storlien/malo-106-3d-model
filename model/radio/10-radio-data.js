@@ -83,13 +83,16 @@ const HF = {
     forestay: [0.012, 'alu'],     // stay inside the aluminium furler foil
     stay: [0.0042, 'stainless'], backstay: [0.0045, 'stainless'], bond: [0.003, 'copper'],
   },
+  // a length with a band (third item) is a resonant wire: the page trims it to its best length for that band with the setup as chosen
+  // (rig earth, earth at the feed, matching, hoist), searching trim.lo…trim.hi of the nominal length in trim.n steps
+  trim: { lo: 0.90, hi: 1.05, n: 16 },
   layouts: [
     { id: 'sloper', name: 'End-fed, stern to masthead', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
-      lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, '10.1 m, half wave on 20 m'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [14.2, '14.2 m, half wave on 30 m'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, '20.1 m, half wave on 40 m, on a rod']] },
+      lengths: [['fit', 'Just reaches the masthead'], [8.8, '8.8 m (29 ft)'], [10.1, 'Half wave on 20 m', '20'], [10.8, '10.8 m (35½ ft)'], [12.5, '12.5 m (41 ft)'], [14.2, 'Half wave on 30 m', '30'], [17.7, '17.7 m (58 ft), on a rod'], [20.1, 'Half wave on 40 m, on a rod', '40']] },
     { id: 'vee', name: 'End-fed inverted V, stern over the masthead to the bow', matches: ['tuner', 'unun9', 'unun49', 'unun64'],
-      lengths: [[17.7, '17.7 m (58 ft)'], [20.1, '20.1 m, half wave on 40 m'], [21.6, '21.6 m (71 ft)'], [25.6, '25.6 m (84 ft)'], ['fit', 'All the way to the bow']] },
+      lengths: [[17.7, '17.7 m (58 ft)'], [20.1, 'Half wave on 40 m', '40'], [21.6, '21.6 m (71 ft)'], [25.6, '25.6 m (84 ft)'], ['fit', 'All the way to the bow']] },
     { id: 'dipole', name: 'Inverted-V dipole fed at the masthead', matches: ['balun', 'tuner'],
-      lengths: [[13.1, '2 × 13.1 m, for 60 m'], [9.95, '2 × 9.95 m, for 40 m'], [6.95, '2 × 6.95 m, for 30 m'], [4.97, '2 × 4.97 m, for 20 m'], [3.32, '2 × 3.32 m, for 15 m'], [2.47, '2 × 2.47 m, for 10 m']] },
+      lengths: [[13.1, 'For 60 m', '60'], [9.95, 'For 40 m', '40'], [6.95, 'For 30 m', '30'], [4.97, 'For 20 m', '20'], [3.32, 'For 15 m', '15'], [2.47, 'For 10 m', '10']] },
   ],
   matches: {
     tuner: { name: 'Autotuner at the feed', ratio: 1, tuner: true },
