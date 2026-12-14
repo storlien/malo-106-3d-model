@@ -270,11 +270,13 @@ const SPEC = {
       // as high as possible], down and forward at 'base' degrees, the angle of a base on sale [M owner 2026-12-14], to the deck or wide toe rail
       // 'half' off the centreline, outboard of the raised coaming (nothing may stand on it). The owner first planned the bases 0.95 m forward of
       // the fore pipes; at 60° they land nearer, depending on the arch height;
+      // stays45 / stays30: [M owner 2026-12-14] 25 mm stays from bases 'fwd' (0.95 m) forward of the fore pipes at 45° or 30°, the angles 25 mm
+      // bases are sold at; they meet the fore pipe where that angle takes them, on a 32 mm jaw slide and 25 mm eye end;
       // pushpit: [M 2026-12-14] from the pushpit's top rail, 5-10 cm ('inset') from its corner at the split round the backstay, out to the fore pipe,
       // planned 0.70 m long (the model gives about 0.72); it rises to meet the fore pipe at 'toPipe' degrees, to hold it against sideways loads [M owner],
       // dropping below the stay's clamp where they would meet; aftBar: bar 'up' the rear pipes (1.8 m clear over the stern platform)
-      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
-      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
+      braces: { knee: { down: 0.35 }, side: { low: 0.55 }, stays: { base: 60, half: 1.20, below: 0.15, fwd: 0.95, small: 0.025 }, pushpit: { inset: 0.075, toPipe: 60 }, aftBar: { up: 0.8 }, rungs: { above: 0.25, below: 0.2 } },
+      braceNames: [['knee', 'Knee braces'], ['planX', 'Diagonals under panels'], ['aftBar', 'Rear truss'], ['side', 'Side diagonals'], ['stays', 'Forward stays, 60°, high'], ['stays45', 'Forward stays, 25 mm, 45° at 95 cm'], ['stays30', 'Forward stays, 25 mm, 30° at 95 cm'], ['pushpit', 'Pushpit supports'], ['rungs2', '2 side rungs'], ['rungs3', '3 side rungs'], ['rungs4', '4 side rungs']],
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.

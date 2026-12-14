@@ -54,6 +54,8 @@ function panelLayout(d, count, orient) {
    An unfixed pipe always meets its panel edge. ok is false when the pipes cannot be placed that way. */
 /* Half-width of the middle of the wide stern toe rail at x, where the fore pipes of the vertical and angled arches stand. */
 const toeMid = x => halfB(x) - sternRail(x)/2;
+/* Supports of which only one at a time: side rungs (rungs2..4) and forward stays (stays, stays45, stays30). */
+const braceGroup = id => id.replace(/\d+$/, '');
 /* Forward stays of the vertical arch: how far out their bases stand; archBraces finds where along the deck from the base angle. */
 function stayFoot(x0, yRail) {
   return { z: AC.strength.braces.stays.half };   // where along the deck follows from the base angle (archBraces)
@@ -141,7 +143,7 @@ function buildArch(d, count, D, orient, o = {}) {
   const footPlate = (p, more) => {                   // more: { base: degrees, level: true } for a base taken as standing level
     supports.push(Object.assign({ p: p.slice(), kind: 'deck' }, more));
     const plate = put(frame, new T.CylinderGeometry(.062, .068, .012, 22), mat.steel); plate.position.set(p[0], p[1] + .006, p[2]);
-    const socket = put(frame, new T.CylinderGeometry(D/2 + .006, D/2 + .009, .06, 18), mat.steel); socket.position.set(p[0], p[1] + .035, p[2]);
+    const socket = put(frame, new T.CylinderGeometry(((more && more.size) || D)/2 + .006, ((more && more.size) || D)/2 + .009, .06, 18), mat.steel); socket.position.set(p[0], p[1] + .035, p[2]);
   };
 
   // main hoop, or two straight fore pipes on the 'straight' designs
@@ -173,7 +175,7 @@ function buildArch(d, count, D, orient, o = {}) {
   const strutTop = LY ? LY.rearTop : Math.min(aft, -.04);
   // a leaning fore pipe meets the side rail with a Y, which needs the rail to run on past it to the forward cross tube
   // on the vertical arch, forward stays brace the fore pipes from a base on deck (stayFoot)
-  const stayOut = straight && (o.braces || []).includes('stays') ? stayFoot(H.topX, yRail) : null;
+  const stayOut = straight && (o.braces || []).some(k => k.startsWith('stays')) ? stayFoot(H.topX, yRail) : null;
   // and where a panel-edge rail runs just inboard of the fore pipes, it does the side rail's work: the fore pipes meet a cross tube over them instead
   const noSide = straight && panels.some(q => [q[2], q[3]].some(z => Math.abs(z) < foreHalf && foreHalf - Math.abs(z) < .15));
   const overFore = stayOut || noSide;
@@ -563,7 +565,7 @@ function setArch(id, opts = {}) {
     const okFor = v => {
       if ((b.braceOK || []).includes(v)) return true;
       if (!feet) return false;
-      const list = [...archState.braces.filter(k => !(v.startsWith('rungs') && k.startsWith('rungs'))), v], rear = rearSlope(d, feet, archState.pipe, list, archState.panels, archState.orient);
+      const list = [...archState.braces.filter(k => braceGroup(k) !== braceGroup(v)), v], rear = rearSlope(d, feet, archState.pipe, list, archState.panels, archState.orient);
       return rear !== o.rear && (built(Object.assign({}, o, { rear, braces: list })).braceOK || []).includes(v);
     };
     document.querySelectorAll('input[name="archBrace"]').forEach(el => { const ok = okFor(el.value); el.disabled = !ok; el.checked = ok && archState.braces.includes(el.value); el.parentElement.title = ok ? '' : 'Not possible on this arch'; el.parentElement.style.opacity = ok ? '' : .45; });
@@ -603,7 +605,7 @@ function initArchUI(kick) {
     const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.name = 'archBrace'; i.value = v;
     i.addEventListener('change', () => {
       let list = [...document.querySelectorAll('input[name="archBrace"]:checked')].map(x => x.value);
-      if (i.checked && v.startsWith('rungs')) list = list.filter(x => !x.startsWith('rungs') || x === v);   // one set of side rungs at a time
+      if (i.checked) list = list.filter(x => braceGroup(x) !== braceGroup(v) || x === v);   // one set of side rungs, one kind of stays, at a time
       setArch(lastArch, { braces: list });
     });
     l.append(i, document.createTextNode(label)); document.getElementById('archBracePick').append(l);
