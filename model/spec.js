@@ -290,7 +290,16 @@ const SPEC = {
     crossLead: 0.12,        // [E] the end cross tubes sit at least this far past where the straight fore and rear pipes meet the side rails, room for a Y on the rail
     warnGap: 0.05,          // clearances below this are flagged as tight
     contactGap: 0.01,       // clearances below this are treated as contact
-    sidePanels: { counts: [0, 1, 2], standoff: 0.065, topAboveWire: 0.06 },  // hung outside the lifelines, the foremost one's fore end in line with the first stanchion [M owner 2026-12-14]
+    sidePanels: { counts: [0, 1, 2], standoff: 0.065, topAboveWire: 0.06,  // hung outside the lifelines, the foremost one's fore end in line with the first stanchion [M owner 2026-12-14]
+      // hinged along their top edge to a rigid tube from the pushpit leg to the first stanchion at stanchion-top height, and swung out like an
+      // awning from hanging (0°) to level (90°); both panels on a side are joined by two aluminium bars across their backs and held by one
+      // telescopic hatch stay at the stanchion and one at the pushpit leg. Stay positions from a search over every pivot point [C 2026-12-14]
+      hingeTube: 0.0125, tilts: [0, 15, 30, 45, 60, 75, 90], eyeBack: 0.035, basePad: 0.02, bars: [0.10, 0.48],
+      stays: [
+        { id: 'long', name: 'Stay 299–534 mm', min: 0.299, max: 0.534, baseDrop: 0.12, eye: 0.43 },  // [M owner] base 12 cm below the hinge, eye 43 cm down the panel
+        { id: 'short', name: 'Stay 245–430 mm', min: 0.245, max: 0.430, baseDrop: 0.11, eye: 0.36 },  // the same way round as the long one
+        { id: 'ideal', name: 'Ideal 350–630 mm (to find)', min: 0.350, max: 0.630, baseDrop: 0.19, eye: 0.55 },  // longest lever a two-tube stay (open ≤ 1.8 × closed) can give across the whole swing [C 2026-12-18]
+      ] },
     ensign: { base: [0.10, 1.22, 1.02], tip: [-0.62, 2.08, 1.02] },  // moved under the panels
 
     // To add a design, copy one entry and change its numbers. It appears on the page automatically.

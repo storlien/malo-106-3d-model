@@ -424,8 +424,10 @@ function angleDiagram(a) {
 
 /* ---------- Panels hung along the lifelines ---------- */
 G.sidePanels = new T.Group(); G.rails.add(G.sidePanels);
-function buildSidePanels(count) {
+/* Panels hinged on their top edge, tilted out by tilt degrees, held by telescopic stays (S.stays). Returns stay lengths for the report. */
+function buildSidePanels(count, tilt = 0, stayId = 'long') {
   const R = SPEC.rails, Q = R.pushpit, S = AC.sidePanels, { length: P, width: W, thick } = AC.panel, group = new T.Group();
+  const stay = S.stays.find(q => q.id === stayId) || S.stays[0], stays = [];
   group.visible = false; G.sidePanels.add(group);
   [1, -1].forEach(s => {
     // the lifeline span from the pushpit to the next stanchion, the same line the wires follow
@@ -435,21 +437,55 @@ function buildSidePanels(count) {
     const a = new V3(B[0] - A[0], B[1] - A[1], B[2] - A[2]), span = a.length(); a.normalize();
     const out = new V3().crossVectors(a, new V3(0, 1, 0)).normalize(); if (out.z*s < 0) out.negate();
     const up = new V3().crossVectors(out, a).normalize(); if (up.y < 0) up.negate();
-    const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a, up, new V3().crossVectors(a, up)));
+    // tilted out about the hinge (the panel's top edge): down along the panel, and the face the cells look out of
+    const th = tilt*Math.PI/180, dn = up.clone().multiplyScalar(-Math.cos(th)).addScaledVector(out, Math.sin(th)), nrm = out.clone().multiplyScalar(Math.cos(th)).addScaledVector(up, Math.sin(th));
+    const upT = dn.clone().negate(), q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a, upT, new V3().crossVectors(a, upT)));
+    const H0 = new V3(...A).addScaledVector(out, S.standoff).addScaledVector(up, S.topAboveWire);   // the hinge line, at the panels' top edge
+    const at = (e, down, back = 0) => H0.clone().addScaledVector(a, e).addScaledVector(dn, down).addScaledVector(nrm, -back);
+    const clip = m => { m.userData.clip = true; return m; };
+    // the hinge tube at stanchion-top height, from the pushpit leg to the stanchion, with a hinge leaf up to the hinge line at each panel end
+    const [T0, T1] = wire(R.height);
+    clip(rod(group, T0, T1, S.hingeTube, mat.steel, 12));
+    const tubeAt = e => new V3(...T0).lerp(new V3(...T1), Math.min(1, Math.max(0, e/span)));
     // the foremost panel ends in line with the stanchion; the others follow aft of it, wherever that takes them
+    let first = 1e9, last = -1e9;
     for (let i = 0; i < count; i++) {
-      const d = span - P/2 - i*(P + AC.panelGap);
-      const c = new V3(...A).addScaledVector(a, d).addScaledVector(out, S.standoff).addScaledVector(up, S.topAboveWire - W/2);
+      const d = span - P/2 - i*(P + AC.panelGap), c = at(d, W/2);
+      first = Math.min(first, d - P/2); last = Math.max(last, d + P/2);
       const body = put(group, new T.BoxGeometry(P, W, thick), mat.alu); body.quaternion.copy(q); body.position.copy(c);
-      const face = put(group, new T.PlaneGeometry(P - .03, W - .03), mat.cell, false); face.quaternion.copy(q); face.position.copy(c).addScaledVector(out, thick/2 + .001);
-      [-.32, .32].forEach(k => {                                       // clips onto the upper and lower wire
-        const e = d + k*P, f = e/span;
-        const t = new V3(...A).addScaledVector(a, e), l = new V3(lerp(A2[0], B2[0], f), lerp(A2[1], B2[1], f), lerp(A2[2], B2[2], f));
-        [t, l].forEach(p => { rod(group, p.toArray(), p.clone().addScaledVector(out, S.standoff).toArray(), .006, mat.steel, 8).userData.clip = true; });
+      const face = put(group, new T.PlaneGeometry(P - .03, W - .03), mat.cell, false); face.quaternion.copy(q); face.position.copy(c).addScaledVector(nrm, thick/2 + .001);
+      [-.38, .38].forEach(k => {                                       // hinges: a leaf from the tube to the hinge line, and the knuckle
+        const e = Math.min(span - .03, Math.max(.03, d + k*P)), h = at(e, 0);
+        clip(rod(group, tubeAt(e).toArray(), h.toArray(), .006, mat.steel, 8));
+        clip(rod(group, h.clone().addScaledVector(a, -.04).toArray(), h.clone().addScaledVector(a, .04).toArray(), .008, mat.steel, 10));
       });
     }
+    // two aluminium bars across the backs, joining the panels on this side so they tilt as one
+    if (count > 1) S.bars.forEach(k => clip(rod(group, at(first + .02, k, thick/2 + .012).toArray(), at(last - .02, k, thick/2 + .012).toArray(), .012, mat.alu, 4)));
+    // the stays: one at the stanchion, one at the pushpit leg, each in the plane across the boat through its base
+        const legK = h => h/R.height, eyeOf = e => at(e, stay.eye, thick/2 + S.eyeBack);
+    const hingeH = R.wires[1] + S.topAboveWire, baseH = hingeH - stay.baseDrop;   // heights above the deck at the post
+    const bases = [new V3(xB, lerp(yB, yB + R.height, baseH/R.height), zB*.985), new V3(...PP.leg(s, legK(baseH)))];
+    bases.forEach((b0, j) => {
+      const b = b0.clone().addScaledVector(out, S.basePad), e0 = b.clone().sub(new V3(...A)).dot(a), e = Math.min(last - .03, Math.max(first + .03, e0));
+      if (Math.abs(e - e0) > .2) { if (s === 1) stays.push({ at: j ? 'pushpit leg' : 'stanchion', missing: true }); return; }   // no panel end at this post
+      const eye = eyeOf(e), L = b.distanceTo(eye), dir = eye.clone().sub(b).normalize(), outer = Math.min(L - .02, (stay.max + .02)/2);
+      clip(box(group, b0.toArray(), [.05, .05, .05], mat.steel));                                  // clamp on the post
+      clip(rod(group, b.toArray(), b.clone().addScaledVector(dir, outer).toArray(), .008, mat.steel, 10));
+      clip(rod(group, b.clone().addScaledVector(dir, outer - .02).toArray(), eye.toArray(), .006, mat.steel, 10));
+      clip(rod(group, b.clone().addScaledVector(dir, outer).toArray(), b.clone().addScaledVector(dir, outer).addScaledVector(nrm.clone().cross(a).normalize(), .03).toArray(), .009, mat.dark, 8));  // knob
+      if (s === 1) {                                      // lengths over the whole swing, for the report
+        const sweep = S.tilts.length ? Array.from({ length: 91 }, (_, k) => {
+          const t = k*Math.PI/180, d2 = up.clone().multiplyScalar(-Math.cos(t)).addScaledVector(out, Math.sin(t)), n2 = out.clone().multiplyScalar(Math.cos(t)).addScaledVector(up, Math.sin(t));
+          const ey = H0.clone().addScaledVector(a, e).addScaledVector(d2, stay.eye).addScaledVector(n2, -(thick/2 + S.eyeBack)), Lk = b.distanceTo(ey);
+          const h = H0.clone().addScaledVector(a, e), arm = ey.clone().sub(b).cross(h.clone().sub(b)).dot(a)/Lk;   // lever about the hinge
+          return { L: Lk, arm: Math.abs(arm) };
+        }) : [];
+        stays.push({ at: j ? 'pushpit leg' : 'stanchion', skew: Math.abs(e - e0), L, min: Math.min(...sweep.map(z => z.L)), max: Math.max(...sweep.map(z => z.L)), arm: sweep[tilt].arm, armMin: Math.min(...sweep.slice(15).map(z => z.arm)) });
+      }
+    });
   });
-  return { group, count, gaps: {} };
+  return { group, count, tilt, stay, stays, gaps: {} };
 }
 function measureSides(sb, b) {
   const key = b ? b.key : 'none';
@@ -467,7 +503,7 @@ function measureSides(sb, b) {
     sb.wireGap = surfaceGap(sb.pts, sb.cells, obstacles.rails, obstacles.railCells);
   }
   return sb.gaps[key] = {
-    perSide: sb.count, panels: sb.count*2, watts: sb.count*2*AC.panel.watts,
+    perSide: sb.count, panels: sb.count*2, watts: sb.count*2*AC.panel.watts, tilt: sb.tilt, stay: sb.stay, stays: sb.stays,
     toeGap: sb.toeGap, pushpitGap: sb.pushpitGap, wireGap: sb.wireGap, pastHull: sb.pastHull,
     archGap: b ? surfaceGap(sb.pts, sb.cells, b.clear, b.cells) : null,
   };
@@ -475,9 +511,22 @@ function measureSides(sb, b) {
 
 /* ---------- Selection and page panel ---------- */
 const archBuilt = {}, sideBuilt = {};
+let looseSide = null, quickSide = null, lastSideQ = null;
+function disposeSide(sb) { G.sidePanels.remove(sb.group); sb.group.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+function dropQuickSide() { if (quickSide) { disposeSide(quickSide); quickSide = null; } }
+/* While dragging or playing: rebuild only the lifeline panels at this tilt and update the stay rows; the clearances are measured when it stops. */
+function quickTilt(t) {
+  const n = archState.sides; if (!n) return;
+  archState.tilt = t; dropQuickSide();
+  Object.values(sideBuilt).forEach(b => { b.group.visible = false; }); if (looseSide) looseSide.group.visible = false;
+  quickSide = buildSidePanels(n, t, archState.stay); quickSide.group.visible = true;
+  document.getElementById('archTiltOut').textContent = `${t}°`;
+  if (lastSideQ) renderArchStats(currentBuilt ? measureArch(currentBuilt) : null, Object.assign({}, lastSideQ, { tilt: t, stays: quickSide.stays, moving: true }));
+  archKick();
+}
 const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
 // the arch the page opens with: the owner's choice [M owner 2026-12-14] (built from fittings, 50-fit-arch.js)
-const archState = { design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
+const archState = { tilt: 0, stay: 'long', design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -503,6 +552,17 @@ function renderArchStats(r, q) {
     gapRow('Height above toe rail', q.toeGap),
     ['Past hull side', fmtM(q.pastHull)],
   ]]);
+  if (q) groups.push([`Tilt and stays, ${q.stay.name}`, [
+    ['Tilt', q.tilt ? (q.tilt === 90 ? 'Level, cells up' : `${q.tilt}° out from hanging`) : 'Hanging, cells facing out'],
+    ['Square to the sun when it stands', q.tilt === 90 ? 'Overhead' : q.tilt === 0 ? 'On the horizon, on this side' : `${q.tilt}° up, on this side`],
+    ...(q.moving ? [['Clearances', 'Measured when the tilt stops', '']] : []),
+    ...q.stays.filter(z => z.missing).map(z => [`Stay at the ${z.at}`, 'No panel end there: hang a bracket from the hinge tube', 'warn']),
+    ...q.stays.filter(z => !z.missing).flatMap(z => [
+      [`Stay at the ${z.at}, now`, fmtCm(z.L) + (z.skew > .02 ? `, eye ${fmtCm(z.skew)} along from the post` : ''), z.L < q.stay.min || z.L > q.stay.max ? 'hit' : ''],
+      [`Stay at the ${z.at}, hanging to level`, `${fmtCm(z.min)} to ${fmtCm(z.max)}`, z.min < q.stay.min || z.max > q.stay.max ? 'hit' : '']]),
+    ['Stay range', `${fmtCm(q.stay.min)} to ${fmtCm(q.stay.max)}`],
+    ...(() => { const z = q.stays.find(v => !v.missing); return [['Stay leverage about the hinge, now', fmtCm(z.arm)], ['Stay leverage, worst from 15°', fmtCm(z.armMin), z.armMin < .06 ? 'warn' : ''], ['Stay load, 150 N gust on the panel', q.tilt < 10 ? 'Lash the panel when hanging' : `${num((150 + AC.panel.kg*9.81*Math.sin(q.tilt*Math.PI/180))*AC.panel.width/2/Math.max(.01, z.arm), 0)} N per stay: pin it, the knob alone slips`]]; })(),
+    ]]);
   const topW = r ? r.watts : 0, sideW = q ? q.watts : 0, rows = [];
   if (r) rows.push(['Arch panels', `${r.panels} × ${AC.panel.watts} W = ${r.watts} W`]);
   if (q) rows.push(['Lifeline panels', `${q.panels} × ${AC.panel.watts} W = ${q.watts} W`]);
@@ -519,6 +579,9 @@ function setArch(id, opts = {}) {
   if (opts.pipe && AC.pipes.includes(opts.pipe)) archState.pipe = opts.pipe;
   if (opts.orient === 'across' || opts.orient === 'fore') archState.orient = opts.orient;
   if (AC.sidePanels.counts.includes(opts.sides)) archState.sides = opts.sides;
+  if (Number.isInteger(opts.tilt) && opts.tilt >= 0 && opts.tilt <= 90) archState.tilt = opts.tilt;
+  dropQuickSide();
+  if (AC.sidePanels.stays.some(q => q.id === opts.stay)) archState.stay = opts.stay;
   if (AC.rearAngles.includes(opts.rear)) archState.rear = opts.rear;
   if (AC.foreAngles.includes(opts.fore)) archState.fore = opts.fore;
   if ('feet' in opts && (opts.feet === null || AC.rearFeet.some(q => q.id === opts.feet))) archState.feet = opts.feet;
@@ -574,16 +637,22 @@ function setArch(id, opts = {}) {
     document.querySelectorAll('input[name="archBrace"]').forEach(el => { const ok = okFor(el.value); el.disabled = !ok; el.checked = ok && archState.braces.includes(el.value); el.parentElement.title = ok ? '' : 'Not possible on this arch'; el.parentElement.style.opacity = ok ? '' : .45; });
   }
   const n = archState.sides;
-  currentSide = n ? (sideBuilt[n] || (sideBuilt[n] = buildSidePanels(n))) : null;
+  const sk = `${n}|${archState.tilt}|${archState.stay}`;
+  if (looseSide) { disposeSide(looseSide); looseSide = null; }      // tilts between the steps are built once and not kept
+  const keep = AC.sidePanels.tilts.includes(archState.tilt);
+  currentSide = n ? (sideBuilt[sk] || (keep ? (sideBuilt[sk] = buildSidePanels(n, archState.tilt, archState.stay)) : (looseSide = buildSidePanels(n, archState.tilt, archState.stay)))) : null;
+  const tr = document.getElementById('archTiltRange'); if (tr) { tr.value = archState.tilt; document.getElementById('archTiltOut').textContent = `${archState.tilt}°`; }
+  document.getElementById('archTiltWrap').hidden = !n;
   if (currentSide) currentSide.group.visible = true;
   const r = currentBuilt ? measureArch(currentBuilt) : null, q = currentSide ? measureSides(currentSide, currentBuilt) : null;
   const stressOn = !!(r && r.strength && r.strength.stressMap); document.getElementById('archStressWrap').hidden = !stressOn;
   if (currentBuilt) showStress(currentBuilt, stressOn ? archState.stress : 'off');
+  lastSideQ = q;
   renderArchStats(r, q);
   document.getElementById('archCurrent').textContent = d ? `${d.name}, ${n ? `${archState.panels} + ${n*2}` : archState.panels} panels` : n ? `No arch, ${n*2} panels` : 'No arch';
   document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff in its original place.';
-  [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
-  try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}`); } catch (e) { /* not available in some file:// contexts */ }
+  [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archTilt', archState.tilt], ['archStay', archState.stay], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
+  try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}${n ? `&tilt=${archState.tilt}&stay=${archState.stay}` : ''}`); } catch (e) { /* not available in some file:// contexts */ }
   archHooks.forEach(f => f(currentBuilt));
   archKick();
 }
@@ -621,7 +690,20 @@ function initArchUI(kick) {
   };
   addRadios('archPipePick', 'archPipe', AC.pipes.map(p => [p, `${Math.round(p*1000)} mm`]), v => setArch(lastArch, { pipe: +v }));
   addRadios('archSidePick', 'archSides', AC.sidePanels.counts.map(n => [n, n ? `${n} per side` : 'None']), v => setArch(currentArch, { sides: +v }));
+  addRadios('archTiltPick', 'archTilt', AC.sidePanels.tilts.map(t => [t, t === 0 ? 'Hanging' : t === 90 ? 'Level' : `${t}°`]), v => setArch(currentArch, { tilt: +v }));
+  const tr = document.getElementById('archTiltRange'), play = document.getElementById('archTiltPlay');
+  let anim = null;
+  const stop = () => { if (anim) { cancelAnimationFrame(anim); anim = null; play.textContent = 'Play'; setArch(currentArch, { tilt: archState.tilt }); } };
+  tr.addEventListener('input', () => { if (anim) { cancelAnimationFrame(anim); anim = null; play.textContent = 'Play'; } quickTilt(+tr.value); });
+  tr.addEventListener('change', () => setArch(currentArch, { tilt: +tr.value }));
+  play.addEventListener('click', () => {                 // hanging to level and back in about 8 s, then measured where it stops
+    if (anim) return stop();
+    play.textContent = 'Stop'; const t0 = performance.now(), from = archState.tilt;
+    const step = now => { const k = ((now - t0)/4000 + from/90)%2, t = Math.round(90*(k < 1 ? k : 2 - k)); if (t !== archState.tilt) { tr.value = t; quickTilt(t); } anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  });
+  addRadios('archStayPick', 'archStay', AC.sidePanels.stays.map(q => [q.id, q.name]), v => setArch(currentArch, { stay: v }));
   if (innerWidth <= 760) document.getElementById('archPanel').open = false;
   const h = new URLSearchParams(location.hash.slice(1)), a = h.get('arch'), sd = h.get('sides');
-  setArch(a === 'none' ? 'none' : archById(a) ? a : AC.designs[0].id, { panels: +h.get('panels'), pipe: +h.get('pipe')/1000, orient: h.get('layout'), rear: h.has('rear') ? +h.get('rear') : undefined, height: h.get('height'), fore: h.has('fore') ? +h.get('fore') : undefined, mount: h.get('mount'), edge: h.get('edge'), braces: h.has('braces') ? h.get('braces').split('.') : undefined, sides: sd === null ? undefined : +sd });
+  setArch(a === 'none' ? 'none' : archById(a) ? a : AC.designs[0].id, { panels: +h.get('panels'), pipe: +h.get('pipe')/1000, orient: h.get('layout'), rear: h.has('rear') ? +h.get('rear') : undefined, height: h.get('height'), fore: h.has('fore') ? +h.get('fore') : undefined, mount: h.get('mount'), edge: h.get('edge'), braces: h.has('braces') ? h.get('braces').split('.') : undefined, sides: sd === null ? undefined : +sd, tilt: h.has('tilt') ? +h.get('tilt') : undefined, stay: h.get('stay') });
 }

@@ -49,6 +49,7 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .fine{margin:11px 2px 0;font-size:12px;line-height:1.4;color:var(--ink2)}
 @media (max-width:760px){.arch{top:auto;right:8px;left:8px;width:auto;max-width:none;bottom:calc(112px + env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 210px)}}
 @media (max-width:620px){button{padding:9px 10px;font-size:13px}.title{left:16px}}
+  .tilt-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; } .tilt-row input { flex: 1; } .tilt-row output { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -70,6 +71,7 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
       <fieldset class="seg" id="archStressWrap"><legend>Stress colours</legend><div id="archStressPick"></div></fieldset>
     </div>
     <fieldset class="seg"><legend>Panels along lifelines</legend><div id="archSidePick"></div></fieldset>
+    <fieldset class="seg" id="archTiltWrap"><legend>Lifeline panel tilt</legend><div class="tilt-row"><input type="range" id="archTiltRange" min="0" max="90" step="1" value="0" aria-label="Tilt from hanging to level"><output id="archTiltOut">0°</output><button type="button" id="archTiltPlay">Play</button></div><div id="archTiltPick"></div><div id="archStayPick"></div></fieldset>
     <p class="note" id="archNote"></p>
     <div class="stats" id="archStats" aria-live="polite"></div>
     <p class="fine">Measured on the 3D model. The stern is estimated from photos, so check with a tape measure before building.</p>
