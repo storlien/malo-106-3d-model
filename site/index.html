@@ -237,7 +237,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
   let data, map, groups = {};
   function show(d) {
     data = d;
-    const pts = d.points, last = pts[pts.length - 1], cfg = d.config;
+    // real positions lead; samples (sources not set up yet) only show as faded dots on the map, unless there is nothing real at all
+    const real = d.points.filter(p => !p.sample), pts = real.length ? real : d.points, last = pts[pts.length - 1], cfg = d.config;
     // hero card and headline
     if (last) {
       const heard = d.heard[last.src] || last.t, moving = last.sog > 1;
@@ -254,7 +255,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
       [last ? SRC[last.src][0] : '–', 'latest position from']];
     $('figs').innerHTML = figs.map(([v, k]) => `<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
     $('recent').innerHTML = pts.slice(-6).reverse().map(p => `<tr><td>${esc(day(p.t))}</td><td>${esc(SRC[p.src][0])}${p.sample ? ' <small>(sample)</small>' : ''}</td><td>${esc(pos(p))}</td><td>${p.sog === null ? '–' : esc(p.sog) + ' kn'}</td><td>${p.cog === null ? '–' : esc(Math.round(p.cog)) + '°'}</td></tr>`).join('');
-    const samples = [...new Set(pts.filter(p => p.sample).map(p => SRC[p.src][0]))];
+    const samples = [...new Set(d.points.filter(p => p.sample).map(p => SRC[p.src][0]))];
     $('samplenote').textContent = samples.length ? `Sample positions shown for ${samples.join(', ')}, until ${samples.length > 1 ? 'they are' : 'it is'} set up.` : '';
     drawMap(); embeds(cfg, last);
   }
@@ -273,17 +274,18 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
   }
   function layers(fit) {
     Object.values(groups).forEach(g => g.remove()); groups = {};
-    const on = Object.keys(SRC).filter(k => $(`src-${k}`).checked), pts = data.points.filter(p => on.includes(p.src));
-    if (!pts.length) return;
-    groups.line = L.polyline(pts.map(p => [p.lat, p.lon]), { color: getComputedStyle(document.body).color, weight: 2.5, dashArray: '2 7', lineCap: 'round' }).addTo(map);
+    const on = Object.keys(SRC).filter(k => $(`src-${k}`).checked), shown = data.points.filter(p => on.includes(p.src));
+    const real = shown.filter(p => !p.sample), pts = real.length || data.points.some(p => !p.sample) ? real : shown;
+    if (!shown.length) return;
+    if (pts.length) groups.line = L.polyline(pts.map(p => [p.lat, p.lon]), { color: getComputedStyle(document.body).color, weight: 2.5, dashArray: '2 7', lineCap: 'round' }).addTo(map);
     on.forEach(k => {
-      groups[k] = L.layerGroup(data.points.filter(p => p.src === k).map(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1.5, fillColor: SRC[k][1], fillOpacity: 1 })
+      groups[k] = L.layerGroup(data.points.filter(p => p.src === k).map(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1.5, fillColor: SRC[k][1], fillOpacity: p.sample && pts !== shown ? .35 : 1, opacity: p.sample && pts !== shown ? .5 : 1 })
         .bindPopup(`<b>${esc(SRC[k][0])}${p.sample ? ' (sample)' : ''}</b>${esc(day(p.t))}<br>${esc(pos(p))}<br>${p.sog === null ? '' : esc(p.sog) + ' kn'} ${p.cog === null ? '' : esc(Math.round(p.cog)) + '°'}`))).addTo(map);
     });
-    const last = pts[pts.length - 1];
+    const last = (pts.length ? pts : shown)[(pts.length ? pts : shown).length - 1];
     groups.last = L.layerGroup([L.circleMarker([last.lat, last.lon], { radius: 16, stroke: false, fillColor: '#c8102e', fillOpacity: .22 }),
       L.circleMarker([last.lat, last.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#c8102e', fillOpacity: 1 })]).addTo(map);
-    if (fit === true) map.fitBounds(groups.line.getBounds(), { padding: [30, 30] });
+    if (fit === true) { const b = L.latLngBounds(shown.map(p => [p.lat, p.lon])); map.fitBounds(b, { padding: [30, 30], maxZoom: 12 }); }
   }
 
   // each service's own map, loaded when its tab is first opened
