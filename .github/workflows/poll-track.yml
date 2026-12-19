@@ -1,8 +1,6 @@
 # Fetches SY Alizée's latest positions every 20 minutes so the track has no gaps when nobody is looking at the site.
 # aprs.fi only gives the latest position, so a position missed between polls is lost.
-# Set up once in the GitHub repo: Settings → Secrets and variables → Actions:
-#   variable SITE_URL  = the site's address, e.g. https://example.vercel.app
-#   secret   CRON_SECRET = the same value as CRON_SECRET in Vercel
+# SITE_URL (variable) and CRON_SECRET (secret, the same value as CRON_SECRET in Vercel) live in the GitHub environment malo-106.
 name: Poll track
 on:
   schedule: [{ cron: '*/20 * * * *' }]
@@ -10,6 +8,12 @@ on:
 jobs:
   poll:
     runs-on: ubuntu-latest
-    if: ${{ vars.SITE_URL != '' }}
+    environment: malo-106
     steps:
-      - run: curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ vars.SITE_URL }}/api/poll"
+      - name: Poll the site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          [ -n "$SITE_URL" ] || { echo "SITE_URL is not set"; exit 0; }
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "${SITE_URL%/}/api/poll"
