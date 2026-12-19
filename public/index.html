@@ -177,11 +177,33 @@
     if (fit === true) { const b = L.latLngBounds(shown.map(p => [p.lat, p.lon])); map.fitBounds(b, { padding: [30, 30], maxZoom: 12 }); }
   }
 
+  // the APRS positions on their own, drawn when the aprs.fi tab is first opened
+  let amap;
+  function aprsMap() {
+    if (amap) { amap.invalidateSize(); return; }
+    if (!window.L) return;
+    const all = data.points.filter(p => p.src === 'aprs'), real = all.filter(p => !p.sample), pts = real.length ? real : all;
+    amap = L.map('map-aprs', { scrollWheelZoom: false, attributionControl: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(amap);
+    L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(amap);
+    if (!pts.length) { amap.setView([59.9, 10.6], 9); return; }
+    const ll = pts.map(p => [p.lat, p.lon]);
+    if (pts.length > 1) L.polyline(ll, { color: SRC.aprs[1], weight: 2.5, dashArray: '2 7', lineCap: 'round' }).addTo(amap);
+    pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1.5, fillColor: SRC.aprs[1], fillOpacity: 1 })
+      .bindPopup(`<b>APRS${p.sample ? ' (sample)' : ''}</b>${esc(day(p.t))}<br>${esc(pos(p))}<br>${p.sog === null ? '' : esc(p.sog) + ' kn'} ${p.cog === null ? '' : esc(Math.round(p.cog)) + '°'}`).addTo(amap));
+    const last = pts[pts.length - 1];
+    L.circleMarker([last.lat, last.lon], { radius: 8, color: '#fff', weight: 3, fillColor: SRC.aprs[1], fillOpacity: 1 }).addTo(amap);
+    amap.fitBounds(L.latLngBounds(ll), { padding: [30, 30], maxZoom: 12 });
+  }
+
   // each service's own map, loaded when its tab is first opened
   const empty = (t, x) => `<div class="empty"><b>${t}</b>${x}</div>`;
   function embeds(cfg, last) {
     const c = encodeURIComponent(cfg.callsign);
-    $('view-aprs').dataset.src = `https://aprs.fi/${c}`;
+    // aprs.fi can no longer be framed (its embed address returns nothing and its page fails inside a frame),
+    // so this tab draws the APRS positions alone and links to aprs.fi itself
+    $('view-aprs').innerHTML = `<div class="map" id="map-aprs" aria-label="Map of SY Alizée's APRS positions"></div>
+      <div class="chips"><a class="btn" href="https://aprs.fi/${c}" target="_blank" rel="noopener">Open ${esc(cfg.callsign)} on aprs.fi ↗</a></div>`;
     if (cfg.mapshare) $('view-inreach').dataset.src = `https://share.garmin.com/${encodeURIComponent(cfg.mapshare)}`;
     else $('view-inreach').innerHTML = empty('Garmin inReach is not set up yet', 'Its own MapShare map shows here once the MapShare name is added.');
     if (cfg.mmsi && last) $('view-mt').dataset.src = `https://www.marinetraffic.com/en/ais/embed/zoom:9/centery:${last.lat}/centerx:${last.lon}/maptype:4/shownames:false/mmsi:${encodeURIComponent(cfg.mmsi)}/shipid:0/fleet:/fleet_id:/vtypes:/showmenu:/remember:false`;
@@ -193,6 +215,7 @@
     const v = $(`view-${b.dataset.view}`);
     if (v.dataset.src && !v.querySelector('iframe')) v.innerHTML = `<iframe src="${esc(v.dataset.src)}" title="${esc(b.textContent)} map" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
     if (b.dataset.view === 'all' && map) map.invalidateSize();
+    if (b.dataset.view === 'aprs') aprsMap();
   }));
 
   fetch('/api/track').then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => d.points ? d : fallback()).catch(fallback).then(show);
