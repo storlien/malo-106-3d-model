@@ -183,7 +183,7 @@
     if (i.alt !== undefined) row('Altitude', `${Math.round(i.alt)} m`);
     if (p.src !== 'inreach') {
       row('Received', i.path ? route(i) : 'Not stored for this position');
-      row('Frequency', `<small>${i.from && /^WINLINK/i.test(i.from) ? 'Not passed on by Winlink.' : 'Not part of an APRS report: the packet carries no frequency.'} Write it in the report\u2019s comment to have it shown here.</small>`);
+      row('Frequency', `<small>${i.from && /^WINLINK/i.test(i.from) ? 'Not passed on by Winlink.' : 'Not part of an APRS report: the packet carries no frequency.'}</small>`);
       if (i.from) row('Packet', `<code>${esc(i.from)}&gt;${esc([i.to, i.path].filter(Boolean).join(','))}</code>`);
       if (i.comment) row('Comment', esc(i.comment));
       if (i.status) row('Status', esc(i.status));
