@@ -1,6 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "buildCommand": "python3 model/build.py",
   "outputDirectory": "public",
-  "crons": [{ "path": "/api/poll", "schedule": "0 5 * * *" }]
+  "crons": [
+    {
+      "path": "/api/poll",
+      "schedule": "0 5 * * *"
+    }
+  ]
 }

@@ -34,3 +34,6 @@ for f in (here.parent/'site').rglob('*'):
     if f.is_file():
         d = pub/f.relative_to(here.parent/'site'); d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(f, d)
 print(f'{pub/"index.html"} (front page)')
+
+import runpy
+runpy.run_path(str(here.parent/'sitegen.py'), run_name='__main__')    # log entries, the lady's page, front-page cards
