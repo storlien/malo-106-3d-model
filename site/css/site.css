@@ -145,3 +145,18 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
 .pager a:hover{text-decoration:underline}
 .pager small{display:block;font-weight:400;color:var(--ink2)}
 @media(max-width:860px){.posts.all{grid-template-columns:minmax(0,1fr)}}
+
+/* full-size photo viewer */
+.lightbox{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(5,10,28,.94);color:#fff}
+.lightbox::backdrop{background:transparent}
+.lightbox figure{margin:0;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;padding:56px 72px 20px}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
+.lightbox figcaption{padding-top:12px;font-size:15px;color:#c3cde3;text-align:center}
+.lightbox button{position:absolute;appearance:none;border:0;background:rgba(255,255,255,.12);color:#fff;width:48px;height:48px;border-radius:50%;font:300 32px/1 Figtree,sans-serif;cursor:pointer}
+.lightbox button:hover{background:rgba(255,255,255,.24)}
+.lightbox button:focus-visible{outline:3px solid #6aa3ff}
+.lb-close{top:12px;right:12px}
+.lb-prev{left:12px;top:50%;translate:0 -50%}.lb-next{right:12px;top:50%;translate:0 -50%}
+.lightbox.single .lb-prev,.lightbox.single .lb-next{display:none}
+.lb-count{position:absolute;top:24px;left:20px;font-size:14px;color:#c3cde3}
+@media(max-width:600px){.lightbox figure{padding:56px 8px 16px}.lb-prev,.lb-next{top:auto;bottom:12px;translate:none}}

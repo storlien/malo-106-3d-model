@@ -93,7 +93,7 @@ def page(depth, title, desc, head, main, extra_head=''):
 
 <header>
   <a class="mark" href="{up}">SY Alizée</a>
-  <nav aria-label="Sections"><a href="{up}#tracking">Tracking</a><a href="{up}lady/">The lady</a><a href="{up}log/">Log</a></nav>
+  <nav aria-label="Sections"><a href="{up}#tracking">Tracking</a><a href="{up}lady/">The lady</a><a href="{up}log/">Logbook</a></nav>
   <a class="btn" href="{up}model/">3D model</a>
 </header>
 
@@ -109,6 +109,7 @@ def page(depth, title, desc, head, main, extra_head=''):
     <a href="https://aprs.fi/LB0TI" rel="noopener">LB0TI on aprs.fi</a>
   </div>
 </footer>
+<script src="{up}js/lightbox.js"></script>
 </body>
 </html>
 '''
@@ -177,10 +178,10 @@ def build():
                 if f.is_file() and f.name != 'index.md': shutil.copy2(f, out/f.name)
         newer, older = (entries[i - 1] if i else None), (entries[i + 1] if i + 1 < len(entries) else None)
         link = lambda x, w: f'<a href="../{x["slug"]}/"><small>{w}</small>{html.escape(x["title"])}</a>' if x else '<span></span>'
-        sample = '<p class="sample">This is a sample entry, to show how a log page looks.</p>\n' if e['sample'] else ''
+        sample = '<p class="sample">This is a sample entry, to show how a logbook page looks.</p>\n' if e['sample'] else ''
         main = (f'<article class="band">\n{sample}<div class="prose">\n{markdown(e["body"], resolver(2))}\n</div>\n'
                 f'<nav class="pager" aria-label="More entries">{link(older, "← Older")}{link(newer, "Newer →")}</nav>\n</article>')
-        head = pagehead(e['cover_from']('../../') if e['cover'] else '', '<a class="crumb" href="../">← The log</a>', e['title'],
+        head = pagehead(e['cover_from']('../../') if e['cover'] else '', '<a class="crumb" href="../">← Logbook</a>', e['title'],
                         sub_html=f'<p><time datetime="{e["date"].isoformat()}">{nice_date(e["date"])}</time></p>')
         (out/'index.html').write_text(page(2, e['title'], e['summary'], head, main), 'utf-8')
 
@@ -188,8 +189,8 @@ def build():
     note = '<p class="note">Entries marked sample are there to show the layout.</p>' if any(e['sample'] for e in entries) else ''
     grid = '\n'.join(card(e, '../') for e in entries) or '<p>No entries yet.</p>'
     (PUB/'log').mkdir(parents=True, exist_ok=True)
-    (PUB/'log/index.html').write_text(page(1, 'The log', 'Log entries from SY Alizée.',
-        pagehead('../img/hero.jpg', '<a class="crumb" href="../">← SY Alizée</a>', 'The log', 'News from on board, newest first.'),
+    (PUB/'log/index.html').write_text(page(1, 'Logbook', 'The logbook of SY Alizée.',
+        pagehead('../img/hero.jpg', '<a class="crumb" href="../">← SY Alizée</a>', 'Logbook', 'News from on board, newest first.'),
         f'<section class="band"><div class="wrap"><div class="posts all">\n{grid}\n</div>{note}</div></section>'), 'utf-8')
 
     # the lady
