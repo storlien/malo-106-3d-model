@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SY Alizée</title>
+<meta name="claude:search" content="Front page of a sailing boat's website and travel blog. It shows a large photo of the boat at anchor, her latest position with speed and course, one map that combines APRS, Garmin inReach and AIS positions, each service's own map in its own tab, the boat's particulars, recent log entries, and a button into a 3D model of the boat. Navy, white and flag-red, like a cruising yacht's own site.">
+<script>if (/^#(arch|view|layer|sides|hf)/.test(location.hash)) location.replace('model/' + location.hash);</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio:ital,wght@1,500;1,600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1430);--ink:light-dark(#14275f,#e9eef8);--ink2:light-dark(#4d5b78,#a9b6d2);--navy:#14275f;--sea:light-dark(#dcebf2,#13254d);--line:light-dark(rgba(20,39,95,.14),rgba(233,238,248,.14));--red:#c8102e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:inherit}
+h1,h2{font-family:Gelasio,Georgia,serif;font-style:italic;font-weight:500;line-height:1.05;margin:0}
+h2{font-size:clamp(32px,4.4vw,48px)}
+h3{margin:0;font-size:19px;line-height:1.25}
+.wrap{max-width:1240px;margin-inline:auto}
+.band{padding-block:clamp(40px,6vw,88px);padding-inline:max(5vw,16px)}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 22px;border-radius:999px;background:var(--red);color:#fff;font-weight:600;text-decoration:none}
+.btn:hover{filter:brightness(1.08)}
+.btn:focus-visible,a:focus-visible{outline:3px solid #6aa3ff;outline-offset:3px}
+.ghost{background:transparent;border:1.5px solid currentColor;color:inherit}
+.note{font-size:13px;color:var(--ink2);margin:14px 0 0}
+
+/* top bar, over the photo */
+header{position:absolute;inset:0 0 auto;z-index:2;display:flex;align-items:center;gap:20px;padding:16px max(5vw,16px);color:#fff}
+header .mark{font:italic 600 24px/1 Gelasio,Georgia,serif;text-decoration:none;margin-right:auto}
+header nav{display:flex;gap:22px;font-weight:500}
+header nav a{text-decoration:none;opacity:.92}
+header nav a:hover{opacity:1;text-decoration:underline}
+
+/* hero */
+.hero{position:relative;min-height:min(86vh,820px);display:grid;align-items:end;color:#fff;background:#14275f url(img/hero.jpg) center 42%/cover}
+.hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(9,20,52,.55) 0,rgba(9,20,52,0) 22%,rgba(9,20,52,0) 50%,rgba(9,20,52,.82) 100%)}
+.hero .wrap{position:relative;width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:28px;align-items:end;padding:120px max(5vw,16px) clamp(28px,5vw,56px)}
+.hero h1{font-size:clamp(48px,8.4vw,104px)}
+.hero p{margin:10px 0 0;font-size:18px;font-weight:500}
+.hero h1,.hero p,header{text-shadow:0 1px 12px rgba(5,14,40,.55)}
+header .btn{text-shadow:none}
+.pos{background:rgba(247,249,250,.94);color:#14275f;border-radius:18px;padding:20px 22px;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.pos .live{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;color:#4d5b78}
+.pos .live i{width:10px;height:10px;border-radius:50%;background:#1aa35a;box-shadow:0 0 0 4px rgba(26,163,90,.2)}
+.pos .ll{font:600 26px/1.15 Figtree,sans-serif;margin:8px 0 14px;font-variant-numeric:tabular-nums}
+.pos dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.pos dt{font-size:13px;color:#4d5b78}.pos dd{margin:0;font-weight:600;font-size:18px}
+.pos a{font-weight:600;font-size:15px}
+
+/* tracking */
+.track .wrap{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(24px,4vw,48px)}
+.track h2{grid-column:1/-1}
+.figs small{display:block;font-size:13px;color:var(--ink2)}
+.track .lede{grid-column:1/-1;margin:-8px 0 0;max-width:62ch;color:var(--ink2);font-size:17px}
+.tabs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.tabs button{appearance:none;border:1.5px solid var(--line);background:transparent;color:var(--ink);font:600 15px/1 Figtree,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tabs button:focus-visible{outline:3px solid #6aa3ff;outline-offset:2px}
+.views{min-width:0}
+.map,.view iframe,.empty{width:100%;aspect-ratio:16/10;border:0;border-radius:18px;background:var(--sea);display:block}
+.map{z-index:0}
+.empty{display:grid;place-content:center;gap:6px;text-align:center;padding:24px;color:var(--ink2)}
+.empty b{color:var(--ink);font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chips label{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1.5px solid var(--line);border-radius:999px;font-size:14px;font-weight:500;cursor:pointer}
+.chips i{width:12px;height:12px;border-radius:50%}
+.chips input{accent-color:var(--ink);width:16px;height:16px;margin:0}
+.leaflet-container{font:14px/1.4 Figtree,system-ui,sans-serif}
+.leaflet-popup-content b{display:block}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px;align-content:start}
+.figs b{display:block;font:600 clamp(30px,3.6vw,42px)/1 Figtree,sans-serif;font-variant-numeric:tabular-nums}
+.figs span{font-size:14px;color:var(--ink2)}
+.recent{grid-column:1/-1;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:11px 12px 11px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:13px;font-weight:600;color:var(--ink2)}
+
+/* boat */
+.boat{background:var(--navy);color:#fff}
+.boat .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.boat img{border-radius:18px;aspect-ratio:4/3;object-fit:cover;width:100%}
+.boat p{color:#d5ddef;max-width:60ch}
+.specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 18px;margin:26px 0 0;padding:0}
+.specs div{border-top:1px solid rgba(255,255,255,.22);padding-top:10px}
+.specs dt{font-size:13px;color:#a9b6d2}.specs dd{margin:2px 0 0;font-weight:600;font-size:20px}
+
+/* log */
+.posts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:28px}
+.post{display:flex;flex-direction:column;gap:8px;text-decoration:none}
+.post .ph{aspect-ratio:3/2;border-radius:14px;background:var(--sea) center/cover}
+.post time{font-size:13px;color:var(--ink2)}
+.post p{margin:0;color:var(--ink2)}
+.post:hover h3{text-decoration:underline}
+.loghead{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px}
+
+/* 3d */
+.model{background:linear-gradient(180deg,#cfe3ee,#5f9db3);color:#0d1d4a}
+.model .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,4vw,56px);align-items:center}
+.model p{max-width:52ch;font-size:17px}
+.model ul{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:20px 0 28px;list-style:none}
+.model li{background:rgba(255,255,255,.7);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:500}
+.model img{width:100%;border-radius:18px;box-shadow:0 24px 50px rgba(13,29,74,.3)}
+
+footer{background:var(--navy);color:#c3cde3;font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
+
+@media(max-width:860px){
+  header nav{display:none}
+  .hero .wrap,.track .wrap,.boat .wrap,.model .wrap{grid-template-columns:minmax(0,1fr)}
+  .posts{grid-template-columns:minmax(0,1fr)}
+  .model .wrap>div:first-child{order:2}
+}
+@media(max-width:520px){.specs,.pos dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+
+<header>
+  <a class="mark" href="./">SY Alizée</a>
+  <nav aria-label="Sections"><a href="#tracking">Tracking</a><a href="#boat">The boat</a><a href="#log">Log</a></nav>
+  <a class="btn" id="to3d-top" href="model/">3D model</a>
+</header>
+
+<section class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <h1>SY Alizée</h1>
+      <p>Malö 106 · call sign LB0TI</p>
+    </div>
+    <aside class="pos" aria-label="Latest position">
+      <div class="live"><i></i><span id="heard">Looking for her latest position…</span></div>
+      <div class="ll" id="ll">–</div>
+      <dl>
+        <div><dt>Speed</dt><dd id="sog">–</dd></div>
+        <div><dt>Course</dt><dd id="cog">–</dd></div>
+        <div><dt>Time</dt><dd id="when">–</dd></div>
+      </dl>
+      <a href="https://aprs.fi/#!call=a%2FLB0TI" rel="noopener">Follow LB0TI on aprs.fi →</a>
+    </aside>
+  </div>
+</section>
+
+<section class="band track" id="tracking">
+  <div class="wrap">
+    <h2 id="headline">Where SY Alizée is</h2>
+    <p class="lede">Her position comes from three sources: APRS radio through aprs.fi, the Garmin inReach satellite messenger, and AIS. The first map puts them together; the other tabs show each service's own map.</p>
+    <div class="tabs" role="tablist" aria-label="Map">
+      <button role="tab" id="tab-all" aria-selected="true" data-view="all">All sources</button>
+      <button role="tab" id="tab-aprs" aria-selected="false" data-view="aprs">aprs.fi</button>
+      <button role="tab" id="tab-inreach" aria-selected="false" data-view="inreach">Garmin inReach</button>
+      <button role="tab" id="tab-mt" aria-selected="false" data-view="mt">MarineTraffic</button>
+    </div>
+    <div class="views">
+      <div class="view" id="view-all" role="tabpanel"><div class="map" id="map" aria-label="Map of SY Alizée's track from all sources"></div><div class="chips" id="chips"></div></div>
+      <div class="view" id="view-aprs" role="tabpanel" hidden></div>
+      <div class="view" id="view-inreach" role="tabpanel" hidden></div>
+      <div class="view" id="view-mt" role="tabpanel" hidden></div>
+    </div>
+    <div class="figs" id="figs"></div>
+    <div class="recent">
+      <table>
+        <thead><tr><th>Time</th><th>Source</th><th>Position</th><th>Speed</th><th>Course</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+      <p class="note" id="samplenote"></p>
+      <p class="note">Positions from <a href="https://aprs.fi/" rel="noopener">aprs.fi</a>, Garmin inReach MapShare and AIS. Map © OpenStreetMap contributors, sea marks © OpenSeaMap.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band boat" id="boat">
+  <div class="wrap">
+    <img src="img/boat.jpg" alt="SY Alizée moored against a granite shore, blue canvas and Norwegian flag at the stern">
+    <div>
+      <h2>The boat</h2>
+      <p>SY Alizée is a Malö 106, built by Malö Yachts in Sweden. She is being fitted out for long passages: a solar arch over the stern, solar panels on the lifelines, radar on the mast and an end-fed HF antenna.</p>
+      <dl class="specs">
+        <div><dt>Length</dt><dd>10.60 m</dd></div>
+        <div><dt>Beam</dt><dd>3.35 m</dd></div>
+        <div><dt>Draft</dt><dd>1.58 m</dd></div>
+        <div><dt>Engine</dt><dd>Yanmar 3JH5E</dd></div>
+        <div><dt>Call sign</dt><dd>LB0TI</dd></div>
+        <div><dt>Flag</dt><dd>Norway</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="log">
+  <div class="wrap">
+    <div class="loghead"><h2>From the log</h2><a class="btn ghost" href="#log">All entries</a></div>
+    <div class="posts" id="posts"></div>
+    <p class="note">These log entries are samples.</p>
+  </div>
+</section>
+
+<section class="band model" id="model">
+  <div class="wrap">
+    <div>
+      <h2>SY Alizée in 3D</h2>
+      <p>A measured model of the boat, used to plan every change before it is made: where the arch stands, how the lifeline panels tilt, what the radar sees and how the HF antenna performs.</p>
+      <ul><li>Solar arch</li><li>Tilting lifeline panels</li><li>Radar beam</li><li>HF antenna</li><li>Rig and canvas</li></ul>
+      <a class="btn" id="to3d" href="model/">Open the 3D model →</a>
+    </div>
+    <img src="img/model.jpg" alt="3D model of SY Alizée with solar arch, tilted lifeline panels and rig">
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>SY Alizée · Malö 106 · LB0TI</span>
+    <a href="https://aprs.fi/#!call=a%2FLB0TI" rel="noopener">LB0TI on aprs.fi</a>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="js/sample-track.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const SRC = { aprs: ['APRS', '#c8102e'], inreach: ['Garmin inReach', '#e07a10'], ais: ['AIS', '#1d7fc4'] };
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dm = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d)*60).toFixed(1).padStart(4, '0')}′ ${v >= 0 ? p : n}`; };
+  const pos = p => `${dm(p.lat, 'N', 'S')}  ${dm(p.lon, 'E', 'W')}`;
+  const day = t => { const d = new Date(t*1000), now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+    const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === now.toDateString() ? `Today ${hm}` : d.toDateString() === y.toDateString() ? `Yesterday ${hm}` : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${hm}`; };
+  const ago = t => { const m = Math.round((Date.now()/1000 - t)/60); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m/60)} h ago` : `${Math.round(m/1440)} days ago`; };
+  const compass = c => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(c/45)%8];
+  const nm = (a, b) => { const r = Math.PI/180, x = (b.lon - a.lon)*r*Math.cos((a.lat + b.lat)/2*r), y = (b.lat - a.lat)*r; return Math.hypot(x, y)*3440.1; };
+  const fallback = () => ({ config: { callsign: 'LB0TI', mmsi: null, mapshare: null }, live: { aprs: false, inreach: false, ais: false }, heard: {}, points: sampleTrack(Date.now(), ['aprs', 'inreach', 'ais']) });
+
+  let data, map, groups = {};
+  function show(d) {
+    data = d;
+    const pts = d.points, last = pts[pts.length - 1], cfg = d.config;
+    // hero card and headline
+    if (last) {
+      const heard = d.heard[last.src] || last.t, moving = last.sog > 1;
+      $('heard').textContent = `Last heard ${ago(heard)} via ${SRC[last.src][0]}${last.sample ? ' (sample)' : ''}`;
+      $('ll').textContent = pos(last); $('sog').textContent = last.sog === null ? '–' : `${last.sog} kn`;
+      $('cog').textContent = last.cog === null ? '–' : `${Math.round(last.cog)}°`; $('when').textContent = day(heard).replace(/^Today /, '');
+      $('headline').textContent = moving ? `Under way, heading ${compass(last.cog)}` : `Lying still since ${day(last.t)}`;
+    }
+    // figures for the last seven days, from all sources together
+    const wk = pts.filter(p => p.t > Date.now()/1000 - 7*86400), under = wk.filter(p => p.sog > 1);
+    let dist = 0; for (let i = 1; i < wk.length; i++) dist += nm(wk[i - 1], wk[i]);
+    const figs = [[`${Math.round(dist)} nm`, 'sailed in the last 7 days'], [String(wk.length), 'positions in the last 7 days'],
+      [under.length ? `${(under.reduce((a, p) => a + p.sog, 0)/under.length).toFixed(1)} kn` : '–', 'average under way'],
+      [last ? SRC[last.src][0] : '–', 'latest position from']];
+    $('figs').innerHTML = figs.map(([v, k]) => `<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+    $('recent').innerHTML = pts.slice(-6).reverse().map(p => `<tr><td>${esc(day(p.t))}</td><td>${esc(SRC[p.src][0])}${p.sample ? ' <small>(sample)</small>' : ''}</td><td>${esc(pos(p))}</td><td>${p.sog === null ? '–' : esc(p.sog) + ' kn'}</td><td>${p.cog === null ? '–' : esc(Math.round(p.cog)) + '°'}</td></tr>`).join('');
+    const samples = [...new Set(pts.filter(p => p.sample).map(p => SRC[p.src][0]))];
+    $('samplenote').textContent = samples.length ? `Sample positions shown for ${samples.join(', ')}, until ${samples.length > 1 ? 'they are' : 'it is'} set up.` : '';
+    drawMap(); embeds(cfg, last);
+  }
+
+  // one map with every source: a dot per position in the source's colour, one line through them all in time order
+  function drawMap() {
+    if (!window.L) { $('map').innerHTML = '<div class="empty"><b>The map could not load</b>Check the connection and reload.</div>'; return; }
+    if (!map) {
+      map = L.map('map', { scrollWheelZoom: false, attributionControl: false });
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+      L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+      $('chips').innerHTML = Object.entries(SRC).map(([k, [n, c]]) => `<label><input type="checkbox" id="src-${k}" checked><i style="background:${c}"></i>${n}</label>`).join('');
+      Object.keys(SRC).forEach(k => $(`src-${k}`).addEventListener('change', layers));
+    }
+    layers(true);
+  }
+  function layers(fit) {
+    Object.values(groups).forEach(g => g.remove()); groups = {};
+    const on = Object.keys(SRC).filter(k => $(`src-${k}`).checked), pts = data.points.filter(p => on.includes(p.src));
+    if (!pts.length) return;
+    groups.line = L.polyline(pts.map(p => [p.lat, p.lon]), { color: getComputedStyle(document.body).color, weight: 2.5, dashArray: '2 7', lineCap: 'round' }).addTo(map);
+    on.forEach(k => {
+      groups[k] = L.layerGroup(data.points.filter(p => p.src === k).map(p => L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1.5, fillColor: SRC[k][1], fillOpacity: 1 })
+        .bindPopup(`<b>${esc(SRC[k][0])}${p.sample ? ' (sample)' : ''}</b>${esc(day(p.t))}<br>${esc(pos(p))}<br>${p.sog === null ? '' : esc(p.sog) + ' kn'} ${p.cog === null ? '' : esc(Math.round(p.cog)) + '°'}`))).addTo(map);
+    });
+    const last = pts[pts.length - 1];
+    groups.last = L.layerGroup([L.circleMarker([last.lat, last.lon], { radius: 16, stroke: false, fillColor: '#c8102e', fillOpacity: .22 }),
+      L.circleMarker([last.lat, last.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#c8102e', fillOpacity: 1 })]).addTo(map);
+    if (fit === true) map.fitBounds(groups.line.getBounds(), { padding: [30, 30] });
+  }
+
+  // each service's own map, loaded when its tab is first opened
+  const empty = (t, x) => `<div class="empty"><b>${t}</b>${x}</div>`;
+  function embeds(cfg, last) {
+    const c = encodeURIComponent(cfg.callsign);
+    $('view-aprs').dataset.src = `https://aprs.fi/#!call=a%2F${c}&timerange=604800&tail=604800`;
+    if (cfg.mapshare) $('view-inreach').dataset.src = `https://share.garmin.com/${encodeURIComponent(cfg.mapshare)}`;
+    else $('view-inreach').innerHTML = empty('Garmin inReach is not set up yet', 'Its own MapShare map shows here once the MapShare name is added.');
+    if (cfg.mmsi && last) $('view-mt').dataset.src = `https://www.marinetraffic.com/en/ais/embed/zoom:9/centery:${last.lat}/centerx:${last.lon}/maptype:4/shownames:false/mmsi:${encodeURIComponent(cfg.mmsi)}/shipid:0/fleet:/fleet_id:/vtypes:/showmenu:/remember:false`;
+    else $('view-mt').innerHTML = empty('MarineTraffic is not set up yet', 'Its own map of SY Alizée shows here once her MMSI is added.');
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+    document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== `view-${b.dataset.view}`; });
+    const v = $(`view-${b.dataset.view}`);
+    if (v.dataset.src && !v.querySelector('iframe')) v.innerHTML = `<iframe src="${esc(v.dataset.src)}" title="${esc(b.textContent)} map" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
+    if (b.dataset.view === 'all' && map) map.invalidateSize();
+  }));
+
+  // sample log entries for the draft
+  const posts = [['12 December','Measuring for the solar arch','Pipe lengths, angles and the clearance to the backstay, worked out on the model before any steel is cut.','img/hero.jpg'],
+                 ['3 December','Lifeline panels that tilt','Hatch stays, a hinge tube and the right angle for the winter sun.','img/boat.jpg'],
+                 ['24 November','An HF antenna without a ground plate','End-fed wires, counterpoises and a bare wire in the sea, compared band by band.','img/model.jpg']];
+  $('posts').innerHTML = posts.map(([d, t, x, img]) => `<a class="post" href="#log"><div class="ph" style="background-image:url(${img})"></div><time>${d}</time><h3>${t}</h3><p>${x}</p></a>`).join('');
+
+  fetch('/api/track').then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => d.points ? d : fallback()).catch(fallback).then(show);
+}
+</script>
+</body>
+</html>

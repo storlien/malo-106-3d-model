@@ -1,6 +1,6 @@
 # SY Alizée: 3D model
 
-Open `../public/index.html` in a browser. It is one self-contained page and works offline.
+Open `../public/model/index.html` in a browser. It is one self-contained page and works offline.
 
 ## Changing the boat
 
@@ -33,7 +33,7 @@ To add a design, copy an entry in `solarArches.designs` in `spec.js`, change its
 
 ## Deploying on Vercel
 
-The site is the static page `public/index.html`, which is committed. Vercel only serves that folder, so `photos/` is not published as part of the site. Run `python3 model/build.py` and commit the result before pushing a change.
+The site is the static folder `public/`, which is committed: the front page (copied from `site/`) at `/` and the 3D model at `/model/` (`public/model/index.html`). Vercel only serves that folder, so `photos/` is not published as part of the site. Run `python3 model/build.py` and commit the result before pushing a change.
 
 ## Files
 

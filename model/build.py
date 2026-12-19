@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle model/ into one self-contained static page: public/index.html."""
+"""Build the website into public/: the front page from site/ at /, and the 3D model bundled into one self-contained page at /model/."""
 import base64
 from pathlib import Path
 
@@ -23,7 +23,14 @@ parts += [p.read_text('utf-8') for p in sorted((here/'fittings').glob('[0-9]*.js
 html = (here/'template.html').read_text('utf-8')
 html = html.replace('/*THREE*/', safe((here/'vendor/three.min.js').read_text('utf-8')))
 html = html.replace('/*MODEL*/', safe('\n'.join(parts)))
-out = here.parent/'public/index.html'
-out.parent.mkdir(exist_ok=True)
+import shutil
+pub = here.parent/'public'
+out = pub/'model/index.html'
+out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(html, 'utf-8')
 print(f'{out} ({len(html)/1e6:.2f} MB)')
+# the front page and its pictures, copied as they are
+for f in (here.parent/'site').rglob('*'):
+    if f.is_file():
+        d = pub/f.relative_to(here.parent/'site'); d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(f, d)
+print(f'{pub/"index.html"} (front page)')
