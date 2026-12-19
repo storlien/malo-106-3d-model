@@ -163,9 +163,9 @@
     const before = q < 0 ? parts : parts.slice(0, q), code = q < 0 ? '' : parts[q], gate = q < 0 ? '' : parts[q + 1] || '';
     const net = before.some(x => /^TCPIP/i.test(x)) || /^qA[CXUSI]$/.test(code);
     const digis = before.filter(x => !/^(WIDE|TCPIP|RELAY|TRACE|NOGATE|RFONLY)/i.test(x.replace('*', ''))).map(x => x.replace('*', ''));
-    const wl = /WLNK|WINLINK/i.test([i.path, i.to, i.comment].join(' '));
+    const wl = /^WINLINK/i.test(i.from || '') || /^APWL/i.test(i.to || '') || /WLNK/i.test(i.path || '');   // Winlink posts reports as WINLINK>APWL2K
     let how;
-    if (wl) how = `Sent through Winlink${gate ? `, which put it on APRS-IS at ${call(gate)}` : ''}`;
+    if (wl) how = `Sent as a Winlink position report. Winlink's servers posted it to APRS-IS over the internet${gate ? ` (at ${call(gate)})` : ''}; the Winlink gateway and frequency it went through are not passed on`;
     else if (net) how = `Sent over the internet, not by radio${gate ? `; entered APRS-IS at ${call(gate)}` : ''}`;
     else if (/^qA[RrOo]$/.test(code)) how = `Heard on radio by the iGate ${call(gate)}${digis.length ? `, relayed by ${digis.map(call).join(', ')}` : ', directly from the boat'}`;
     else if (gate) how = `Reached APRS-IS at ${call(gate)} (${esc(code)})`;
@@ -183,7 +183,7 @@
     if (i.alt !== undefined) row('Altitude', `${Math.round(i.alt)} m`);
     if (p.src !== 'inreach') {
       row('Received', i.path ? route(i) : 'Not stored for this position');
-      row('Frequency', '<small>Not part of an APRS report: the packet carries no frequency.</small>');
+      row('Frequency', `<small>${i.from && /^WINLINK/i.test(i.from) ? 'Not passed on by Winlink.' : 'Not part of an APRS report: the packet carries no frequency.'} Write it in the report\u2019s comment to have it shown here.</small>`);
       if (i.from) row('Packet', `<code>${esc(i.from)}&gt;${esc([i.to, i.path].filter(Boolean).join(','))}</code>`);
       if (i.comment) row('Comment', esc(i.comment));
       if (i.status) row('Status', esc(i.status));
