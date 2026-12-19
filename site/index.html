@@ -245,7 +245,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
       $('heard').textContent = `Last heard ${ago(heard)} via ${SRC[last.src][0]}${last.sample ? ' (sample)' : ''}`;
       $('ll').textContent = pos(last); $('sog').textContent = last.sog === null ? '–' : `${last.sog} kn`;
       $('cog').textContent = last.cog === null ? '–' : `${Math.round(last.cog)}°`; $('when').textContent = day(heard).replace(/^Today /, '');
-      $('headline').textContent = moving ? `Under way, heading ${compass(last.cog)}` : `Lying still since ${day(last.t)}`;
+      $('headline').textContent = moving ? `Under way, heading ${compass(last.cog)}` : `Lying still since ${day(last.t).replace(/^(Today|Yesterday)/, w => w.toLowerCase())}`;
     }
     // figures for the last seven days, from all sources together
     const wk = pts.filter(p => p.t > Date.now()/1000 - 7*86400), under = wk.filter(p => p.sog > 1);
