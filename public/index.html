@@ -139,7 +139,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
         <div><dt>Course</dt><dd id="cog">–</dd></div>
         <div><dt>Time</dt><dd id="when">–</dd></div>
       </dl>
-      <a href="https://aprs.fi/#!call=a%2FLB0TI" rel="noopener">Follow LB0TI on aprs.fi →</a>
+      <a href="https://aprs.fi/LB0TI" rel="noopener">Follow LB0TI on aprs.fi →</a>
     </aside>
   </div>
 </section>
@@ -213,7 +213,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
 <footer class="band">
   <div class="wrap">
     <span>SY Alizée · Malö 106 · LB0TI</span>
-    <a href="https://aprs.fi/#!call=a%2FLB0TI" rel="noopener">LB0TI on aprs.fi</a>
+    <a href="https://aprs.fi/LB0TI" rel="noopener">LB0TI on aprs.fi</a>
   </div>
 </footer>
 
@@ -292,7 +292,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-bet
   const empty = (t, x) => `<div class="empty"><b>${t}</b>${x}</div>`;
   function embeds(cfg, last) {
     const c = encodeURIComponent(cfg.callsign);
-    $('view-aprs').dataset.src = `https://aprs.fi/#!call=a%2F${c}&timerange=604800&tail=604800`;
+    $('view-aprs').dataset.src = `https://aprs.fi/${c}`;
     if (cfg.mapshare) $('view-inreach').dataset.src = `https://share.garmin.com/${encodeURIComponent(cfg.mapshare)}`;
     else $('view-inreach').innerHTML = empty('Garmin inReach is not set up yet', 'Its own MapShare map shows here once the MapShare name is added.');
     if (cfg.mmsi && last) $('view-mt').dataset.src = `https://www.marinetraffic.com/en/ais/embed/zoom:9/centery:${last.lat}/centerx:${last.lon}/maptype:4/shownames:false/mmsi:${encodeURIComponent(cfg.mmsi)}/shipid:0/fleet:/fleet_id:/vtypes:/showmenu:/remember:false`;
