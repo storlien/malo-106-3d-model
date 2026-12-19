@@ -27,8 +27,14 @@ async function fromAprs() {
     t: +e.time, heard: +(e.lasttime || e.time), lat: +e.lat, lon: +e.lng,
     sog: e.speed !== undefined ? +(e.speed/1.852).toFixed(1) : null, cog: e.course !== undefined ? +e.course : null,
     src: e.type === 'a' || e.mmsi ? 'ais' : 'aprs',
+    // how the report travelled: the packet's sender and destination (software) fields, its path (digipeaters, then the
+    // q-construct and the iGate or server that put it on the internet), comment and status text
+    info: clean({ from: e.srccall, to: e.dstcall, path: e.path, comment: e.comment, status: e.status, symbol: e.symbol,
+                  alt: e.altitude !== undefined ? +e.altitude : undefined, phg: e.phg, heard: +(e.lasttime || e.time) }),
   }));
 }
+
+const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
 // Garmin inReach: the MapShare KML feed of the last week
 async function fromInreach() {
@@ -54,8 +60,11 @@ async function poll() {
   if (!hasRedis) return { stored: 0, got, errors };
   const now = Math.floor(Date.now()/1000), cmds = [['SET', 'track:lastpoll', String(now)]];
   for (const p of got) {
-    const { heard, ...fix } = p;                                     // the same fix heard again is the same member, so it is stored once
+    const { heard, info, ...fix } = p;                               // the same fix heard again is the same member, so it is stored once
     cmds.push(['ZADD', 'track', String(fix.t), JSON.stringify(fix)]);
+    const k = `${p.src}:${p.t}`;
+    if (info) cmds.push(['HSET', 'track:info', k, JSON.stringify(info)]);       // the latest packet that carried this position
+    cmds.push(['HSETNX', 'track:first', k, String(now)]);                       // when the site first stored it
     if (heard) cmds.push(['HSET', 'track:heard', p.src, String(heard)]);
   }
   await redis(cmds);
@@ -74,6 +83,11 @@ async function track(days = cfg.showDays) {
     const [list, h, total] = await redis([['ZRANGEBYSCORE', 'track', from, '+inf'], ['HGETALL', 'track:heard'], ['ZCARD', 'track']]);
     stored = total;
     points = list.map(s => JSON.parse(s));
+    if (points.length) {
+      const keys = points.map(p => `${p.src}:${p.t}`);
+      const [infos, firsts] = await redis([['HMGET', 'track:info', ...keys], ['HMGET', 'track:first', ...keys]]);
+      points.forEach((p, i) => { const info = infos[i] ? JSON.parse(infos[i]) : {}; if (firsts[i]) info.stored = +firsts[i]; if (Object.keys(info).length) p.info = info; });
+    }
     for (let i = 0; i < (h || []).length; i += 2) heard[h[i]] = +h[i + 1];
   } else {
     const r = await poll(); errors = r.errors; points = r.got.map(({ heard: _, ...p }) => p);      // no store yet: only the latest fixes

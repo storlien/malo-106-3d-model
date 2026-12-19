@@ -58,7 +58,16 @@ header .btn{text-shadow:none}
 .chips i{width:12px;height:12px;border-radius:50%}
 .chips input{accent-color:var(--ink);width:16px;height:16px;margin:0}
 .leaflet-container{font:14px/1.4 Figtree,system-ui,sans-serif}
-.leaflet-popup-content b{display:block}
+.leaflet-popup-content b{display:block;font-size:15px;margin-bottom:6px}
+.pop{max-height:min(300px,50vh);overflow:auto}
+.pop table{border-collapse:collapse;font-size:13px;width:100%}
+.pop th,.pop td{padding:4px 8px 4px 0;border-bottom:1px solid rgba(20,39,95,.12);white-space:normal;vertical-align:top;text-align:left}
+.pop th{color:#4d5b78;font-weight:600;width:96px}
+.pop small{color:#4d5b78}
+.pop code{font-size:12px;word-break:break-all}
+#recent tr{cursor:pointer}
+#recent tr:hover td{background:var(--sea)}
+#recent tr:focus-visible{outline:3px solid #6aa3ff}
 .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px;align-content:start}
 .figs b{display:block;font:600 clamp(30px,3.6vw,42px)/1 Figtree,sans-serif;font-variant-numeric:tabular-nums}
 .figs span{font-size:14px;color:var(--ink2)}

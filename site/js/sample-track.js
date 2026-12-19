@@ -12,7 +12,10 @@
       if (i%every[src] && i !== route.length - 1) return;
       const t = now - span + Math.round(i*span/(route.length - 1)) - lag[src] - (i === route.length - 1 ? 2*3600 : 0);
       const q = route[Math.min(i + 1, route.length - 1)], moving = i < route.length - 1;
-      out.push({ t, lat: +(p[0] + shift[src]).toFixed(5), lon: +(p[1] + shift[src]).toFixed(5), sog: moving ? +(4.6 + (i*7%13)/7).toFixed(1) : 5.8, cog: Math.round(moving ? brg(p, q) : 214), src, sample: true });
+      const fix = { t, lat: +(p[0] + shift[src]).toFixed(5), lon: +(p[1] + shift[src]).toFixed(5), sog: moving ? +(4.6 + (i*7%13)/7).toFixed(1) : 5.8, cog: Math.round(moving ? brg(p, q) : 214), src, sample: true };
+      if (src === 'aprs') fix.info = i%3 === 2 ? { from: 'N0CALL', to: 'APRS', path: 'TCPIP*,qAC,T2SAMPLE', comment: 'Sample report sent over the internet', heard: t }
+                                               : { from: 'N0CALL', to: 'APRS', path: i%2 ? 'N0CALL-1*,WIDE2-1,qAR,N0CALL-10' : 'WIDE1-1,WIDE2-1,qAR,N0CALL-10', comment: 'Sample report heard on radio', heard: t + 600 };
+      out.push(fix);
     }));
     return out.sort((a, b) => a.t - b.t);
   }
