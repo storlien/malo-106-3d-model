@@ -8,7 +8,12 @@ INT.tankReport = [];
     const xs = span(K.aft, K.fwd, 24), gap = .02, outer = (x, y) => hin(x, y) - gap;
     // bottom: where the hull gets narrower than 5 cm outboard of the inboard face; top: solved for the stated volume
     const mid = (K.aft + K.fwd)/2; let bot = K.inner; for (let y = -1.2; y < 1; y += .005) if (outer(mid, y) - K.inner > .05) { bot = y; break; }
-    const area = (x, top) => { let a = 0; for (let y = bot; y < top; y += .005) a += Math.max(0, outer(x, y) - K.inner)*.005; return a; };
+    // each station's section, summed in 5 mm strips from the bottom up once, so the volume for any top height is a look-up
+    const ys = [], sums = xs.map(() => [0]);
+    for (let y = bot; y < bot + 1.2; y += .005) ys.push(y);
+    xs.forEach((x, i) => { let a = 0; ys.forEach(y => { a += Math.max(0, outer(x, y) - K.inner)*.005; sums[i].push(a); }); });
+    const below = top => { let lo = 0, hi = ys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ys[m] < top) lo = m + 1; else hi = m; } return lo; };   // strips under the top
+    const area = (x, top) => sums[xs.indexOf(x)][below(top)];
     const vol = top => xs.reduce((v, x, i) => v + area(x, top)*(i === 0 || i === xs.length - 1 ? .5 : 1)*(K.fwd - K.aft)/24, 0);
     let lo = bot, hi = bot + 1.2;
     for (let k = 0; k < 40; k++) { const m = (lo + hi)/2; if (vol(m) < K.litres/1000) lo = m; else hi = m; }

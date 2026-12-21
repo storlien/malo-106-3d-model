@@ -53,10 +53,15 @@ The site is the static folder `public/`, which is committed: the front page (cop
   - `sea/40-sea-view.js`: the wave surface, the boat's motion and the panel
 - `interior/`: the **Interior** viewer, kept apart in the same way. Nothing in `js/` or `sea/` depends on it.
   - `interior/10-int-data.js`: layout positions and colours, from the brochure plan and the owner's photos
-  - `interior/20-int-build.js`: the joinery, cushions, sole, ceiling and fittings
+  - `interior/20-int-build.js`: procedural mahogany, teak-and-holly and fabric textures, varnish materials, joinery helpers, the hull lining, sole, headliner, port lights, hatches and cabin lights
+  - `interior/21-int-saloon.js`: the dinette and drop-leaf table, starboard settee, lockers and bookshelves, forward bulkhead and door, grab poles
+  - `interior/22-int-galley.js`: the galley with cooker, sink and drawers, the navigation station and the companionway steps
+  - `interior/23-int-aft.js`: the head, the aft-cabin wall and door, and the aft berth
+  - `interior/24-int-forward.js`: the hanging lockers and the forward cabin with its V-berth and chest of drawers
   - `interior/25-int-engine.js`: the Yanmar 3JH5E with KM35A gearbox, from Yanmar's installation drawing
   - `interior/26-int-tanks.js`: the 220 l diesel and water tanks, shaped to the hull
   - `interior/28-int-fit.js`: trims every interior surface to the inside of the hull
+  - `interior/29-int-merge.js`: merges the parts per material to keep draw calls low, and draws depth first so hidden surfaces are not lit
   - `interior/30-int-view.js`: the places to look from and the panel
 - `radio/`: the **HF antenna** layer, kept apart in the same way. It builds nothing until switched on and frees everything when switched off.
   - `radio/10-radio-data.js`: amateur bands, wire layouts and lengths, matching, conductor sizes and the sea

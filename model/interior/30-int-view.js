@@ -8,22 +8,32 @@
   const PLACES = [
     ['cutaway', 'Cutaway from above', { tx: .3, ty: .2, tz: 0, th: .95, ph: .72, r: 10.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72 }],
     ['plan', 'Plan from above', { tx: .15, ty: 0, tz: 0, th: 0, ph: .0006, r: 60, ortho: true, span: 4.2 }],
-    ['saloon', 'Saloon, looking forward', eye(4.35, s0 + h, .25, -Math.PI/2, 1.42)],
-    ['saloonAft', 'Saloon, looking aft', eye(6.05, s0 + h, .1, Math.PI/2, 1.42)],
-    ['galley', 'Galley', eye(3.95, s0 + h, .2, .8, 1.2)],
+    // inside, from where the owner's photos were taken (photos/interior/)
+    ['saloon', 'Saloon, from aft', eye(4.15, s0 + 1.36, -.24, -Math.PI/2 - .08, 1.2)],          // saloon-wide.jpg
+    ['dinette', 'Dinette', eye(4.64, s0 + 1.34, -.22, -.85, .8)],                             // saloon-port.jpg
+    ['settee', 'Starboard settee', eye(4.1, s0 + 1.41, .36, -1.99, .9)],                       // saloon-starboard.jpg
+    ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .1, Math.PI/2, 1.42)],
+    ['galley', 'Galley', eye(2.98, s0 + 1.3, .2, -.68, .86)],                                  // galley.jpg
     ['nav', 'Navigation', eye(3.95, s0 + h, -.25, 2.35, 1.2)],
+    ['head', 'Head', eye(2.71, s0 + 1.365, .50, 2.20, .83)],                                      // heads.jpg
+    ['forward', 'Forward cabin', eye(7.0, INT.foreSole + 1.12, .06, -Math.PI/2, 1.0)],        // forepeak.jpg
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
-    ['forward', 'Forward cabin', eye(6.55, s0 + h, 0, -Math.PI/2, 1.3)],
     ['aftCabin', 'Aft cabin and galley', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: -.5, th: -.6, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
     ['aftBerth', 'Aft cabin, from the door', eye(2.32, s0 + 1.10, -.58, Math.PI/2, 1.22)],
-    ['head', 'Head and navigation', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: .5, th: -2.5, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
+    ['headCut', 'Head and navigation', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: .5, th: -2.5, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
   ];
+  // Inside, the cabin is lit by its own warm lamps and reflections: the sky light is turned down and warmed, and restored outside.
+  const hemi = A.scene.children.find(o => o.isHemisphereLight), day = { i: hemi.intensity, c: hemi.color.clone(), g: hemi.groundColor.clone(), exp: A.renderer.toneMappingExposure };
+  const lighting = inside => {
+    if (inside) { hemi.intensity = .26; hemi.color.setRGB(1, .86, .7); hemi.groundColor.setRGB(.42, .25, .14); A.renderer.toneMappingExposure = 1.05; }
+    else { hemi.intensity = day.i; hemi.color.copy(day.c); hemi.groundColor.copy(day.g); A.renderer.toneMappingExposure = day.exp; }
+  };
   let on = false, saved = null, place = 'cutaway';
 
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'intPanel'; panel.open = true; panel.hidden = true;
   panel.innerHTML = `<summary>Interior <span id="intCurrent"></span></summary><div class="arch-body">
     <fieldset class="pick" id="intPick"><legend>Where to look</legend></fieldset>
-    <p class="note">Inside, drag to look around and scroll to step closer. In the plan, <b>Brochure drawing</b> lays the builder's plan over it. The layout follows the brochure's accommodation plan, scaled to the model, and the owner's photos.</p>
+    <p class="note">Inside, drag to look around and scroll to step closer. In the plan, <b>Brochure drawing</b> lays the builder's plan over it. The layout follows the brochure's accommodation plan, scaled to the model; the joinery, cushions and fittings follow the owner's photos, and the inside views stand where those photos were taken.</p>
 </div>`;
   document.body.append(panel);
   PLACES.forEach(([id, label]) => {
@@ -37,6 +47,7 @@
     exterior().forEach((g, i) => { g.visible = cut ? false : saved.vis[i]; });
     G.ceiling.visible = !cut;
     Object.assign(A.view, v); delete A.view.inside; delete A.view.cut; delete A.view.noLadder; if (G.ladder) G.ladder.visible = !v.noLadder;
+    lighting(!cut);
     panel.querySelector('#intCurrent').textContent = p[1];
     const el = panel.querySelector(`input[value="${id}"]`); if (el) el.checked = true;
     A.renderer.shadowMap.needsUpdate = true; A.wake();
@@ -53,6 +64,7 @@
     if (!on) return; on = false; btn.setAttribute('aria-pressed', 'false');
     A.water.visible = saved.water; A.ground.visible = saved.ground; G.interior.visible = false; if (G.ladder) G.ladder.visible = true; if (G.companionShade) G.companionShade.visible = true;
     exterior().forEach((g, i) => { g.visible = saved.vis[i]; });
+    lighting(false); G.interior.userData.envRT.dispose();
     disposeTree(G.interior); boat.remove(G.interior); G.interior = G.ceiling = G.ladder = null;
     panel.hidden = true; document.getElementById('archPanel').hidden = false;
     A.setView('hero', true); A.renderer.shadowMap.needsUpdate = true; A.wake();

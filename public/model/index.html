@@ -3984,7 +3984,8 @@ const SeaMotion = (() => {
    model's globals; nothing in model/js depends on it.
    Positions come from the brochure's accommodation plan, scaled to the model (the mast lands at 6.17 m on both),
    and from the owner's photos. Boat frame: x forward from the transom, y up from the drawing's waterline, z to starboard.
-   [B] brochure plan, [P] owner's photos, [E] estimate. */
+   [B] brochure plan, [P] owner's photos, [E] estimate, [M] the owner's tape measure. A photo file name in the tag
+   (e.g. [saloon-port.jpg]) means the value was read off that photo in photos/interior/, scaled by known sizes around it. */
 const INT = {
   sole: -0.38,            // [E] saloon sole, which gives about 1.8 m headroom under the coachroof ("full standing height" [B])
   foreSole: -0.12,        // [E] forward cabin sole, a step up
@@ -3992,7 +3993,7 @@ const INT = {
   lining: 0.022,          // hull lining thickness
 
   saloon: { aft: 4.15, fwd: 6.30 },                       // [B]
-  dinette: { aft: 4.15, fwd: 6.25, inner: 0.80, legInner: 0.12, seat: 0.43, cushion: 0.10, back: 0.46 },   // port U [B][P], heights above the sole
+  dinette: { aft: 4.15, fwd: 6.25, inner: 0.72, legInner: 0.12, seat: 0.43, cushion: 0.10, back: 0.46 },   // port U [B][P], heights above the sole; inner (front of the long seat) 0.72 [saloon-port.jpg], the brochure plan gives 0.70
   table: { aft: 4.69, fwd: 5.63, port: -0.66, stbd: 0.06, height: 0.76, leaf: 0.30 },   // [B][P] with a drop leaf to starboard
   settee: { aft: 4.30, fwd: 6.25, inner: 0.68 },          // starboard [B][P], curved at its forward end
   pole: { x: 4.20, z: 0.60, r: 0.032 },                   // [P] mahogany grab pole at the aft end of the saloon
@@ -4023,223 +4024,748 @@ const INT = {
     { name: 'Water', side: 1, fwd: 1.76, aft: 0.40, inner: 0.40, litres: 220, label: 'WATER' },     // under the cockpit locker, aft of the head
   ],
   colours: { mahogany: '#8a3f1e', trim: '#6e2f14', cushion: '#aebdc6', headliner: '#f1ede4', laminate: '#d9e0e4', sole: '#7a4524', holly: '#e0c79a' },   // [P]
+
+  // ----- Joinery details read off the owner's photos; heights are above the sole they stand on -----
+  rail: 0.92,                    // [saloon-port.jpg] top of the rounded mahogany rail round the seat backs
+  partition: 1.12,               // [galley.jpg] top of the partition between the galley and the dinette, rail and all
+  fwdLegInner: 0.30,             // [saloon-wide.jpg] the dinette's forward leg stops at the door jamb; the aft leg runs on to legInner
+  pole2: { x: 4.08, z: -0.10 },  // [B] second grab pole, at the inboard end of the galley partition (brochure saloon photo)
+  backrest: { thick: 0.09, tilt: 0.14, height: 0.40, cols: 3, rows: 2 },        // [saloon-port.jpg] separate panels, two rows of three buttons
+  cushionLook: { radius: 0.034, crown: 0.012, tuft: 0.017, pitch: 0.22 },        // [saloon-port.jpg] piped edges, buttons about 22 cm apart
+  curves: { dinetteFwd: 0.22, setteeFwd: 0.30, setteeAft: 0.38 },               // [saloon-wide.jpg][saloon-starboard.jpg] plan radius of the coaming's rounded corners
+  shelf: { width: 0.58, height: 0.25, corner: 0.075, bar: 0.085, depth: 0.24 }, // [saloon-port.jpg] stadium-shaped bookshelf openings with a bar across
+  locker: { door: 0.26, stile: 0.045, hole: 0.0115 },                           // [saloon-port.jpg] raised-panel doors, round finger hole in the top rail
+  tableLook: { corner: 0.08, thick: 0.034, foot: 0.17 },                        // [saloon-port.jpg] rounded corners, thick rounded edge, round grey foot
+  bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.56, 1.30], lamps: [[-1.02, 1.12], [0.70, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
+  galleyLook: { recess: [2.99, 3.45], worktop: 0.04, sliding: [2.97, 3.53], slidingTop: 1.30 },     // [galley.jpg] cooker recess (x), worktop thickness, sliding-door locker (x) and the top of its doors, under the light
+  headLook: { vanity: 0.80, toiletBase: 0.13, ledge: 1.00, mirror: 0.125 },     // [heads.jpg] white moulded top, raised toilet base, ledge under the mahogany band
+  foreLook: { chest: 0.40, lockerBottom: 0.80, lockerTop: 1.04, infill: 8.30 }, // [forepeak.jpg] chest of four drawers, lockers both sides, grey infill forward
 };
 
 function buildInteriorGeometry() {
-/* ===== Interior, part 2: geometry =====
-   Built once, hidden until the interior viewer opens it. Joinery follows the hull's own lines (hullHalf),
-   the ceiling follows the deck, coachroof and cockpit above. */
+/* ===== Interior, part 2: materials, joinery helpers and the shell =====
+   Built once, hidden until the interior viewer opens it. Joinery follows the hull's own lines (hullHalf), the ceiling
+   follows the deck, coachroof and cockpit above. The look follows the owner's photos (photos/interior/): varnished
+   mahogany with a ribbon-stripe veneer, rounded solid-wood rails and edges, raised-panel doors with round finger holes,
+   button-tufted blue-grey cushions, a white headliner with mahogany battens and a teak-and-holly sole.
+   The rooms are built in 21-24; 28 trims everything to the hull and 29 merges the parts per material. */
 G.interior = new T.Group(); G.interior.visible = false; boat.add(G.interior);
 G.ceiling = new T.Group(); G.interior.add(G.ceiling);
-const IG = G.interior, IC = INT.colours;
+const IG = G.interior, IC = INT.colours, SOLE = INT.sole;
+
+/* ---------- Procedural textures (canvas, nothing downloaded) ---------- */
+function vnoise(seed) {                       // smooth value noise; tiles when the periods px, py are given
+  const r = rng(seed), P = new Float32Array(4096); for (let i = 0; i < 4096; i++) P[i] = r();
+  const h = (i, j) => P[(i*157 + j*1031 + ((i*j) & 63)) & 4095];
+  return (x, y, px = 4096, py = 4096) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx*fx*(3 - 2*fx), v = fy*fy*(3 - 2*fy);
+    const i0 = ((xi % px) + px) % px, i1 = (i0 + 1) % px, j0 = ((yi % py) + py) % py, j1 = (j0 + 1) % py;
+    const a = h(i0, j0), b = h(i1, j0), c = h(i0, j1), d = h(i1, j1);
+    return a + (b - a)*u + (c - a)*v + (a - b - c + d)*u*v;
+  };
+}
+function canvasTex(w, h, paint, size) {       // size: the patch of surface, in metres, one copy covers (UVs are in metres)
+  const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 8;
+  if (size) t.repeat.set(1/size[0], 1/size[1]);
+  return t;
+}
+function pixels(g, w, h, f) {
+  const img = g.createImageData(w, h), d = img.data, o = [0, 0, 0];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { f(x, y, o); const k = (y*w + x)*4; d[k] = o[0]; d[k + 1] = o[1]; d[k + 2] = o[2]; d[k + 3] = 255; }
+  g.putImageData(img, 0, 0);
+}
+// Mahogany veneer: soft ribbon stripes that fade in and out, fine grain lines and pores. u across the grain, v along it.
+const veneerTex = canvasTex(256, 512, (g, W, H) => {
+  const n1 = vnoise(41), n2 = vnoise(42), n3 = vnoise(43), n4 = vnoise(44);
+  pixels(g, W, H, (x, y, o) => {
+    const u = x/W, v = y/H, uu = u + .03*n1(u*3, v*2, 3, 2) + .008*n2(u*8, v*6, 8, 6);
+    const ribbon = Math.sin(Math.PI*2*6*uu + 2.4*n2(u*2, v*2, 2, 2))*(.25 + .75*n3(u*3, v*2, 3, 2));
+    const fine = n4(uu*56, v*4, 56, 4) - .5, streak = n2(uu*150, v*3, 150, 3) > .74 ? .9 : 1, pore = n1(uu*190, v*40, 190, 40) > .86 ? .9 : 1;
+    const k = (1 + .085*ribbon + .1*fine + .16*(n3(u*2, v*3, 2, 3) - .5))*streak*pore;
+    o[0] = 142*k; o[1] = 76*Math.pow(k, 1.15); o[2] = 36*Math.pow(k, 1.3);
+  });
+}, [.36, 1.2]);
+// Teak-and-holly sole: eight teak planks of varied tone with streaky grain, separated by thin holly strips. u fore and aft.
+const soleTex = canvasTex(512, 256, (g, W, H) => {
+  const r = rng(5), n1 = vnoise(51), n2 = vnoise(52), tone = Array.from({ length: 8 }, () => .8 + r()*.32);
+  pixels(g, W, H, (x, y, o) => {
+    const p = y >> 5, w = y & 31, u = x/W, v = y/H;
+    if (w >= 29) { const k = .95 + .08*n1(u*40, v*8, 40, 8); o[0] = 232*k; o[1] = 208*k; o[2] = 162*k; return; }
+    const k = tone[p]*(1 + .26*(n2(u*9, v*128, 9, 128) - .5) + .14*(n1(u*3, v*16, 3, 16) - .5))*(w < 1 || w > 27 ? .78 : 1);
+    o[0] = 132*k; o[1] = 72*k; o[2] = 36*k;
+  });
+}, [2.4, .496]);
+// Light blue-grey woven upholstery with a fine dotted weave.
+const fabricTex = canvasTex(128, 128, (g, W, H) => {
+  const n = vnoise(61);
+  pixels(g, W, H, (x, y, o) => {
+    const k = 1 + (((x >> 2) + (y >> 2)) & 1 ? .035 : -.035) + ((x & 7) < 2 && (y & 7) < 2 ? -.09 : 0) + .08*(n(x/8, y/8, 16, 16) - .5);
+    o[0] = 128*k; o[1] = 146*k; o[2] = 164*k;
+  });
+}, [.05, .05]);
+// The head's wall laminate: pale blue-grey with soft clouds and small gulls (heads.jpg).
+const cloudTex = canvasTex(512, 512, (g, W, H) => {
+  const r = rng(71); g.fillStyle = '#c4cdd1'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 60; i++) {
+    const x = r()*W, y = r()*H, rad = 24 + r()*70, a = .16 + r()*.14;
+    for (const dx of [-W, 0, W]) for (const dy of [-H, 0, H]) {
+      g.save(); g.translate(x + dx, y + dy); g.scale(2.4, 1);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad); gr.addColorStop(0, `rgba(246,248,250,${a})`); gr.addColorStop(1, 'rgba(246,248,250,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rad, 0, 7); g.fill(); g.restore();
+    }
+  }
+  g.strokeStyle = 'rgba(78,88,96,.6)'; g.lineWidth = 1.1;
+  for (let i = 0; i < 46; i++) { const x = 8 + r()*(W - 16), y = 8 + r()*(H - 16), s = 3 + r()*4; g.beginPath(); g.moveTo(x - s, y - s*.35); g.quadraticCurveTo(x - s*.45, y - s*.7, x, y); g.quadraticCurveTo(x + s*.45, y - s*.7, x + s, y - s*.35); g.stroke(); }
+}, [.9, .9]);
+// The seascape in the gilt frame on the forward bulkhead (saloon-wide.jpg, saloon-port.jpg): low evening sun, a sail, islands.
+const paintingTex = canvasTex(256, 168, (g, W, H) => {
+  const r = rng(81), hz = H*.56;
+  let gr = g.createLinearGradient(0, 0, 0, hz); gr.addColorStop(0, '#5a6c84'); gr.addColorStop(.6, '#b8b2a2'); gr.addColorStop(1, '#efd6a2'); g.fillStyle = gr; g.fillRect(0, 0, W, hz);
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${r() < .5 ? '236,224,202' : '78,88,108'},${.12 + r()*.2})`; g.beginPath(); g.ellipse(r()*W, r()*hz*.8, 18 + r()*40, 3 + r()*7, 0, 0, 7); g.fill(); }
+  gr = g.createLinearGradient(0, hz, 0, H); gr.addColorStop(0, '#8e9398'); gr.addColorStop(1, '#3a4856'); g.fillStyle = gr; g.fillRect(0, hz, W, H - hz);
+  gr = g.createRadialGradient(W*.6, hz, 2, W*.6, hz, 64); gr.addColorStop(0, 'rgba(255,236,190,.9)'); gr.addColorStop(1, 'rgba(255,236,190,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${r() < .6 ? '242,222,182' : '38,50,62'},${.15 + r()*.25})`; g.fillRect(r()*W, hz + 2 + r()*(H - hz), 6 + r()*28, 1 + r()*1.5); }
+  g.fillStyle = '#3b3833'; g.beginPath(); g.moveTo(W*.7, hz + 1); g.quadraticCurveTo(W*.82, hz - 10, W, hz - 5); g.lineTo(W, hz + 22); g.quadraticCurveTo(W*.85, hz + 14, W*.7, hz + 1); g.fill();
+  g.beginPath(); g.moveTo(0, hz + 30); g.quadraticCurveTo(W*.15, hz + 18, W*.32, hz + 36); g.lineTo(W*.32, H); g.lineTo(0, H); g.fill();
+  g.fillStyle = '#2a2520'; g.beginPath(); g.moveTo(W*.5, hz - 22); g.lineTo(W*.5, hz - 2); g.lineTo(W*.535, hz - 3); g.fill(); g.fillRect(W*.48, hz - 2, W*.07, 2.5);
+});
+// Barometer and clock faces side by side (saloon-starboard.jpg).
+const dialTex = canvasTex(256, 128, g => {
+  [0, 128].forEach((ox, k) => {
+    const cx = ox + 64, cy = 64, line = (a, r0, r1, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(cx + Math.cos(a)*r0, cy + Math.sin(a)*r0); g.lineTo(cx + Math.cos(a)*r1, cy + Math.sin(a)*r1); g.stroke(); };
+    g.fillStyle = '#f2eee3'; g.fillRect(ox, 0, 128, 128); g.strokeStyle = g.fillStyle = '#2a2622'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (k === 0) {
+      for (let i = 0; i <= 50; i++) line(Math.PI*(.75 + 1.5*i/50), i % 5 ? 47 : 42, 53, i % 5 ? 1 : 2);
+      g.font = '600 9px Georgia, serif'; g.fillText('BAROMETER', cx, cy + 30);
+      line(Math.PI*(.75 + 1.5*.68), -10, 44, 2.5); g.strokeStyle = '#a8842e'; line(Math.PI*(.75 + 1.5*.6), 0, 40, 1.5);
+    } else {
+      for (let i = 0; i < 60; i++) line(i/60*Math.PI*2, i % 5 ? 49 : 44, 54, i % 5 ? 1 : 2.5);
+      g.font = '600 13px Georgia, serif'; for (let h = 1; h <= 12; h++) { const a = h/12*Math.PI*2 - Math.PI/2; g.fillText(h, cx + Math.cos(a)*35, cy + Math.sin(a)*35); }
+      line((10 + 10/60)/12*Math.PI*2 - Math.PI/2, 0, 24, 3.5); line(10/60*Math.PI*2 - Math.PI/2, 0, 38, 2.5);
+    }
+  });
+});
+// White sheet with small blue stars, for the forward berth (forepeak.jpg).
+const starTex = canvasTex(128, 128, (g, W, H) => {
+  g.fillStyle = '#f1f1f4'; g.fillRect(0, 0, W, H); g.fillStyle = '#7c84b5';
+  [[20, 22], [84, 14], [52, 60], [110, 70], [18, 98], [76, 106]].forEach(([x, y]) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i*Math.PI/5 - Math.PI/2, q = i % 2 ? 2.6 : 6.4; g.lineTo(x + Math.cos(a)*q, y + Math.sin(a)*q); } g.fill(); });
+}, [.2, .2]);
 
 /* ---------- Materials ---------- */
 const intMat = (() => {
-  const canvas = (w, h, paint) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 8; return t; };
-  const grain = (base, dark, light, seed) => canvas(512, 512, (g, w, h) => {      // ribbon-striped mahogany veneer
-    const r = rng(seed); g.fillStyle = base; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 260; i++) { const x = r()*w, wd = 1 + r()*7; g.fillStyle = `rgba(${r() < .55 ? dark : light},${.05 + r()*.12})`; g.fillRect(x, 0, wd, h); }
-    for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(${dark},.08)`; g.lineWidth = 1; g.beginPath(); const x = r()*w; g.moveTo(x, 0); for (let y = 0; y <= h; y += 32) g.lineTo(x + Math.sin(y*.02 + i)*4, y); g.stroke(); }
-  });
-  const wood = grain(IC.mahogany, '60,18,6', '196,110,60', 41), trim = grain(IC.trim, '45,14,4', '170,90,50', 43);
-  const cushionTex = canvas(256, 256, (g, w, h) => {                               // woven light blue-grey with button tufts
-    const r = rng(7); g.fillStyle = IC.cushion; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(${r() < .5 ? '255,255,255' : '60,80,95'},.10)`; g.fillRect(r()*w, r()*h, 2, 1); }
-    [[64, 64], [192, 192]].forEach(([x, y]) => { g.fillStyle = 'rgba(70,90,105,.55)'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); });
-  });
-  const soleTex = canvas(512, 64, (g, w, h) => {                                   // teak sole with holly strips, running fore and aft
-    g.fillStyle = IC.sole; g.fillRect(0, 0, w, h); const r = rng(5);
-    for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(${r() < .6 ? '50,20,8' : '200,130,80'},.10)`; g.fillRect(r()*w, r()*h, 20 + r()*120, 1 + r()*2); }
-    g.fillStyle = IC.holly; g.fillRect(0, h - 5, w, 5);
-  });
-  const S = (o) => new T.MeshStandardMaterial(Object.assign({ side: T.DoubleSide }, o));
+  const S = o => new T.MeshStandardMaterial(Object.assign({ side: T.DoubleSide }, o));
+  const V = o => new T.MeshPhysicalMaterial(Object.assign({ side: T.DoubleSide, clearcoat: 1, clearcoatRoughness: .12 }, o));   // varnished
   return {
-    wood: S({ map: wood, roughness: .38, envMapIntensity: .5 }), trim: S({ map: trim, roughness: .35, envMapIntensity: .5 }),
-    cushion: S({ map: cushionTex, roughness: .95, envMapIntensity: .2 }), sole: S({ map: soleTex, roughness: .45, envMapIntensity: .4 }),
-    headliner: S({ color: C(IC.headliner), roughness: .85 }), laminate: S({ color: C(IC.laminate), roughness: .6 }),
-    white: S({ color: C('#f4f2ec'), roughness: .25 }), dark: S({ color: C('#1c1a18'), roughness: .5 }), steel: S({ color: C('#c9ced2'), roughness: .22, metalness: .9 }),
-    brass: S({ color: C('#c9a24e'), roughness: .3, metalness: .9 }), glass: new T.MeshBasicMaterial({ color: C('#dfeaf1'), side: T.DoubleSide }), opening: S({ color: C('#3a1a0c'), roughness: .8 }),
-    hatch: new T.MeshBasicMaterial({ color: C('#eef6fa'), side: T.DoubleSide }), panel: S({ color: C('#101114'), roughness: .4 }),
+    wood: V({ map: veneerTex, roughness: .55, clearcoat: .55, clearcoatRoughness: .2 }),     // veneered panels
+    trim: V({ map: veneerTex, color: C('#cbb7ad'), roughness: .5, clearcoat: .8, clearcoatRoughness: .14 }),                          // solid mahogany rails, frames and edges
+    woodDim: S({ map: veneerTex, color: C('#8c6e62'), roughness: .65 }),                        // inside lockers and shelves
+    woodDark: V({ map: veneerTex, color: C('#a27a6c'), roughness: .5, clearcoat: .6, clearcoatRoughness: .18 }),   // the darker sliding panels in the galley (galley.jpg)
+    sole: V({ map: soleTex, roughness: .5, clearcoat: .7, clearcoatRoughness: .22 }),
+    cushion: S({ map: fabricTex, roughness: .96, envMapIntensity: .35 }),
+    cushionGrey: S({ map: fabricTex, color: C('#9aa2a6'), roughness: .96, envMapIntensity: .3 }),
+    button: S({ color: C('#7f8e98'), roughness: .75 }),
+    headliner: S({ color: C(IC.headliner), roughness: .85, envMapIntensity: .5 }),
+    laminate: S({ map: cloudTex, color: C('#a7b3bb'), roughness: .55, envMapIntensity: .5 }),
+    white: S({ color: C('#f0ede5'), roughness: .3 }),             // moulded GRP
+    porcelain: S({ color: C('#f6f5f1'), roughness: .12 }),
+    dark: S({ color: C('#150f0c'), roughness: .8 }),
+    black: S({ color: C('#211b17'), roughness: .42, metalness: .25 }),
+    ovenGlass: S({ color: C('#0b0b0c'), roughness: .05, metalness: .4 }),
+    steel: S({ color: C('#c9ced2'), roughness: .25, metalness: .9 }),
+    chrome: S({ color: C('#eef1f3'), roughness: .08, metalness: 1 }),
+    brass: S({ color: C('#c69c48'), roughness: .3, metalness: .9 }),
+    bronze: S({ color: C('#6e5634'), roughness: .42, metalness: .8 }),
+    gilt: S({ color: C('#caa352'), roughness: .36, metalness: .85 }),
+    grey: S({ color: C('#8e9396'), roughness: .5, metalness: .35 }),
+    glass: new T.MeshBasicMaterial({ color: C('#eef3f5'), side: T.DoubleSide }),
+    lamp: new T.MeshBasicMaterial({ color: C('#fff4df'), side: T.DoubleSide }),
+    curtain: S({ color: C('#f4f2ec'), roughness: .92, emissive: C('#5a5751') }),
+    mirror: S({ color: C('#dfe3e6'), roughness: .04, metalness: 1 }),
+    painting: S({ map: paintingTex, roughness: .55 }),
+    dials: S({ map: dialTex, roughness: .25 }),
+    books: S({ vertexColors: true, roughness: .75 }),
+    sheet: S({ map: starTex, roughness: .92 }),
+    rug: S({ color: C('#2d3c58'), roughness: 1 }),
+    panel: S({ color: C('#101114'), roughness: .4 }),
   };
 })();
-const soleUV = p => [p[0]/1.6, p[2]/.055];
-const iput = (geo, m) => put(IG, geo, m, false);
-const ibox = (c, s, m) => { const b = iput(new T.BoxGeometry(s[0], s[1], s[2]), m); b.position.set(...c); return b; };
-const igrid = (rows, m, uv) => { const geo = gridGeo(rows, uv ? { uv } : undefined); return iput(geo, m); };
+intMat.opening = intMat.woodDim; intMat.hatch = intMat.glass;   // names the engine, tanks and aft berth use
 
-/* Underside of what is overhead at (x, |z|): coachroof, side decks, and the cockpit's seats and floor over the aft cabins. */
+/* Warm cabin reflections: a small room of mahogany, cream headliner and bright hatches, prefiltered once. Every interior
+   material uses it instead of the sky (29-int-merge.js); the viewer frees it on leaving. */
+IG.userData.envRT = (() => {
+  const sc = new T.Scene(), add = (geo, col, p, r) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color: col, side: T.DoubleSide })); if (p) m.position.set(...p); if (r) m.rotation.set(...r); sc.add(m); };
+  add(new T.BoxGeometry(7, 2.3, 3.2), C('#6a3418'));
+  add(new T.PlaneGeometry(7, 3.2), C('#d8cfbf'), [0, 1.12, 0], [Math.PI/2, 0, 0]);
+  add(new T.PlaneGeometry(7, 3.2), C('#5a3016'), [0, -1.12, 0], [Math.PI/2, 0, 0]);
+  [[-.6, -.55], [-.6, .55], [1.6, 0]].forEach(([x, z]) => add(new T.PlaneGeometry(.55, .4), new T.Color(3.2, 3.4, 3.6), [x, 1.1, z], [Math.PI/2, 0, 0]));
+  [-1.5, 0, 1.5].forEach(x => [1, -1].forEach(s => add(new T.PlaneGeometry(.45, .16), new T.Color(2.2, 2.4, 2.6), [x, .75, s*1.58])));
+  [[-2, .9, 0], [1, .9, 0]].forEach(p => add(new T.SphereGeometry(.12, 12, 8), new T.Color(5, 3.6, 2.2), p));
+  const pm = new T.PMREMGenerator(window.alizee.renderer), rt = pm.fromScene(sc, .03);
+  pm.dispose(); sc.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  return rt;
+})();
+
+/* ---------- Placing parts ---------- */
+const UV = { xy: p => [p[0], p[1]], zy: p => [p[2], p[1]], yx: p => [p[1], p[0]], yz: p => [p[1], p[2]], xz: p => [p[2], p[0]], zx: p => [p[0], p[2]] };   // veneer runs along v
+const soleUV = p => [p[0], p[2]];
+const iput = (geo, m, parent = IG) => { const o = new T.Mesh(geo, m); o.receiveShadow = true; parent.add(o); return o; };
+const ibox = (c, s, m) => { const b = iput(meterUV(new T.BoxGeometry(s[0], s[1], s[2])), m); b.position.set(...c); return b; };
+const igrid = (rows, m, uv, parent) => iput(gridGeo(rows, uv ? { uv } : undefined), m, parent);
+const holder = (c, ry = 0, parent = IG) => { const g = new T.Group(); g.position.set(...c); g.rotation.y = ry; parent.add(g); return g; };
+const facing = (nx, nz) => Math.atan2(nx, nz);   // rotation.y that turns a part's local +z to face (nx, nz)
+const geoCache = new Map();
+const cached = (k, f) => { if (!geoCache.has(k)) { const g = f(); g.userData.shared = true; geoCache.set(k, g); } return geoCache.get(k); };   // shared parts are never trimmed (28)
+const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i/n));
+
+/* UVs in metres on a box or any geometry with normals, the grain running along 'along'. */
+function meterUV(geo, along = 'y') {
+  const P = geo.attributes.position, N = geo.attributes.normal, uv = new Float32Array(P.count*2), ax = { x: 0, y: 1, z: 2 }[along];
+  for (let i = 0; i < P.count; i++) {
+    const n = [Math.abs(N.getX(i)), Math.abs(N.getY(i)), Math.abs(N.getZ(i))], k = n[0] >= n[1] && n[0] >= n[2] ? 0 : n[1] >= n[2] ? 1 : 2;
+    const o = [0, 1, 2].filter(q => q !== k), v = o.includes(ax) ? ax : o[1], u = o[0] === v ? o[1] : o[0], p = [P.getX(i), P.getY(i), P.getZ(i)];
+    uv[2*i] = p[u]; uv[2*i + 1] = p[v];
+  }
+  geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); return geo;
+}
+/* Smooth normals across shallow angles and keep hard edges, so bevels read as rounded. */
+function creaseNormals(geo, deg = 45) {
+  const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, n = P.count, cos = Math.cos(deg*Math.PI/180), fn = new Float32Array(n*3);
+  const a = new V3(), b = new V3(), c = new V3(), keys = new Array(n), map = new Map();
+  for (let i = 0; i < n; i += 3) {
+    a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1); c.fromBufferAttribute(P, i + 2);
+    b.sub(a); c.sub(a); b.cross(c); const l = b.length() || 1; for (let k = 0; k < 3; k++) { fn[3*(i + k)] = b.x/l; fn[3*(i + k) + 1] = b.y/l; fn[3*(i + k) + 2] = b.z/l; }
+  }
+  for (let i = 0; i < n; i++) { const k = `${Math.round(P.getX(i)*2e4)},${Math.round(P.getY(i)*2e4)},${Math.round(P.getZ(i)*2e4)}`; keys[i] = k; if (!map.has(k)) map.set(k, []); map.get(k).push(i); }
+  const N = new Float32Array(n*3);
+  for (let i = 0; i < n; i++) {
+    let x = 0, y = 0, z = 0;
+    for (const j of map.get(keys[i])) if (fn[3*i]*fn[3*j] + fn[3*i + 1]*fn[3*j + 1] + fn[3*i + 2]*fn[3*j + 2] > cos) { x += fn[3*j]; y += fn[3*j + 1]; z += fn[3*j + 2]; }
+    const l = Math.hypot(x, y, z) || 1; N[3*i] = x/l; N[3*i + 1] = y/l; N[3*i + 2] = z/l;
+  }
+  g.setAttribute('normal', new T.BufferAttribute(N, 3)); g.clearGroups(); return g;
+}
+/* Rounded rectangle outline (a Shape, or a Path for holes) centred on (cx, cy). */
+function rr(w, h, r, cx = 0, cy = 0, Kind = T.Shape) {
+  const s = new Kind(), x = cx - w/2, y = cy - h/2; r = clamp(r, .0004, Math.min(w, h)/2 - 1e-5);
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+const hole = (w, h, r, cx = 0, cy = 0) => rr(w, h, r, cx, cy, T.Path);
+/* A plate w x h, d thick, centred on the origin in the xy plane, with rounded corners and bevelled edges, optional holes.
+   Grain 'y' runs up the plate, 'x' across it. */
+function slabGeo(w, h, d, rc = .01, bev = .003, holes = [], grain = 'y', seg = 3) {
+  const s = rr(w - 2*bev, h - 2*bev, Math.max(.0005, rc - bev)); holes.forEach(p => s.holes.push(p));
+  const g = new T.ExtrudeGeometry(s, { depth: Math.max(1e-4, d - 2*bev), bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: seg, curveSegments: 6 });
+  g.translate(0, 0, -(d - 2*bev)/2);
+  if (grain === 'x') { const U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i), U.getX(i)); }
+  return creaseNormals(g, 50);
+}
+/* Closed profile [out, up] of a rounded rectangle, for rails and battens. */
+function rrProf(w, h, r, n = 3, cy = 0) {
+  const pts = [], c = [[w/2 - r, h/2 - r], [-(w/2 - r), h/2 - r], [-(w/2 - r), -(h/2 - r)], [w/2 - r, -(h/2 - r)]];
+  c.forEach(([x, y], q) => { for (let i = 0; i <= n; i++) { const a = (q + i/n)*Math.PI/2; pts.push([x + r*Math.cos(a), cy + y + r*Math.sin(a)]); } });
+  return pts;
+}
+const PROF = { rail: rrProf(.05, .034, .014), cap: rrProf(.034, .03, .012), batten: rrProf(.028, .01, .0035, 2), nosing: rrProf(.04, .04, .016), beam: rrProf(.05, .055, .01, 2) };
+/* Sweep a profile along a path; "up" stays vertical unless free. UVs in metres, the grain along the path. */
+function railGeo(path, prof, free = false) {
+  const n = path.length, P = prof.concat([prof[0]]), m = P.length, pos = [], uv = [], idx = [], up0 = new V3(0, 1, 0);
+  let len = 0;
+  for (let i = 0; i < n; i++) {
+    const p = path[i], a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)];
+    if (i) len += Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1], p[2] - path[i - 1][2]);
+    const t = new V3(b[0] - a[0], free ? b[1] - a[1] : 0, b[2] - a[2]).normalize(), out = new V3().crossVectors(t, up0);
+    if (out.lengthSq() < 1e-8) out.set(1, 0, 0); out.normalize();
+    const up = free ? new V3().crossVectors(out, t).normalize() : up0;
+    let per = 0;
+    P.forEach((q, j) => { if (j) per += Math.hypot(q[0] - P[j - 1][0], q[1] - P[j - 1][1]); pos.push(p[0] + out.x*q[0] + up.x*q[1], p[1] + out.y*q[0] + up.y*q[1], p[2] + out.z*q[0] + up.z*q[1]); uv.push(per, len); });
+  }
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { const a = i*m + j, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const rail = (path, prof = PROF.rail, m = intMat.trim, parent = IG) => iput(railGeo(path, prof), m, parent);
+/* Points along a circular arc in plan, centre (cx, cz), from angle a0 to a1 (0 = +x, 90 deg = +z), at height y. */
+const arc = (cx, cz, r, a0, a1, y, n = 10) => span(a0, a1, n).map(a => [cx + r*Math.cos(a), y, cz + r*Math.sin(a)]);
+
+/* A box with every edge rounded to r. The top (+y) can be crowned and button-tufted; normals come from the shape itself,
+   so the rounded edges shade smoothly across the face seams. Returns the geometry, the buttons and the seam round the top. */
+function rboxGeo(sx, sy, sz, r, o = {}) {
+  const a = [sx/2, sy/2, sz/2]; r = Math.min(r, a[0] - 1e-4, a[1] - 1e-4, a[2] - 1e-4);
+  const inr = a.map(h => h - r), e = o.edge || 4, step = o.step || .03;
+  const axis = k => { const ii = inr[k], n = Math.max(1, Math.ceil(2*ii/step)), out = [];
+    for (let i = e; i >= 1; i--) out.push(-(ii + r*Math.tan(i/e*Math.PI/4)));
+    for (let i = 0; i <= n; i++) out.push(-ii + 2*ii*i/n);
+    for (let i = 1; i <= e; i++) out.push(ii + r*Math.tan(i/e*Math.PI/4));
+    return out; };
+  const S = [axis(0), axis(1), axis(2)], btn = o.buttons || [], sg = o.sigma || .03, D = o.tuft || 0, cr = o.crown || 0;
+  const height = (x, z) => {                      // top surface relief on the flat part: crown less the button dimples
+    let h = 0, dx = 0, dz = 0;
+    if (cr && inr[0] > 0 && inr[2] > 0) { const u = x/inr[0], w = z/inr[2]; h = cr*(1 - u*u)*(1 - w*w); dx = cr*(-2*u/inr[0])*(1 - w*w); dz = cr*(1 - u*u)*(-2*w/inr[2]); }
+    btn.forEach(([bx, bz]) => { const ex = Math.exp(-((x - bx)**2 + (z - bz)**2)/(2*sg*sg))*D; h -= ex; dx += ex*(x - bx)/(sg*sg); dz += ex*(z - bz)/(sg*sg); });
+    return [h, dx, dz];
+  };
+  const pos = [], nor = [], uv = [], idx = [], skip = o.skip || [];
+  [[0, 1, 2], [1, 2, 0], [2, 0, 1]].forEach(([k, i, j]) => [1, -1].forEach(s => {
+    if (skip.includes((s > 0 ? '+' : '-') + 'xyz'[k])) return;
+    const U = s > 0 ? S[i] : S[j], W = s > 0 ? S[j] : S[i], ui = s > 0 ? i : j, wi = s > 0 ? j : i, base = pos.length/3;
+    U.forEach(u => W.forEach(w => {
+      const p = [0, 0, 0]; p[k] = s*a[k]; p[ui] = u; p[wi] = w;
+      const q = p.map((v, m) => clamp(v, -inr[m], inr[m])), d = p.map((v, m) => v - q[m]), l = Math.hypot(...d) || 1, n = d.map(v => v/l), P = q.map((v, m) => v + n[m]*r);
+      if (k === 1 && s > 0 && Math.abs(p[0]) <= inr[0] + 1e-9 && Math.abs(p[2]) <= inr[2] + 1e-9 && (D || cr)) {
+        const [h, dx, dz] = height(P[0], P[2]); P[1] += h; const nl = Math.hypot(dx, 1, dz); n[0] = -dx/nl; n[1] = 1/nl; n[2] = -dz/nl;
+      }
+      pos.push(...P); nor.push(...n);
+      const m = [k === 0 ? 2 : 0, k === 1 ? 2 : 1]; uv.push(P[m[0]], P[m[1]]);
+    }));
+    const nw = W.length;
+    for (let x = 0; x < U.length - 1; x++) for (let y = 0; y < nw - 1; y++) { const p0 = base + x*nw + y, p1 = p0 + 1, p2 = p0 + nw, p3 = p2 + 1; idx.push(p0, p2, p1, p1, p2, p3); }
+  }));
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const top = a[1], seam = [];                     // the piping runs round the edge of the top, where it meets the sides
+  const ex = inr[0] + r*Math.SQRT1_2, ez = inr[2] + r*Math.SQRT1_2, yy = inr[1] + r*Math.SQRT1_2;
+  const cn = [[ex, ez], [-ex, ez], [-ex, -ez], [ex, -ez]], cr2 = r*Math.SQRT1_2*.6;
+  cn.forEach(([x, z], q) => { const sx2 = Math.sign(x), sz2 = Math.sign(z); for (let t = 0; t <= 4; t++) { const ang = (q + t/4)*Math.PI/2; seam.push([x - sx2*cr2 + cr2*Math.cos(ang), yy, z - sz2*cr2 + cr2*Math.sin(ang)]); } });
+  return { geo: g, buttons: btn.map(([x, z]) => [x, top + height(x, z)[0] + .002, z]), seam };
+}
+/* A cushion: size [along, thick, deep] in its own frame (top = +y, front edge = +z), placed at c, turned ry, tilted back by tilt
+   (backrests stand on their bottom edge, top towards the sitter). Button rows from INT.cushionLook. */
+function cushion(c, size, ry = 0, o = {}) {
+  const L = INT.cushionLook, [sx, sy, sz] = size, cols = o.cols ?? Math.max(1, Math.round(sx/L.pitch)), rows = o.rows ?? Math.max(1, Math.round(sz/L.pitch)), btn = [];
+  if (o.tufted !== false) for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) btn.push([(i + .5 - cols/2)*sx/cols, (j + .5 - rows/2)*sz/rows]);
+  const { geo, buttons, seam } = rboxGeo(sx, sy, sz, o.r || Math.min(L.radius, sy/2 - .004), { buttons: btn, tuft: o.tuft ?? L.tuft, crown: o.crown ?? L.crown, sigma: .034, step: .02, skip: ['-y'] });
+  const g = new T.Group(); g.position.set(...c); g.rotation.order = 'YXZ'; g.rotation.y = ry; g.rotation.x = o.tilt || 0; (o.parent || IG).add(g);
+  const m = o.mat || intMat.cushion, body = iput(geo, m, g); body.userData.keepNormals = true;
+  if (o.piping !== false) iput(new T.TubeGeometry(new T.CatmullRomCurve3(seam.map(p => new V3(...p)), true, 'catmullrom', .5), 64, .0045, 5, true), m, g).userData.keepNormals = true;
+  const bg = cached('button', () => new T.SphereGeometry(.0095, 8, 5).scale(1, .45, 1));
+  buttons.forEach(p => { iput(bg, intMat.button, g).position.set(...p); });
+  return g;
+}
+/* A backrest panel standing on (x, z) at the seat, its back to (nx, nz) reversed: width w, leaning back by INT.backrest.tilt. */
+function backrest(x, z, w, nx, nz, o = {}) {
+  const B = INT.backrest, h = o.h || B.height, t = B.thick, tilt = B.tilt, y = o.y ?? SOLE + INT.dinette.seat;
+  // the panel's own frame: top face (+y) towards the sitter, so turn it up on its back edge and lean it back
+  const g = new T.Group(); g.position.set(x - nx*0, y, z); g.rotation.order = 'YXZ'; g.rotation.y = facing(nx, nz); g.rotation.x = -tilt; IG.add(g);
+  cushion([0, h/2, -t/2], [w, t, h], 0, { parent: g, tilt: Math.PI/2, cols: o.cols ?? B.cols, rows: o.rows ?? B.rows, crown: .016, tuft: .022, r: .04 });
+  return g;
+}
+
+/* Underside of what is overhead at (x, |z|): coachroof (and its raked front), side decks, and the cockpit's seats and floor
+   over the aft cabins. */
+const frontAt = (() => {               // where the raked front of the trunk meets the roof (xt) and the deck (xb), at offset a
+  const x0 = HO.fwd - HO.frontCorner, aMax = houseHalf(x0), N = 60, tab = [];
+  for (let i = 0; i <= N; i++) { const a = aMax*i/N; let lo = x0, hi = HO.fwd; for (let k = 0; k < 40; k++) { const m = (lo + hi)/2; if (houseHalf(m) > a) lo = m; else hi = m; } tab.push((lo + hi)/2); }
+  return a => { if (a >= aMax - 1e-6) return null; const f = a/aMax*N, i = Math.min(N - 1, Math.floor(f)), xb = lerp(tab[i], tab[i + 1], f - i); return { xt: toTopX(xb), xb }; };
+})();
 const intCeil = (x, a) => {
-  if (x >= CP.fwd && x < HO.fwd - .02 && a < houseHalf(x) - .03) return HO.roof - .04;
-  // the footwell is wider than the passage between the cabin walls; inside the cabins the side bench is overhead instead
-  if (x < CP.fwd) { if (x > footAft && (a < Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall) || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; return deckLevel(x, Math.max(a, houseHalf(x) + .01)) - .045; }   // outboard of the bench: flat, at the side deck's underside (the coaming is closed off)
-  return deckLevel(x, a) - .045;
+  if (x < CP.fwd) { if (x > footAft && (a < Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall) || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; return deckLevel(x, Math.max(a, houseHalf(x) + .01)) - .045; }
+  const roofC = HO.roof - .04, f = frontAt(a);
+  if (f && x > f.xt) return x < f.xb ? lerp(roofC, deckLevel(f.xb, a) - .045, (x - f.xt)/(f.xb - f.xt)) : deckLevel(x, a) - .045;   // under the raked front
+  return x < HO.fwd - .02 && a < houseHalf(x) - .03 ? roofC : deckLevel(x, a) - .045;
 };
 /* Inside face of the hull lining at station x and height y. */
 const hin = (x, y) => Math.max(0, hullHalf(x, Math.min(y, sheerY(x) - .005)) - INT.lining);
-const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i/n));
 
 /* A block from a straight inner face (|z| = zi) out to the hull, on one side. */
 function hullBlock(x0, x1, y0, y1, zi, side, m, faces = 'all') {
   const xs = span(x0, x1, 12), ys = span(y0, y1, 6), out = z => Math.max(zi, z), s = side;
-  igrid(xs.map(x => [[x, y1, s*zi], [x, y1, s*out(hin(x, y1))]]), m);                       // top
+  igrid(xs.map(x => [[x, y1, s*zi], [x, y1, s*out(hin(x, y1))]]), m, UV.xz);                       // top
   if (faces !== 'top') {
-    igrid(xs.map(x => [[x, y0, s*zi], [x, y1, s*zi]]), m);                                  // inner face
-    [x0, x1].forEach(x => igrid(ys.map(y => [[x, y, s*zi], [x, y, s*out(hin(x, y))]]), m));  // ends
+    igrid(xs.map(x => [[x, y0, s*zi], [x, y1, s*zi]]), m, UV.yx);                                  // inner face
+    [x0, x1].forEach(x => igrid(ys.map(y => [[x, y, s*zi], [x, y, s*out(hin(x, y))]]), m, UV.zy));  // ends
   }
 }
-/* Door and drawer fronts: a slightly proud panel with a darker inset and a round finger hole. */
-function front(c, w, h, normal, kind = 'door') {
-  const [nx, nz] = normal, along = nx ? [0, 0, 1] : [1, 0, 0], d = .012;
-  const size = nx ? [d, h, w] : [w, h, d];
-  ibox([c[0] + nx*d/2, c[1], c[2] + nz*d/2], size, intMat.trim);
-  if (kind === 'door') ibox([c[0] + nx*d*1.2, c[1], c[2] + nz*d*1.2], nx ? [d, h*.72, w*.66] : [w*.66, h*.72, d], intMat.wood);
-  const hole = iput(new T.CircleGeometry(.014, 14), intMat.dark); hole.position.set(c[0] + nx*d*1.5 + along[0]*w*.32, c[1] + (kind === 'door' ? h*.36 : 0), c[2] + nz*d*1.5 + along[2]*w*.32*(nx ? 1 : 0));
-  hole.lookAt(hole.position.x + nx, hole.position.y, hole.position.z + nz);
+/* A flat panel between two plan points, from y0 to y1 (both may be functions of the position along it). */
+function wall(a, b, y0, y1, m = intMat.wood, n = 6, parent) {
+  const f = v => typeof v === 'function' ? v : () => v, Y0 = f(y0), Y1 = f(y1);
+  return igrid(span(0, 1, n).map(t => { const x = lerp(a[0], b[0], t), z = lerp(a[1], b[1], t); return [[x, Y0(x, z), z], [x, Y1(x, z), z]]; }), m, Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? UV.xy : UV.zy, parent);
 }
 
-/* ---------- Shell: sole, lining, ceiling, trunk sides, windows and hatches ---------- */
+/* Raised-panel door: a solid frame with a bevelled opening, a veneered panel set back in it, a round finger hole in the top
+   rail on the latch side and two hinges (saloon-port.jpg, galley.jpg). c is the centre of its back on the carcass. */
+function door(c, w, h, ry, o = {}) {
+  const L = INT.locker, st = o.stile || Math.min(L.stile, w*.2, h*.2), t = .018, g = holder(c, ry, o.parent);
+  const kw = `${w.toFixed(3)}x${h.toFixed(3)}x${st.toFixed(3)}x${o.panels || 1}`, iw = w - 2*st;
+  const pans = o.panels === 2 ? (() => { const a = (h - 3*st)*.56, b = (h - 3*st)*.44; return [[a, h/2 - st - a/2], [b, -h/2 + st + b/2]]; })() : [[h - 2*st, 0]];
+  iput(cached('df' + kw, () => slabGeo(w, h, t, .008, .003, pans.map(([ph, py]) => hole(iw, ph, .012, 0, py)))), intMat.trim, g).position.z = t/2;
+  pans.forEach(([ph, py], i) => { const p = iput(cached(`dp${kw}${i}`, () => slabGeo(iw + .012, ph + .012, .01, .012, .0035)), intMat.wood, g); p.position.set(0, py, .006); });
+  const latch = o.hinge === 'right' ? -1 : 1, hy = o.holeY ?? (h/2 - st/2), hx = o.holeX ?? latch*(w/2 - st/2 - .004);
+  if (o.hole !== false) iput(cached('hole', () => new T.CircleGeometry(L.hole, 16)), intMat.dark, g).position.set(hx, hy, t + .0007);
+  if (o.hinges !== false) [1, -1].forEach(k => iput(cached('hinge', () => meterUV(new T.BoxGeometry(.007, .042, .005))), intMat.bronze, g).position.set(-latch*(w/2 + .002), k*(h/2 - Math.min(.07, h*.22)), t*.6));
+  if (o.handle) {                     // lever handle instead of a finger hole (cabin doors)
+    const hgeo = cached('lever', () => { const p = new T.CurvePath(); p.add(new T.LineCurve3(new V3(0, 0, 0), new V3(0, 0, .045))); p.add(new T.QuadraticBezierCurve3(new V3(0, 0, .045), new V3(0, 0, .06), new V3(-.03, 0, .06))); p.add(new T.LineCurve3(new V3(-.03, 0, .06), new V3(-.11, 0, .058))); return new T.TubeGeometry(p, 24, .0075, 8, false); });
+    const lv = iput(hgeo, intMat.chrome, g); lv.position.set(latch*(w/2 - .07), o.handle, t); lv.scale.x = latch > 0 ? 1 : 1; lv.rotation.z = latch > 0 ? 0 : Math.PI;
+    iput(cached('rose', () => new T.CylinderGeometry(.022, .024, .008, 20).rotateX(Math.PI/2)), intMat.chrome, g).position.set(latch*(w/2 - .07), o.handle, t + .004);
+  }
+  return g;
+}
+/* Drawer front with rounded, bevelled edges, the grain across, and a finger hole near the top. */
+function drawer(c, w, h, ry, o = {}) {
+  const t = .018, g = holder(c, ry, o.parent);
+  iput(cached(`dr${w.toFixed(3)}x${h.toFixed(3)}`, () => slabGeo(w, h, t, .01, .0045, [], 'x')), intMat.trim, g).position.z = t/2;
+  iput(cached('hole', () => new T.CircleGeometry(INT.locker.hole, 16)), intMat.dark, g).position.set(0, o.holeY ?? (h > .13 ? h/2 - .04 : 0), t + .0007);
+  return g;
+}
+/* Door or drawer on a carcass face, centre c on the face, facing (nx, nz) (kept for the engine and aft berth). */
+function front(c, w, h, normal, kind = 'door') {
+  const ry = facing(normal[0], normal[1]);
+  return kind === 'door' ? door(c, w, h, ry) : drawer(c, w, h, ry);
+}
+/* A solid block with rounded edges, centred at c (sizes s), the grain up ('y') or along its length ('x'). */
+function rblock(c, s, r, m = intMat.wood, grain = 'y', parent = IG) {
+  const g = rboxGeo(s[0], s[1], s[2], r, { step: 1, edge: 3 }).geo;
+  if (grain === 'x') turnGrain(g);
+  const b = iput(g, m, parent); b.position.set(...c); b.userData.keepNormals = true; return b;
+}
+const turnGrain = g => { const U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i), U.getX(i)); return g; };
+/* Pull the vertices of a part placed at its group's position (no rotation) inside a rounded corner: centre (cx, cz),
+   radius R, in the quadrant on the (qx, qz) side of the centre. For cushions in the curved ends of the coaming. */
+function clipCorner(group, cx, cz, R, qx, qz) {
+  group.children.forEach(m => {
+    if (!m.isMesh || m.geometry.userData.shared) return;
+    const P = m.geometry.attributes.position, o = group.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i) + o.x, z = P.getZ(i) + o.z, dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+      if (dx*qx > 0 && dz*qz > 0 && d > R) { P.setX(i, cx + dx/d*R - o.x); P.setZ(i, cz + dz/d*R - o.z); }
+    }
+    P.needsUpdate = true;
+  });
+}
+/* A row of books standing on y = 0, spines to +z, from x = 0 to len (saloon-port.jpg). */
+function booksGeo(len, seed, hMin = .17, hMax = .25, depth = .15) {
+  const r = rng(seed), pos = [], nor = [], col = [], idx = [], pal = ['#1d3766', '#8a1d1d', '#e6e0cf', '#2f5d3a', '#1b1b1b', '#c49a3a', '#6b2f5a', '#d6d0c2', '#3d6f8f', '#b5481f', '#efebe0', '#24527a', '#9c7b3c'];
+  const pages = C('#e8e0cc');
+  const box = (x0, x1, h, d, c) => {
+    const F = [[[1, 0, 0], [[x1, 0, 0], [x1, 0, -d], [x1, h, -d], [x1, h, 0]]], [[-1, 0, 0], [[x0, 0, -d], [x0, 0, 0], [x0, h, 0], [x0, h, -d]]],
+      [[0, 1, 0], [[x0, h, 0], [x1, h, 0], [x1, h, -d], [x0, h, -d]]], [[0, 0, 1], [[x0, 0, 0], [x1, 0, 0], [x1, h, 0], [x0, h, 0]]]];
+    F.forEach(([n, q], f) => { const b = pos.length/3, cc = f === 2 ? pages : c; q.forEach(p => { pos.push(...p); nor.push(...n); col.push(cc.r, cc.g, cc.b); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); });
+  };
+  let x = .004;
+  while (x < len - .03) { const t = .016 + r()*.03, c = C(pal[Math.floor(r()*pal.length)]), k = .8 + r()*.35; box(x, x + t, hMin + r()*(hMax - hMin), depth*(.82 + r()*.18), new T.Color(c.r*k, c.g*k, c.b*k)); x += t + .0015; }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx); return g;
+}
+/* Chrome swivel reading light on a bulkhead (saloon-port.jpg, saloon-starboard.jpg), facing (nx, nz). */
+function readingLight(c, nx, nz) {
+  const g = holder(c, facing(nx, nz));
+  iput(cached('rlBase', () => new T.CylinderGeometry(.028, .03, .014, 20).rotateX(Math.PI/2)), intMat.chrome, g).position.z = .007;
+  const arm = iput(cached('rlArm', () => new T.SphereGeometry(.016, 14, 10)), intMat.chrome, g); arm.position.set(0, 0, .03);
+  const head = iput(cached('rlHead', () => new T.CylinderGeometry(.02, .026, .07, 20, 1, true).rotateX(Math.PI/2)), intMat.chrome, g); head.position.set(0, -.012, .065); head.rotation.x = .5;
+  const lens = iput(cached('rlLens', () => new T.CircleGeometry(.024, 18)), intMat.lamp, g); lens.position.set(0, -.03, .098); lens.rotation.x = .5;
+  return g;
+}
+
+/* ---------- Shell: sole, lining, ceiling, trunk sides, port lights and hatches ---------- */
 (function shell() {
-  const sole = INT.sole;
+  const sole = SOLE;
   // saloon, galley and navigation sole, with the aft-cabin entry
-  const xs = span(INT.head.aft, INT.wardrobe.fwd, 50);          // one sole from the head and aft cabin forward
+  const xs = span(INT.head.aft, INT.wardrobe.fwd, 50);
   const bay = INT.steps.botX - .02;                              // aft of the ladder foot the engine bay is open between the two cabin walls
   igrid(xs.filter(x => x >= bay).map(x => { const h = hin(x, sole + .01); return [[x, sole, -h], [x, sole, 0], [x, sole, h]]; }), intMat.sole, soleUV);
   [[INT.aftCabin.wall, -1], [INT.head.inner, 1]].forEach(([w, s]) => igrid(span(INT.head.aft, bay, 8).map(x => [[x, sole, w], [x, sole, s*hin(x, sole + .01)]]), intMat.sole, soleUV));
-  // forward cabin floor, a step up, and the head and aft-cabin floors
-  const v = INT.vBerth, hf = INT.head, fh = v.floorHalf;
+  // forward cabin floor, a step up, with the step's mahogany riser
+  const v = INT.vBerth, fh = v.floorHalf;
   igrid(span(v.aft - .03, v.floorFwd, 4).map(x => [[x, INT.foreSole, -fh], [x, INT.foreSole, fh]]), intMat.sole, soleUV);
   ibox([v.aft - .04, (sole + INT.foreSole)/2, 0], [.04, INT.foreSole - sole, fh*2], intMat.trim);
-  for (let k = 0; k < 9; k++) ibox([(hf.floorAft + hf.door[0][0])/2, INT.aftSole + .012, hf.inner + .05 + k*.065], [hf.door[0][0] - hf.floorAft, .02, .045], intMat.trim);   // slatted head floor
+  // lift-out floor boards in the saloon sole: thin dark joints and flush brass rings (saloon-port.jpg)
+  const joint = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), p = iput(new T.PlaneGeometry(l, .004), intMat.dark); p.rotation.set(-Math.PI/2, 0, -Math.atan2(b[1] - a[1], b[0] - a[0])); p.position.set((a[0] + b[0])/2, sole + .0012, (a[1] + b[1])/2); };
+  [[[4.45, -.06], [5.95, -.06]], [[4.45, .56], [5.95, .56]], [[4.45, -.06], [4.45, .56]], [[5.95, -.06], [5.95, .56]], [[5.2, -.06], [5.2, .56]], [[3.05, -.06], [3.95, -.06]], [[3.05, .64], [3.95, .64]], [[3.05, -.06], [3.05, .64]], [[3.95, -.06], [3.95, .64]]].forEach(([a, b]) => joint(a, b));
+  [[4.6, .25], [5.8, .25], [3.2, .29]].forEach(([x, z]) => { const r = iput(cached('ring', () => new T.RingGeometry(.012, .018, 18).rotateX(-Math.PI/2)), intMat.brass); r.position.set(x, sole + .0015, z); });
 
-  // hull lining from the sole up to the deck, both sides
+  // hull lining from the sole up to the deck, both sides, the veneer running fore and aft
   const lx = span(.45, 8.86, 90);
-  const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);   // up to the side-deck ceiling, leaving no gap
-  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood));
+  const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);
+  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood, UV.yx));
 
-  // ceiling: coachroof, side decks, and the cockpit seats and sole over the aft cabins
-  const ceilY = intCeil;
-  const cx = [...span(.45, 8.86, 180), ...[CP.fwd, footAft, sideAft, HO.fwd - .02].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);   // stations either side of each step, so it stands vertical
-  const across = (x, w) => {                                   // each row: the same samples between the same edges, so rows line up and the steps stand vertical
+  // ceiling: coachroof, its raked front, side decks, and the cockpit seats and sole over the aft cabins
+  const R0 = frontAt(0), cx = [...span(.45, 8.86, 180), ...span(R0.xt - .25, HO.fwd + .05, 40), ...[CP.fwd, footAft, sideAft].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);
+  const across = (x, w) => {
     const e = [Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall), CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].map(v => clamp(v, .006, w - .006)).sort((a, b) => a - b);
     const bp = [0, ...e.flatMap(v => [v - .0015, v + .0015]), w], out = [];
     for (let k = 0; k < bp.length - 1; k++) { const n = k % 2 ? 1 : 6; for (let i = 0; i < n; i++) out.push(lerp(bp[k], bp[k + 1], i/n)); }
     return [...out, w];
   };
-  [1, -1].forEach(s => { const g = gridGeo(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).map(a => [x, ceilY(x, a), s*a]); })); put(G.ceiling, g, intMat.headliner, false); });
-  // mahogany battens along the coachroof
-  [-.72, -.36, .36, .72].forEach(z => { const b = put(G.ceiling, new T.BoxGeometry(HO.fwd - CP.fwd - .5, .02, .035), intMat.trim, false); b.position.set((CP.fwd + HO.fwd)/2 - .15, HO.roof - .05, z); });
-
-  // inside of the trunk sides, with the port lights
-  const tx = span(CP.fwd + .02, HO.fwd - .06, 60);
-  [1, -1].forEach(s => {
-    igrid(tx.map(x => { const h = houseHalf(x); return [[x, deckLevel(x, h) - .05, s*(h - .03)], [x, HO.roof - .045, s*(h*HO.tumble - .03)]]; }), intMat.wood);
-    HO.windows.forEach(wx => { const h = houseHalf(wx), p = put(G.ceiling, new T.PlaneGeometry(HO.windowSize[0], HO.windowSize[1]), intMat.glass, false);
-      p.position.set(wx, HO.windowY, s*(lerp(h, h*HO.tumble, .5) - .036)); p.rotation.y = Math.PI/2; });
+  [1, -1].forEach(s => igrid(cx.map(x => { const w = hin(x, sheerY(x) - .04); return across(x, w).map(a => [x, intCeil(x, a), s*a]); }), intMat.headliner, null, G.ceiling));
+  // the inside of the raked front is panelled in mahogany, the grain running across (forepeak.jpg)
+  const aF = houseHalf(HO.fwd - HO.frontCorner) - .035;
+  igrid(span(-aF, aF, 30).map(z => { const f = frontAt(Math.abs(z)); return span(0, 1, 10).map(t => { const x = lerp(f.xt, f.xb, t); return [x, intCeil(x, Math.abs(z)) - .004, z]; }); }), intMat.wood, UV.zx, G.ceiling);
+  // mahogany battens fore and aft, closing in with the trunk (saloon-wide.jpg) and on under the foredeck (forepeak.jpg); they stop at the hatches
+  const clearOf = (x, z) => !SPEC.hatches.some(([hx, hz, l, w]) => Math.abs(x - hx) < l/2 + .07 && Math.abs(z - hz) < w/2 + .07);
+  const runs = (pts, ok) => { let run = []; const flush = () => { if (run.length > 2) rail(run, PROF.batten, intMat.trim, G.ceiling); run = []; }; pts.forEach(p => { if (ok(p)) run.push(p); else flush(); }); flush(); };
+  [-.95, -.67, -.39, -.13, .13, .39, .67, .95].forEach(k => {
+    runs(span(CP.fwd + .08, R0.xt, 140).map(x => { const z = k*(houseHalf(x)*HO.tumble - .08); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
+      ([x, , z]) => { const f = frontAt(Math.abs(z)); return clearOf(x, z) && (!f || x < f.xt - .03) && !(x > INT.forwardBulkhead - .03 && x < INT.wardrobe.fwd + .03 && Math.abs(z) > INT.doorHalf); });
+    if (Math.abs(k) < .7) runs(span(HO.fwd, INT.vBerth.fwd - .02, 40).map(x => { const z = k*1.35*(hin(x, sheerY(x) - .05) - .18); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
+      ([x, , z]) => { const f = frontAt(Math.abs(z)); return (!f || x > f.xb + .03) && Math.abs(z) < hin(x, sheerY(x) - .05) - .12; });
   });
-  // opening hatches overhead, with mahogany frames
+
+  // inside of the trunk sides, veneered, with the port lights
+  const tx = span(CP.fwd + .02, HO.fwd - .06, 60);
+  [1, -1].forEach(s => igrid(tx.map(x => { const h = houseHalf(x); return [[x, deckLevel(x, h) - .05, s*(h - .03)], [x, HO.roof - .045, s*(h*HO.tumble - .03)]]; }), intMat.wood, UV.xy, G.ceiling));   // overhead: the cut views leave them out
+  // port lights: a frame, the bright glass, and white curtains gathered on rods above and below (saloon-wide.jpg, heads.jpg)
+  const [ww, wh] = HO.windowSize;
+  const curtain = cached('curtain', () => { const n = 60, w = .17, f = t => .006*Math.sin(t*Math.PI*2*9) + .002*Math.sin(t*Math.PI*2*23); return gridGeo(span(0, 1, n).map(t => span(-.1, .1, 4).map(y => [(t - .5)*w, y, f(t)*(1 - .25*Math.abs(y)/.1)]))); });
+  HO.windows.forEach(wx => [1, -1].forEach(s => {
+    const h = houseHalf(wx), y0 = deckLevel(wx, h) - .05, y1 = HO.roof - .045, f = (HO.windowY - y0)/(y1 - y0), z = s*(lerp(h, h*HO.tumble, f) - .03);
+    const g = holder([wx, HO.windowY, z], facing(0, -s), G.ceiling); g.rotation.order = 'YXZ'; g.rotation.x = Math.atan2(h - h*HO.tumble, y1 - y0);
+    iput(cached('winFrame', () => slabGeo(ww + .07, wh + .07, .012, .06, .003, [hole(ww, wh, .05)])), intMat.steel, g).position.z = .004;
+    iput(cached('winGlass', () => new T.PlaneGeometry(ww, wh)), intMat.glass, g).position.z = -.002;
+    [-1, 1].forEach(k => { const c = iput(curtain, intMat.curtain, g); c.position.set(k*(ww/2 - .06), 0, .03); });
+    [-1, 1].forEach(k => { const r = iput(cached('rod', () => new T.CylinderGeometry(.0035, .0035, ww + .14, 8).rotateZ(Math.PI/2)), intMat.chrome, g); r.position.set(0, k*.1, .03); });
+  }));
+  // opening hatches overhead: the bright acrylic, the hatch's own frame, and a rounded mahogany trim ring (saloon-wide.jpg)
   SPEC.hatches.forEach(([x, z, l, w]) => {
     if (x > INT.vBerth.fwd) return;
-    const y = (x > CP.fwd && x < HO.fwd ? HO.roof : deckLevel(x, Math.abs(z))) - .046, p = put(G.ceiling, new T.PlaneGeometry(l - .06, w - .06), intMat.hatch, false);
-    p.rotation.x = Math.PI/2; p.position.set(x, y, z);
-    [[0, w/2 - .02, l, .04], [0, -w/2 + .02, l, .04], [l/2 - .02, 0, .04, w], [-l/2 + .02, 0, .04, w]].forEach(([dx, dz, a, b]) => { const f = put(G.ceiling, new T.BoxGeometry(a, .025, b), intMat.trim, false); f.position.set(x + dx, y - .01, z + dz); });
+    const g = holder([x, intCeil(x, Math.abs(z)) - .003, z], 0, G.ceiling), k = `${l}x${w}`;
+    iput(cached('hg' + k, () => new T.PlaneGeometry(l - .05, w - .05).rotateX(Math.PI/2)), intMat.glass, g).position.y = .002;
+    iput(cached('hf' + k, () => slabGeo(l - .01, w - .01, .012, .03, .002, [hole(l - .07, w - .07, .02)]).rotateX(-Math.PI/2)), intMat.grey, g).position.y = -.002;
+    iput(cached('ht' + k, () => slabGeo(l + .13, w + .13, .03, .07, .009, [hole(l - .005, w - .005, .04)]).rotateX(-Math.PI/2)), intMat.trim, g).position.y = -.012;
+    [-1, 1].forEach(q => { const hd = iput(cached('hh', () => meterUV(new T.BoxGeometry(.07, .02, .016))), intMat.black, g); hd.position.set(-l/2 + .05, -.012, q*w/4); });
   });
 })();
 
-/* ---------- Saloon ---------- */
+/* ---------- Warm cabin lights, on only while the interior is open ---------- */
+const intLights = [[5.15, 1.22, .05, 1.0], [4.4, 1.2, .3, .45], [3.4, 1.2, -.55, .6], [3.4, 1.2, .7, .5], [7.8, 1.02, 0, .75], [2.5, .98, .75, .3], [1.4, .72, -.7, .45], [2.65, 1.15, 0, .35]].map(([x, y, z, i], k) => {
+  const l = new T.PointLight(0xffd6b0, i*1.15, 4.4, 2); l.position.set(x, y, z); IG.add(l);
+  if (k === 0) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = .04; l.shadow.camera.far = 5; l.shadow.bias = -.004; l.shadow.radius = 3; }   // the saloon lamp throws soft shadows under the table and between the cushions
+  return l;
+});
+
+/* ===== Interior, part 2a: the saloon =====
+   A U-shaped dinette to port round a mahogany drop-leaf table, and a straight settee to starboard whose ends curve round
+   ("bathtub"), both inside a mahogany coaming with a rounded rail on top; lockers and stadium-shaped bookshelves above them;
+   the forward bulkhead with its door, the painting, the barometer and clock and two reading lights; two grab poles and the
+   grab rail under the coachroof. From saloon-port.jpg, saloon-wide.jpg, saloon-starboard.jpg and the brochure. */
 (function saloon() {
-  const s0 = INT.sole, D = INT.dinette, seatTop = s0 + D.seat, base = seatTop - D.cushion;
-  // port U-dinette: the long seat along the hull and two legs reaching to the table
-  hullBlock(D.aft, D.fwd, s0, base, D.inner, -1, intMat.wood);
-  hullBlock(D.aft, D.fwd, base, seatTop, D.inner, -1, intMat.cushion, 'top');
-  [[D.aft, D.aft + .52], [D.fwd - .52, D.fwd]].forEach(([a, b]) => {
-    ibox([(a + b)/2, (s0 + base)/2, -(D.inner + D.legInner)/2], [b - a, base - s0, D.inner - D.legInner], intMat.wood);
-    ibox([(a + b)/2, base + D.cushion/2, -(D.inner + D.legInner)/2], [b - a - .02, D.cushion, D.inner - D.legInner - .02], intMat.cushion);
-  });
-  // backs: along the hull, and across the two ends of the U
-  const back = (x0, x1, side, inset) => igrid(span(x0, x1, 12).map(x => [[x, seatTop + .02, side*(hin(x, seatTop) - inset)], [x, seatTop + D.back, side*(hin(x, seatTop + D.back) - .05)]]), intMat.cushion);
-  back(D.aft + .1, D.fwd - .1, -1, .14);
-  [D.aft + .06, D.fwd - .06].forEach(x => ibox([x, seatTop + D.back/2, -(hin(x, seatTop) + D.legInner)/2], [.10, D.back, hin(x, seatTop) - D.legInner], intMat.cushion));
-  // table with its drop leaf hanging down to starboard, on a single pedestal
-  const T0 = INT.table, ty = s0 + T0.height;
-  ibox([(T0.aft + T0.fwd)/2, ty, (T0.port + T0.stbd)/2], [T0.fwd - T0.aft, .032, T0.stbd - T0.port], intMat.trim);
-  ibox([(T0.aft + T0.fwd)/2, ty - T0.leaf/2, T0.stbd + .018], [T0.fwd - T0.aft, T0.leaf, .022], intMat.trim);
-  rod(IG, [(T0.aft + T0.fwd)/2, s0, (T0.port + T0.stbd)/2], [(T0.aft + T0.fwd)/2, ty, (T0.port + T0.stbd)/2], .035, intMat.steel);
-  const foot = iput(new T.CylinderGeometry(.16, .18, .02, 24), intMat.steel); foot.position.set((T0.aft + T0.fwd)/2, s0 + .01, (T0.port + T0.stbd)/2);
+  const D = INT.dinette, St = INT.settee, Tb = INT.table, Lk = INT.lockers, CU = INT.curves, B = INT.backrest;
+  const fb = INT.forwardBulkhead - .015, dh = INT.doorHalf;                     // saloon face of the forward bulkhead
+  const seatTop = SOLE + D.seat, base = seatTop - D.cushion, railY = SOLE + INT.rail, partX = D.aft - .02, partY = SOLE + INT.partition;
+  const faceZ = x => Math.min(hin(x, Lk.bottom) - Lk.depth, houseHalf(x) + .01);   // locker fronts: their depth off the hull, never far outboard of the trunk side above
+  const boardZ = (x, y) => Math.min(faceZ(x), hin(x, y) - .015);                   // the backrest board under the rail, inside the hull at every height
+  const back = B.thick*Math.cos(B.tilt) + B.height*Math.sin(B.tilt) + .008;         // how far a leaning backrest reaches out from its board
+  const reach = (x0, x1) => Math.min(...span(x0, x1, 6).map(x => boardZ(x, seatTop + .02))) - .006;   // how far out a straight cushion can go
+  const line = (x0, x1, s, y) => span(x0, x1, Math.max(2, Math.ceil(Math.abs(x1 - x0)/.05))).map(x => [x, y, s*faceZ(x)]);
 
-  // starboard settee with its back along the hull
-  const St = INT.settee;
-  hullBlock(St.aft, St.fwd, s0, base, St.inner, 1, intMat.wood);
-  hullBlock(St.aft, St.fwd, base, seatTop, St.inner, 1, intMat.cushion, 'top');
-  back(St.aft + .08, St.fwd - .1, 1, .14);
-  ibox([St.fwd - .05, seatTop + D.back/2, (hin(St.fwd, seatTop) + St.inner)/2], [.10, D.back, hin(St.fwd, seatTop) - St.inner], intMat.cushion);
-  ibox([St.aft + .02, (s0 + seatTop + .25)/2, (hin(St.aft, seatTop) + St.inner)/2], [.04, seatTop + .25 - s0, hin(St.aft, seatTop) - St.inner], intMat.trim);   // curved mahogany end, squared off here
-  // grab pole
-  rod(IG, [INT.pole.x, s0, INT.pole.z], [INT.pole.x, HO.roof - .04, INT.pole.z], INT.pole.r, intMat.trim, 14);
+  /* The coaming: a mahogany wall behind the backs from the seat base up to the rail, following a plan path, with the rail on
+     top. Along the hull its foot stays inside the hull. */
+  const coaming = (path, foot) => {
+    igrid(path.map(([x, , z]) => [[x, base, foot ? Math.sign(z)*Math.min(Math.abs(z), boardZ(x, base + .02)) : z], [x, railY - .012, z]]), intMat.wood, p => [p[0] + p[2], p[1]]);
+    rail(path.map(([x, , z]) => [x, railY, z]));
+  };
+  const fan = (corner, pts, y) => igrid(pts.map(p => [[corner[0], y, corner[1]], [p[0], y, p[2]]]), intMat.wood, UV.xz);   // flat top behind a curved corner
 
-  // lockers and bookshelves above both settees, with a fiddle along the shelves
-  const Lk = INT.lockers;
-  [[D.aft + .05, D.fwd - .05, -1], [St.aft + .05, St.fwd - .05, 1]].forEach(([a, b, s]) => {
-    const zi = Math.min(...span(a, b, 8).map(x => hin(x, Lk.bottom))) - Lk.depth;
-    hullBlock(a, b, Lk.bottom, Lk.top, zi, s, intMat.wood);
-    let x = a + .05; const pattern = ['shelf', 'door', 'door', 'shelf', 'door', 'door', 'door'];
-    for (const p of pattern) {
-      const w = p === 'shelf' ? .55 : .27; if (x + w > b - .03) break;
-      const c = [x + w/2, (Lk.bottom + Lk.top)/2, s*(zi - .002)];
-      if (p === 'shelf') { ibox([c[0], c[1] + .01, s*(zi + .02)], [w, Lk.top - Lk.bottom - .1, .045], intMat.opening); ibox([c[0], Lk.bottom + .1, s*(zi - .008)], [w, .03, .016], intMat.trim); }
-      else front(c, w - .02, Lk.top - Lk.bottom - .08, [0, -s]);
-      x += w + .02;
-    }
+  /* ---------- Port: U-dinette ---------- */
+  const legIn = -D.legInner, fwdIn = -INT.fwdLegInner, aftLegEnd = D.aft + .52, fwdLegStart = D.fwd - .52;
+  hullBlock(D.aft, fb, SOLE, base, D.inner, -1, intMat.wood);                                  // the long seat base, its front to the table
+  rblock([(partX + aftLegEnd)/2, (SOLE + base)/2, (legIn - D.inner)/2], [aftLegEnd - partX, base - SOLE, D.inner + legIn], .012, intMat.wood, 'x');
+  rblock([(fwdLegStart + fb)/2, (SOLE + base)/2, (fwdIn - D.inner)/2], [fb - fwdLegStart, base - SOLE, D.inner + fwdIn], .012, intMat.wood, 'x');
+  door([(partX + aftLegEnd)/2 + .02, SOLE + .19, legIn], .32, .24, facing(0, 1));            // locker in the end of the aft leg
+  // the coaming: along the hull from the galley partition, round the forward corner and along the bulkhead to the door jamb
+  const Rp = CU.dinetteFwd, cxp = fb - .02 - Rp, czp = -(faceZ(cxp) - Rp);
+  const portPath = [...line(partX + .004, cxp, -1, railY), ...arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 8).slice(1), [fb - .02, railY, fwdIn - .01]];
+  coaming(portPath, true);
+  fan([fb - .005, -(faceZ(fb) - .005)], arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 8), railY - .01);
+  // galley partition behind the aft leg, up to its own rail, ending at the second grab pole (galley.jpg, brochure)
+  const pz0 = INT.pole2.z, pOut = y => -(hin(partX, y) - .006);
+  [partX, partX - .1].forEach(x => igrid(span(SOLE, partY, 8).map(y => [[x, y, pz0], [x, y, pOut(y)]]), intMat.wood, UV.zy));
+  rail(span(pz0, -(faceZ(partX) - .015), 14).map(z => [partX - .05, partY, z]), rrProf(.13, .036, .016));
+  // cushions: the two legs and the long seat, button-tufted with piped edges (saloon-port.jpg)
+  const seat = (x0, x1, z0, z1, o) => cushion([(x0 + x1)/2, base + D.cushion/2, (z0 + z1)/2], [x1 - x0, D.cushion, Math.abs(z1 - z0)], 0, o);
+  seat(partX + .006, aftLegEnd, legIn - .004, -reach(partX, aftLegEnd));
+  seat(aftLegEnd, (aftLegEnd + fwdLegStart)/2, -D.inner + .012, -reach(aftLegEnd, (aftLegEnd + fwdLegStart)/2));
+  seat((aftLegEnd + fwdLegStart)/2, fwdLegStart, -D.inner + .012, -reach((aftLegEnd + fwdLegStart)/2, fwdLegStart));
+  clipCorner(seat(fwdLegStart, fb - .02, fwdIn - .004, -reach(fwdLegStart, fb - .02)), cxp, czp, Rp - .008, 1, -1);
+  // backrests: separate leaning panels against the partition, along the hull and against the bulkhead
+  const hullBacks = (x0, x1, n, s) => { const w = (x1 - x0)/n; for (let i = 0; i < n; i++) {
+    const x = x0 + (i + .5)*w, z1 = boardZ(x - .1, seatTop + .2), z2 = boardZ(x + .1, seatTop + .2), d = Math.hypot(.2, z2 - z1), nx = (z2 - z1)/d, nz = -s*.2/d;
+    backrest(x + nx*back, s*boardZ(x, seatTop + .2) + nz*back, w - .012, nx, nz); } };
+  hullBacks(partX + back + .005, fb - back - .02, 4, -1);
+  [[-.385, .5], [-.895, .5]].forEach(([z, w]) => backrest(partX + back, z, w - .012, 1, 0));
+  [[fwdIn - .175, .34], [fwdIn - .49, .28]].forEach(([z, w]) => backrest(fb - .02 - back, z, w - .012, -1, 0));
+
+  /* ---------- The table: rounded corners, a thick rounded edge, the leaf hanging on the aisle side, one pedestal ---------- */
+  const TL = INT.tableLook, tx = (Tb.aft + Tb.fwd)/2, tz = (Tb.port + Tb.stbd)/2, tl = Tb.fwd - Tb.aft, tw = Tb.stbd - Tb.port, ty = SOLE + Tb.height - TL.thick/2;
+  iput(slabGeo(tl, tw, TL.thick, TL.corner, .013, [], 'x').rotateX(-Math.PI/2), intMat.trim).position.set(tx, ty, tz);
+  const leaf = iput(slabGeo(tl, Tb.leaf, TL.thick*.8, .03, .011, [], 'x'), intMat.trim); leaf.position.set(tx, ty - Tb.leaf/2 + .006, Tb.stbd + TL.thick*.45);
+  rod(IG, [Tb.aft + .06, ty - .004, Tb.stbd + .012], [Tb.fwd - .06, ty - .004, Tb.stbd + .012], .005, intMat.steel, 8);   // piano hinge
+  ibox([tx, ty - TL.thick/2 - .008, tz], [.26, .016, .26], intMat.dark);
+  const post = iput(new T.CylinderGeometry(.036, .036, Tb.height - .08, 20), intMat.grey); post.position.set(tx, SOLE + (Tb.height - .08)/2 + .02, tz);
+  const foot = iput(new T.LatheGeometry([[0, 0], [TL.foot, 0], [TL.foot, .01], [TL.foot - .02, .022], [.07, .05], [.048, .085], [.046, .11], [0, .11]].map(([r, y]) => new T.Vector2(r, y)), 36), intMat.grey);
+  foot.position.set(tx, SOLE, tz); foot.userData.keepNormals = true;
+
+  /* ---------- Starboard: the settee, curved round at both ends, drawers in its base ---------- */
+  const Rf = CU.setteeFwd, Ra = CU.setteeAft, sx0 = St.aft, cxf = fb - .02 - Rf, czf = faceZ(cxf) - Rf, cxa = sx0 + Ra, cza = faceZ(cxa) - Ra, endZ = St.inner + .03;
+  hullBlock(sx0, fb, SOLE, base, St.inner, 1, intMat.wood);
+  [4.56, 4.98, 5.40].forEach(x => drawer([x, SOLE + .175, St.inner], .38, .16, facing(0, -1)));
+  const stbdPath = [[fb - .02, railY, dh + .045], ...arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), ...line(cxa, cxf, 1, railY).reverse().slice(1, -1), ...arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY, 12), [sx0, railY, endZ]];
+  coaming(stbdPath, true);
+  fan([fb - .005, faceZ(fb) - .005], arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), railY - .01);
+  igrid(arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY - .01, 12).map(p => [p, [p[0], p[1], hin(p[0], p[1]) - .01]]), intMat.wood, UV.xz);   // the shelf behind the curved aft end
+  rblock([sx0, (SOLE + railY)/2 + .01, endZ], [.06, railY - SOLE + .02, .06], .022, intMat.trim);   // rounded end post at the aisle (saloon-starboard.jpg)
+  const sm = (sx0 + fb)/2;
+  clipCorner(seat(sx0 + .01, sm, St.inner - .012, reach(sx0, sm)), cxa, cza, Ra - .01, -1, 1);
+  clipCorner(seat(sm, fb - .02, St.inner - .012, reach(sm, fb - .02)), cxf, czf, Rf - .01, 1, 1);
+  hullBacks(cxa, cxf, 2, 1);
+  backrest(fb - .02 - back, (St.inner + czf)/2 + .06, .4, -1, 0);                                 // the forward end, against the bulkhead
+  { const a = Math.PI/4, r = Rf - back - .01; backrest(cxf + r*Math.cos(a), czf + r*Math.sin(a), .24, -Math.cos(a), -Math.sin(a), { cols: 1 }); }
+
+  /* ---------- Lockers and bookshelves above both seats ---------- */
+  const SH = INT.shelf, yB = Lk.bottom, yT = x => deckLevel(x, houseHalf(x)) - .07;
+  function lockers(s, x0, x1, kinds, P = G.ceiling) {               // upper joinery lives with the ceiling, so the cutaway shows the seats
+    const top = Math.min(...span(x0, x1, 8).map(yT)), H = top - yB, nominal = kinds.map(k => k === 'shelf' ? .66 : .3), k0 = (x1 - x0)/nominal.reduce((a, b) => a + b, 0);
+    let x = x0, seed = s > 0 ? 300 : 200;
+    kinds.forEach((kind, i) => {
+      const xa = x, xb = x + nominal[i]*k0; x = xb;
+      const za = s*faceZ(xa), zb = s*faceZ(xb), dx = xb - xa, dz = zb - za, len = Math.hypot(dx, dz), n = s > 0 ? [dz/len, -dx/len] : [-dz/len, dx/len];
+      const c = [(xa + xb)/2, (yB + top)/2, (za + zb)/2], ry = facing(n[0], n[1]);
+      if (kind === 'shelf') {
+        const g = holder(c, ry, P), sw = Math.min(SH.width, len - .08);
+        iput(slabGeo(len, H, .016, .002, .002, [hole(sw, SH.height, SH.corner)]), intMat.wood, g).position.z = .006;
+        iput(cached(`rec${sw.toFixed(3)}`, () => { const b = new T.BoxGeometry(sw + .03, SH.height + .03, SH.depth); b.setIndex([...b.index.array].filter((_, j) => j < 24 || j >= 30)); b.translate(0, 0, -SH.depth/2); return meterUV(b); }), intMat.woodDim, g);
+        const bk = iput(booksGeo(sw - .04, seed++, .15, SH.height - .03, .17), intMat.books, g); bk.position.set(-sw/2 + .02, -SH.height/2 - .012, -.035);
+        iput(railGeo([[-sw/2 - .01, -SH.height/2 + SH.bar, .0], [sw/2 + .01, -SH.height/2 + SH.bar, .0]], rrProf(.03, .022, .009)), intMat.trim, g);
+      } else {
+        wall([xa, za], [xb, zb], yB, top, intMat.wood, 6, P);
+        door([c[0], c[1], c[2]], len - .022, H - .05, ry, { hinge: i % 2 ? 'right' : 'left', parent: P });
+      }
+    });
+    // bottom nosing where no seat rail runs, and the ledge on top under the port lights, with its rounded edge (saloon-starboard.jpg)
+    const xs = span(x0, x1, Math.ceil((x1 - x0)/.05));
+    igrid(xs.map(xx => [[xx, top + .01, s*(faceZ(xx) - .05)], [xx, top + .01, s*hin(xx, top + .01)]]), intMat.wood, UV.xz, P);
+    rail(xs.map(xx => [xx, top + .004, s*(faceZ(xx) - .05)]), PROF.nosing, intMat.trim, P);
+  }
+  lockers(-1, partX + .004, fb - .02, ['door', 'door', 'door', 'shelf', 'door', 'door']);
+  lockers(1, 4.12, fb - .02, ['door', 'door', 'door', 'shelf', 'door', 'door']);
+  rail(line(4.12, sx0 + .02, 1, yB - .012), PROF.nosing);                                        // over the end of the settee, aft of the coaming
+
+  /* ---------- Forward bulkhead: door, painting, barometer and clock, reading lights ---------- */
+  const doorTop = SOLE + 1.74, ceilY = HO.roof - .045;
+  [1, -1].forEach(s => igrid(span(SOLE, ceilY, 10).map(y => [[fb, y, s*(dh + .03)], [fb, y, s*Math.max(dh + .03, hin(INT.forwardBulkhead, y))]]), intMat.wood, UV.zy));
+  igrid(span(-dh - .04, dh + .04, 4).map(z => [[fb, doorTop + .03, z], [fb, ceilY, z]]), intMat.wood, UV.zy);
+  [1, -1].forEach(s => rblock([fb - .006, (SOLE + doorTop)/2 + .02, s*(dh + .02)], [.04, doorTop - SOLE + .04, .045], .012, intMat.trim));   // jambs
+  rblock([fb - .006, doorTop + .02, 0], [.04, .045, 2*dh + .085], .012, intMat.trim, 'x');                                   // head
+  door([fb + .004, SOLE + .02 + (doorTop - SOLE - .03)/2, 0], 2*dh - .012, doorTop - SOLE - .03, facing(-1, 0), { panels: 2, hole: false, handle: .1, hinge: 'right' });
+  const BF = INT.bulkheadFittings, [pz, py, pw, ph] = BF.painting;
+  { const g = holder([fb, SOLE + py, pz], facing(-1, 0));
+    iput(slabGeo(pw + .09, ph + .09, .03, .006, .009, [hole(pw - .004, ph - .004, .002)]), intMat.gilt, g).position.z = .016;
+    iput(new T.PlaneGeometry(pw, ph), intMat.painting, g).position.z = .006; }
+  { const [cz, cy] = BF.clocks, g = holder([fb, SOLE + cy, cz], facing(-1, 0));
+    iput(slabGeo(.19, .37, .024, .04, .008), intMat.trim, g).position.z = .012;
+    [[.085, 0], [-.085, 1]].forEach(([y, k]) => {
+      const bz = iput(cached('bezel', () => new T.TorusGeometry(.058, .009, 10, 40)), intMat.brass, g); bz.position.set(0, y, .03);
+      const f = iput(cached('dial' + k, () => { const d = new T.CircleGeometry(.056, 40), U = d.attributes.uv; for (let i = 0; i < U.count; i++) U.setX(i, U.getX(i)*.5 + k*.5); return d; }), intMat.dials, g); f.position.set(0, y, .027);
+    }); }
+  BF.lamps.forEach(([z, y]) => readingLight([fb, SOLE + y, z], -1, 0));
+
+  /* ---------- Grab poles and the grab rail under the coachroof ---------- */
+  [[INT.pole.x, INT.pole.z], [INT.pole2.x, INT.pole2.z]].forEach(([x, z]) => {
+    const top = intCeil(x, Math.abs(z)), r = INT.pole.r, pg = new T.CylinderGeometry(r, r, top - SOLE, 24, 1, true), U = pg.attributes.uv;
+    for (let i = 0; i < U.count; i++) U.setXY(i, U.getX(i)*2*Math.PI*r, U.getY(i)*(top - SOLE));
+    const p = iput(pg, intMat.trim); p.position.set(x, (top + SOLE)/2, z);
+    [SOLE + .015, top - .015].forEach(y => { const c = iput(cached('collar', () => new T.CylinderGeometry(r + .012, r + .016, .03, 24)), intMat.trim); c.position.set(x, y, z); });
   });
-  // bulkhead fittings: clocks to starboard, a painting to port, brass reading lamps
-  const fb = INT.forwardBulkhead - .025;
-  [[.92, .5], [.72, .5]].forEach(([y, z]) => { const c = iput(new T.CylinderGeometry(.065, .065, .03, 24), intMat.brass); c.rotation.z = Math.PI/2; c.position.set(fb, y, z); const f = iput(new T.CircleGeometry(.055, 24), intMat.white); f.position.set(fb - .017, y, z); f.rotation.y = -Math.PI/2; });
-  ibox([fb, .85, -.55], [.02, .26, .36], intMat.brass); ibox([fb - .012, .85, -.55], [.004, .22, .32], new T.MeshStandardMaterial({ color: C('#8a9aa0'), roughness: .8 }));
+  { const slots = [-.45, -.15, .15, .45].map(cx => hole(.22, .032, .016, cx, .008));
+    iput(slabGeo(1.25, .075, .026, .03, .007, slots, 'x'), intMat.trim, G.ceiling).position.set(4.95, HO.roof - .04 - .04, .16); }
 })();
 
-/* ---------- Bulkheads, hanging lockers and the forward cabin ---------- */
-(function forward() {
-  const s0 = INT.sole, W = INT.wardrobe, dh = INT.doorHalf, top = HO.roof - .045;
-  // forward bulkhead, with the door opening in the middle
-  [1, -1].forEach(s => igrid(span(s0, top, 10).map(y => [[INT.forwardBulkhead, y, s*dh], [INT.forwardBulkhead, y, s*Math.max(dh, hin(INT.forwardBulkhead, y))]]), intMat.wood));
-  ibox([INT.forwardBulkhead, (1.36 + top)/2, 0], [.03, top - 1.36, dh*2], intMat.wood);
-  [1, -1].forEach(s => {
-    hullBlock(W.aft, W.fwd, s0, top, dh, s, intMat.wood);
-    front([(W.aft + W.fwd)/2, (s0 + 1.2)/2 + .05, s*(dh - .002)], W.fwd - W.aft - .08, 1.3, [0, -s]);
-  });
-  // V-berth: two wings beside the little floor, then the full width forward, with a chest of drawers facing aft
-  const V = INT.vBerth, by = INT.foreSole + V.height;
-  [1, -1].forEach(s => { hullBlock(V.aft, V.floorFwd, INT.foreSole, by, V.floorHalf, s, intMat.wood); hullBlock(V.aft, V.fwd, by, by + .12, s > 0 ? .005 : .005, s, intMat.cushion, 'top'); });
-  hullBlock(V.floorFwd, V.fwd, INT.foreSole, by, 0, 1, intMat.wood); hullBlock(V.floorFwd, V.fwd, INT.foreSole, by, 0, -1, intMat.wood);
-  for (let i = 0; i < 4; i++) front([V.floorFwd - .002, INT.foreSole + .07 + i*.115, 0], .36, .1, [-1, 0], 'drawer');
-  // forward bulkhead of the cabin, and lockers above the berth
-  igrid(span(INT.foreSole, sheerY(V.fwd) - .05, 8).map(y => [[V.fwd, y, -hin(V.fwd, y)], [V.fwd, y, hin(V.fwd, y)]]), intMat.wood);
-  [1, -1].forEach(s => { const zi = Math.min(...span(7.0, 8.3, 6).map(x => hin(x, .8))) - .28; hullBlock(7.0, 8.3, .78, 1.02, Math.max(.2, zi), s, intMat.wood); });
+/* ===== Interior, part 2b: galley, navigation station and companionway =====
+   The galley is an L to port (galley.jpg). Along the hull, a counter with the gimballed cooker and oven in a recess and a drawer
+   under it, and at the back of the worktop a locker with two sliding panels under a fluorescent light. The forward leg reaches in
+   towards the steps: the sink under a mahogany lid in a steel rim with a chrome mixer tap behind it, the icebox lid outboard of
+   it, and below a tall door and a column of four drawers facing aft; its inboard end is a plain panel. A thick worktop with a
+   raised, rounded mahogany edge runs round both. Then the navigation station and the companionway ladder (brochure plan). */
+(function galley() {
+  const Gy = INT.galley, GL = INT.galleyLook, top = SOLE + Gy.height, under = top - GL.worktop;
+  const fz = Gy.inner, lx = Gy.legAft, li = Gy.legInner, fwd = Gy.fwd - .005, aftX = Gy.aft;
+
+  // the aft end of the galley: the bulkhead to the aft cabin, from the sole up to the deckhead, out to the hull
+  igrid(span(-fz - .02, 1.66, 16).map(a => [[aftX - .001, SOLE, -a], [aftX - .001, intCeil(aftX, a) - .002, -a]]), intMat.wood, UV.zy);
+
+  /* ---------- Outboard counter: the face with the cooker recess, the cooker and oven, the drawer under it ---------- */
+  const [r0, r1] = GL.recess, ry0 = SOLE + .335, ry1 = under - .02, cx = (aftX + lx)/2, cy = (SOLE + under)/2;
+  { const g = holder([cx, cy, fz], 0);
+    iput(slabGeo(lx - aftX, under - SOLE, .018, .003, .002, [hole(r1 - r0, ry1 - ry0, .004, (r0 + r1)/2 - cx, (ry0 + ry1)/2 - cy)]), intMat.wood, g).position.z = .009; }
+  { const rd = .48, rec = meterUV(new T.BoxGeometry(r1 - r0, ry1 - ry0, rd)); rec.setIndex([...rec.index.array].filter((_, j) => j < 24 || j >= 30));   // open at the front
+    iput(rec, intMat.woodDim).position.set((r0 + r1)/2, (ry0 + ry1)/2, fz - rd/2 + .002); }
+  // gimballed cooker with two burners and an oven under, black enamel, set back in the recess
+  { const sw = .42, sh = ry1 - ry0 - .04, sd = .40, g = holder([(r0 + r1)/2, ry0 + .015 + sh/2, fz - .04], 0), ty = sh/2 - .04;
+    iput(meterUV(new T.BoxGeometry(sw, sh, sd)), intMat.black, g).position.z = -sd/2;
+    iput(meterUV(new T.BoxGeometry(sw - .008, .058, .012)), intMat.black, g).position.set(0, ty, .006);                  // control strip
+    [-.14, -.04, .06].forEach(x => {
+      iput(cached('knob', () => new T.CylinderGeometry(.015, .017, .022, 16).rotateX(Math.PI/2)), intMat.dark, g).position.set(x, ty, .022);
+      iput(cached('knobRim', () => new T.TorusGeometry(.017, .0022, 6, 20)), intMat.steel, g).position.set(x, ty, .013);
+    });
+    iput(cached('stovePlate', () => meterUV(new T.BoxGeometry(.055, .016, .002))), intMat.chrome, g).position.set(.15, ty + .006, .013);
+    const dh = sh - .085, dy = -sh/2 + dh/2 + .008;                                                                     // oven door
+    iput(slabGeo(sw - .016, dh, .012, .006, .0025, [hole(sw - .075, dh - .07, .012, 0, -.01)]), intMat.steel, g).position.set(0, dy, .006);
+    iput(new T.PlaneGeometry(sw - .07, dh - .065), intMat.ovenGlass, g).position.set(0, dy - .01, .003);
+    [.05, -.07].forEach(y => rod(g, [-sw/2 + .05, dy + y, -.03], [sw/2 - .05, dy + y, -.03], .003, intMat.steel, 6));   // the oven shelves, seen through the glass
+    const hy = dy + dh/2 - .02;
+    rod(g, [-sw/2 + .035, hy, .032], [sw/2 - .035, hy, .032], .0055, intMat.chrome, 10);                               // handle bar
+    [-1, 1].forEach(k => rod(g, [k*(sw/2 - .04), hy, .01], [k*(sw/2 - .04), hy, .032], .0045, intMat.chrome, 6));
+    [[-.012, .04], [-sd + .02, .04]].forEach(([z, y]) => rod(g, [-sw/2 + .012, sh/2 + y, z], [sw/2 - .012, sh/2 + y, z], .004, intMat.chrome, 6));   // pan rails
+    [-1, 1].forEach(k => [-.012, -sd + .02].forEach(z => rod(g, [k*(sw/2 - .012), sh/2, z], [k*(sw/2 - .012), sh/2 + .04, z], .004, intMat.chrome, 6)));
+    [-1, 1].forEach(k => { const pv = iput(cached('pivot', () => meterUV(new T.BoxGeometry(.03, .045, .03))), intMat.steel, g); pv.position.set(k*(sw/2 + .012), ty, -.02); });   // gimbal pivots
+  }
+  drawer([(r0 + r1)/2, SOLE + .19, fz + .018], r1 - r0 - .02, .22, 0);                                                  // the drawer under the oven
+
+  /* ---------- Forward leg: tall door and four drawers facing aft, plain inboard end ---------- */
+  wall([lx, fz], [lx, li], SOLE, under);
+  wall([lx, li], [fwd, li], SOLE, under);
+  rblock([lx - .004, cy, li - .004], [.03, under - SOLE, .03], .012, intMat.trim);                                      // solid corner post
+  door([lx, SOLE + .03 + .8/2, fz + .03 + .135], .27, .80, facing(-1, 0), { hinge: 'left' });
+  { let y = SOLE + .03; [.22, .19, .17, .15].forEach(h => { drawer([lx, y + h/2, -.305], .345, h, facing(-1, 0)); y += h + .012; }); }
+  // mahogany towel bar across the top of the drawers (galley.jpg)
+  rail([[lx - .034, under - .035, -.46], [lx - .034, under - .035, -.15]], rrProf(.024, .02, .008));
+  [-.44, -.17].forEach(z => rblock([lx - .016, under - .035, z], [.034, .018, .016], .005, intMat.trim));
+
+  /* ---------- Worktop: one L-shaped board with a raised, rounded mahogany edge (galley.jpg) ---------- */
+  const R = .06, hull = span(fwd, aftX, 14).map(x => [x, -(hin(x, top) - .004)]);
+  { const pts = [[aftX, fz], [lx, fz], ...span(Math.PI, Math.PI/2, 6).map(a => [lx + R + R*Math.cos(a), li - R + R*Math.sin(a)]), [fwd, li], ...hull];
+    const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, z))), bev = .004;
+    const g = new T.ExtrudeGeometry(sh, { depth: GL.worktop - .008 - 2*bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4 });
+    g.rotateX(Math.PI/2); g.translate(0, top - .008 - bev, 0);
+    iput(turnGrain(creaseNormals(g, 50)), intMat.trim); }
+  const e = .004, yR = top - .02, edge = [[aftX + .004, yR, fz + e], [lx - e - .0006, yR, fz + e], [lx - e, yR, fz + e + .0006],
+    ...arc(lx + R, li - R, R + e, Math.PI, Math.PI/2, yR, 8), [fwd, yR, li + e]];
+  rail(edge, rrProf(.034, .05, .015));
+  // sink: steel rim and the mahogany lid over it; the icebox lid outboard; the chrome mixer tap behind
+  const S = INT.sink, flat = geo => geo.rotateX(-Math.PI/2);
+  iput(cached('sinkRim', () => flat(slabGeo(2*S.half[0] + .028, 2*S.half[1] + .028, .003, .03, .001, [hole(2*S.half[0] - .006, 2*S.half[1] - .006, .02)]))), intMat.steel).position.set(S.x, top - .006, S.z);
+  iput(flat(slabGeo(2*S.half[0] - .01, 2*S.half[1] - .01, .012, .02, .003, [], 'x')), intMat.trim).position.set(S.x, top - .005, S.z);
+  { const ix = (lx + fwd)/2 + .01, iz = -1.06; iput(flat(slabGeo(.34, .36, .012, .02, .003, [], 'x')), intMat.trim).position.set(ix, top - .005, iz);
+    const h = iput(cached('hole', () => new T.CircleGeometry(INT.locker.hole, 16)), intMat.dark); h.rotation.x = -Math.PI/2; h.position.set(ix, top + .0015, iz + .13); }
+  { const g = holder([fwd - .045, top - .008, S.z + .02], facing(-1, 0));
+    iput(new T.CylinderGeometry(.021, .024, .04, 18), intMat.chrome, g).position.y = .02;
+    const body = iput(new T.CylinderGeometry(.016, .016, .1, 16).rotateZ(Math.PI/2), intMat.chrome, g); body.position.y = .055;
+    [-1, 1].forEach(k => { const hd = iput(new T.CylinderGeometry(.019, .014, .022, 4).rotateZ(Math.PI/2), intMat.chrome, g); hd.position.set(k*.06, .055, 0); });
+    const p = new T.CurvePath(); p.add(new T.LineCurve3(new V3(0, .06, 0), new V3(0, .2, 0))); p.add(new T.QuadraticBezierCurve3(new V3(0, .2, 0), new V3(0, .26, 0), new V3(0, .25, .06))); p.add(new T.LineCurve3(new V3(0, .25, .06), new V3(0, .21, .15)));
+    iput(new T.TubeGeometry(p, 30, .0085, 10, false), intMat.chrome, g); }
+
+  /* ---------- Sliding-door locker at the back of the worktop, under its fluorescent light ---------- */
+  { const [x0, x1] = GL.sliding, xs = span(x0, x1, 6), zf = Math.min(...xs.map(x => Math.min(hin(x, SOLE + .94) - .30, houseHalf(x) + .01)));
+    const yb = SOLE + .94, yt = Math.min(...xs.map(x => deckLevel(x, houseHalf(x)) - .07)), ys = SOLE + GL.slidingTop, w = x1 - x0, ow = w - .04, oh = ys - yb - .03;
+    const g = holder([(x0 + x1)/2, (yb + yt)/2, -zf], 0), oy = yb + .02 + oh/2 - (yb + yt)/2;
+    iput(slabGeo(w, yt - yb, .018, .003, .002, [hole(ow, oh, .006, 0, oy)]), intMat.wood, g).position.z = .009;
+    [[-1, -.017], [1, -.005]].forEach(([k, z]) => {
+      iput(cached('slider', () => slabGeo(ow/2 + .016, oh + .014, .008, .004, .0015)), intMat.woodDark, g).position.set(k*(ow/4 - .008), oy, z);
+      iput(cached('hole', () => new T.CircleGeometry(INT.locker.hole, 16)), intMat.dark, g).position.set(k*(ow/2 - .035), oy - .02, z + .0045);
+    });
+    const ly = (ys + yt)/2 - (yb + yt)/2;
+    iput(cached('tubeLight', () => meterUV(new T.BoxGeometry(.3, .05, .024))), intMat.grey, g).position.set(0, ly, .03);
+    iput(cached('tubeLens', () => new T.PlaneGeometry(.28, .034)), intMat.lamp, g).position.set(0, ly, .0425);
+    wall([x1, -zf], [x1, -hin(x1, yb)], yb, yt);
+    igrid(xs.map(x => [[x, yt + .01, -(zf - .05)], [x, yt + .01, -hin(x, yt + .01)]]), intMat.wood, UV.xz);
+    rail(xs.map(x => [x, yt + .004, -(zf - .05)]), PROF.nosing); }
 })();
 
-/* ---------- Galley, navigation station and companionway steps ---------- */
+/* ---------- Navigation station and companionway steps ---------- */
 (function midships() {
-  const s0 = INT.sole, Gy = INT.galley, top = s0 + Gy.height;
-  // outboard counter the length of the galley, and the forward leg reaching in towards the steps
-  hullBlock(Gy.aft, Gy.fwd, s0, top, -Gy.inner, -1, intMat.wood);
-  ibox([(Gy.legAft + Gy.fwd)/2, (s0 + top)/2, (Gy.inner + Gy.legInner)/2], [Gy.fwd - Gy.legAft, top - s0, Gy.legInner - Gy.inner], intMat.wood);
-  ibox([(Gy.legAft + Gy.fwd)/2, top + .015, (Gy.inner + Gy.legInner)/2], [Gy.fwd - Gy.legAft + .02, .03, Gy.legInner - Gy.inner + .02], intMat.trim);
-  // cooker and oven facing the centreline, recessed into the outboard counter, with a drawer below
-  const st = INT.stove, fz = Gy.inner + .006;
-  ibox([st.x, s0 + .62, fz], [.46, .44, .012], intMat.dark);
-  ibox([st.x, s0 + .55, fz + .008], [.32, .2, .004], new T.MeshStandardMaterial({ color: C('#2a2624'), roughness: .2, metalness: .3 }));
-  ibox([st.x, s0 + .8, fz + .01], [.4, .05, .006], intMat.steel);
-  front([st.x, s0 + .2, Gy.inner - .002], .42, .22, [0, 1], 'drawer');
-  // sink and tap in the forward leg, drawers and a locker facing aft and to starboard
-  const sk = INT.sink, sy = top + .033;
-  const sinkTop = iput(new T.PlaneGeometry(sk.half[0]*2, sk.half[1]*2), intMat.steel); sinkTop.rotation.x = -Math.PI/2; sinkTop.position.set(sk.x, sy, sk.z);
-  rod(IG, [sk.x + sk.half[0] + .04, sy, sk.z - .12], [sk.x + sk.half[0] + .04, sy + .22, sk.z - .12], .012, intMat.steel); rod(IG, [sk.x + sk.half[0] + .04, sy + .22, sk.z - .12], [sk.x + .02, sy + .2, sk.z - .12], .01, intMat.steel);
-  for (let i = 0; i < 4; i++) front([Gy.legAft - .002, s0 + .12 + i*.18, -.24], .22, .15, [-1, 0], 'drawer');
-  front([Gy.legAft - .002, s0 + .45, -.6], .3, .7, [-1, 0]);
-  front([3.8, s0 + .45, Gy.legInner - .002], .36, .7, [0, 1]);
-  // bulkhead to the aft cabin above the counter, and lockers along the hull
-  igrid(span(top, 1.3, 6).map(y => [[Gy.aft, y, Gy.inner], [Gy.aft, y, -Math.max(-Gy.inner, hin(Gy.aft, y))]]), intMat.wood);
-  { const zi = Math.min(...span(Gy.aft, Gy.fwd, 6).map(x => hin(x, .72))) - .3; hullBlock(Gy.aft + .02, Gy.fwd - .02, .68, 1.0, Math.max(zi, .5), -1, intMat.wood); }
-
+  const s0 = INT.sole;
   // navigation station: seat facing forward, chart table, and the Malö electrical panel on the hull side
   const N = INT.nav;
   hullBlock(N.aft, N.seatFwd, s0, s0 + .33, N.inner, 1, intMat.wood); hullBlock(N.aft, N.seatFwd, s0 + .33, s0 + .43, N.inner, 1, intMat.cushion, 'top');
@@ -4262,30 +4788,103 @@ function front(c, w, h, normal, kind = 'door') {
   G.ladder = new T.Group(); IG.children.slice(before).forEach(c => G.ladder.add(c)); IG.add(G.ladder);
 })();
 
-/* ---------- Head, aft cabin and engine box ---------- */
+/* ===== Interior, part 2c: head and aft cabin =====
+   The head (heads.jpg): a white moulded vanity top with an oval basin over a mahogany cabinet with two raised-panel doors,
+   along the hull; the manual toilet on a raised white base against the aft wall; cloud-and-gull laminate on the walls below a
+   mahogany ledge, and above it a mahogany band with a stadium-shaped locker opening and a round bronze mirror; a fluorescent
+   light under the ledge, a toilet-roll holder and a white moulded floor. Angled doors close the head and the aft cabin. */
 (function aft() {
-  const H = INT.head, A = INT.aftCabin, fy = INT.aftSole, ceil = x => CP.seat - .004;   // the cabin walls stand up to the underside of the cockpit seats
-  const wall = (a, b, m = intMat.wood) => igrid(span(fy, ceil(), 6).map(y => [[a[0], y, a[1]], [b[0], y, b[1]]]), m);   // straight wall, sole to ceiling
-  const door = ([a, b]) => {                                     // angled door with a framed panel and a steel handle
-    wall(a, b, intMat.trim); const mx = (a[0] + b[0])/2, mz = (a[1] + b[1])/2, ang = Math.atan2(b[0] - a[0], b[1] - a[1]), w = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const p = ibox([mx, (fy + ceil())/2, mz], [.012, (ceil() - fy)*.7, w*.7], intMat.wood); p.rotation.y = ang;
-    const hnd = ibox([lerp(a[0], b[0], .85), fy + .95, lerp(a[1], b[1], .85)], [.03, .02, .1], intMat.steel); hnd.rotation.y = ang;
+  const H = INT.head, HL = INT.headLook, A = INT.aftCabin, fy = INT.aftSole, ceil = (x, z) => intCeil(x, Math.abs(z)) - .002;
+  // an angled cabin door in its frame, with the wall above it to the deckhead; n is the side it opens to
+  const cabinDoor = (a, b, n, open) => {
+    const w = Math.hypot(b[0] - a[0], b[1] - a[1]), c = [(a[0] + b[0])/2, (a[1] + b[1])/2], top = fy + 1.70, h = top - fy - .02;
+    if (!open) {   // the leaf stops where the hull closes in at the floor; a panel scribed to the hull fills the rest of the opening
+      let t = 1; while (t > .5 && Math.abs(lerp(a[1], b[1], t)) > hin(lerp(a[0], b[0], t), fy + .02) - .02) t -= .01;
+      const e = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)], we = w*t;
+      door([(a[0] + e[0])/2, fy + .02 + h/2, (a[1] + e[1])/2], we - .02, h, facing(...n), { panels: 2, hole: false, handle: .14, hinge: 'right' });
+      if (t < 1) wall(e, b, fy, top);
+    }
+    else {        // swung in against the wall beside it, the mirror on its inside showing (heads.jpg)
+      const [hx, hz, dx, dz, nx, nz] = open, l = w - .02, g = door([hx + dx*l/2, fy + .02 + h/2, hz + dz*l/2], l, h, facing(nx, nz), { panels: 2, hole: false, hinge: 'left' });
+      const m = iput(new T.PlaneGeometry(l - .14, h - .5), intMat.mirror, g); m.position.set(0, .12, -.002); m.rotation.y = Math.PI;
+    }
+    wall(a, b, top, ceil);
   };
-  // head: inboard wall beside the ladder, forward wall, angled door; light laminate inside
-  wall([H.aft, H.inner], [H.door[0][0], H.inner]);
-  wall([H.door[1][0], H.door[1][1]], [H.door[1][0], hin(H.door[1][0], .2)]);
-  door(H.door);
-  igrid(span(fy, ceil(), 6).map(y => [[H.aft, y, H.inner], [H.aft, y, Math.max(H.inner, hin(H.aft, y))]]), intMat.laminate);
-  const [tx, tz] = H.toilet; const bowl = iput(new T.CylinderGeometry(.17, .13, .36, 20), intMat.white); bowl.position.set(tx, fy + .18, tz); bowl.scale.set(1.2, 1, 1);
-  const lid = iput(new T.CylinderGeometry(.18, .18, .03, 20), intMat.white); lid.position.set(tx, fy + .38, tz); lid.scale.set(1.2, 1, 1);
-  const zi = H.door[1][1] + .02;                                 // basin counter outboard of the floor
-  hullBlock(H.basin[0], H.basin[1], fy, fy + .78, zi, 1, intMat.wood); hullBlock(H.basin[0], H.basin[1], fy + .78, fy + .8, zi - .01, 1, intMat.white, 'top');
-  const basin = iput(new T.CircleGeometry(.14, 24), new T.MeshStandardMaterial({ color: C('#e8e6e0'), roughness: .2 })); basin.rotation.x = -Math.PI/2; basin.scale.set(1.5, 1, 1); basin.position.set((H.basin[0] + H.basin[1])/2, fy + .805, zi + .16);
+  /* ---------- Head ---------- */
+  const [dIn, dOut] = H.door, yl = fy + HL.ledge, vy = fy + HL.vanity, vz = dOut[1], va = H.floorAft, vf = H.fwd - .02;
+  wall([H.aft, H.inner], [dIn[0], H.inner], fy, ceil);                                                // beside the ladder
+  wall([dOut[0], dOut[1]], [dOut[0], hin(dOut[0], .95)], fy, ceil);                                   // forward, to the hull
+  cabinDoor(dIn, dOut, [.96, -.28], [dIn[0] - .01, H.inner + .026, -1, 0, 0, -1]);   // the head door stands open, swung in along the wall beside the ladder
+  // aft wall: laminate from the toilet base up to the ledge, mahogany above, scribed to the hull at every height
+  const yAt = (x, z) => { let lo = fy, hi = vy + .5; if (hin(x, lo) >= z) return lo; for (let k = 0; k < 22; k++) { const m = (lo + hi)/2; if (hin(x, m) >= z) hi = m; else lo = m; } return hi; };   // lowest height where the hull is z out
+  const az = span(H.inner + .004, hin(H.aft, yl) - .004, 16), ab = z => Math.max(fy + HL.toiletBase, yAt(H.aft, z + .004));
+  igrid(az.map(z => span(ab(z), yl, 4).map(y => [H.aft + .002, y, z])), intMat.laminate, UV.zy);
+  igrid(span(H.inner + .004, hin(H.aft, .95) - .004, 16).map(z => span(Math.max(yl, yAt(H.aft, z + .004)), ceil(H.aft, z), 3).map(y => [H.aft + .002, y, z])), intMat.wood, UV.zy);
+  // white moulded floor pan, curving up the hull to the foot of the vanity, and the raised base the toilet stands on
+  const zDoor = x => x > dIn[0] ? lerp(dIn[1], dOut[1], (x - dIn[0])/(dOut[0] - dIn[0])) : H.inner;
+  igrid(span(va, dOut[0], 10).map(x => { const yv = yAt(x, vz + .006); return [[x, fy + .003, Math.max(H.inner, zDoor(x)) + .004], ...span(0, 1, 5).map(t => { const y = lerp(fy + .003, yv, t); return [x, y, Math.min(vz, hin(x, y) - .006)]; })]; }), intMat.white, UV.zx);
+  hullBlock(H.aft, va, fy, fy + HL.toiletBase, H.inner + .004, 1, intMat.white);
+  // laminate on the hull side under the ledge, aft of the mahogany panel behind the basin
+  igrid(span(H.aft, 2.5, 16).map(x => span(x < va ? fy + HL.toiletBase : vy, yl, 12).map(y => [x, y, hin(x, y) - .012])), intMat.laminate, UV.xy);
+  // the ledge along the hull and across the aft wall, with a rounded edge; the mahogany band above it, with the stadium
+  // locker opening and the round mirror (heads.jpg)
+  const bz = x => hin(x, yl) - .16, hx = span(H.aft, vf, 16);
+  igrid(hx.map(x => [[x, yl, bz(x) - .07], [x, yl, hin(x, yl)]]), intMat.wood, UV.xz);
+  rail(hx.map(x => [x, yl - .006, bz(x) - .07]), PROF.nosing);
+  igrid(span(H.inner + .02, bz(H.aft) - .07, 8).map(z => [[H.aft, yl, z], [H.aft + .08, yl, z]]), intMat.wood, UV.zx);
+  rail([[H.aft + .08, yl - .006, H.inner + .02], [H.aft + .08, yl - .006, bz(H.aft + .08) - .07]], PROF.nosing);
+  { const x0 = H.aft + .004, x1 = vf, za = bz(x0), zb = bz(x1), len = Math.hypot(x1 - x0, zb - za), n = [(zb - za)/len, -(x1 - x0)/len];
+    const yt = Math.min(...span(x0, x1, 8).map(x => ceil(x, bz(x) + .01))), mx = (x0 + x1)/2, g = holder([mx, (yl + yt)/2, (za + zb)/2], facing(...n));
+    const loc = x => (mx - x)*len/(x1 - x0), sx = loc(2.15), sw = .22, sh = Math.min(.27, yt - yl - .07);
+    iput(slabGeo(len, yt - yl, .018, .003, .002, [hole(sw, sh, .09, sx, 0)]), intMat.wood, g).position.z = .009;
+    const rec = meterUV(new T.BoxGeometry(sw + .02, sh + .02, .14)); rec.setIndex([...rec.index.array].filter((_, j) => j < 24 || j >= 30));
+    iput(rec, intMat.woodDim, g).position.set(sx, 0, -.07);
+    const mxl = loc(1.95);
+    iput(cached('mirrorRing', () => new T.TorusGeometry(.128, .02, 12, 48)), intMat.bronze, g).position.set(mxl, 0, .03);
+    iput(cached('mirror', () => new T.CircleGeometry(.12, 40)), intMat.mirror, g).position.set(mxl, 0, .022);
+    [0, 1, 2, 3].forEach(k => { const a = Math.PI/4 + k*Math.PI/2, d = iput(cached('dog', () => meterUV(new T.BoxGeometry(.03, .016, .02))), intMat.bronze, g); d.position.set(mxl + .155*Math.cos(a), .155*Math.sin(a), .03); d.rotation.z = a; });
+    // the band's ends: the aft wall, and a panel down to the ledge at the forward wall
+    wall([x1, zb], [x1, hin(x1, yl)], yl, yt); }
 
-  // aft cabin: the berth aft, a standing area forward of it, an inboard wall beside the ladder and an angled door
+  /* the vanity: mahogany cabinet with two doors, white moulded top with the oval basin */
+  const vc = (va + vf)/2;
+  igrid(span(va, vf, 10).map(x => [[x, yAt(x, vz + .006), vz], [x, vy - .02, vz]]), intMat.wood, UV.xy);                // front, down to the floor pan
+  igrid(span(vz, hin(va, vy - .02) - .002, 8).map(z => [[va, yAt(va, z + .004), z], [va, vy - .02, z]]), intMat.wood, UV.zy);   // aft end, scribed to the hull
+  { const d0 = Math.max(yAt(2.585, vz + .01), yAt(2.885, vz + .01)) + .03, d1 = vy - .06;
+    door([2.735, (d0 + d1)/2, vz], .30, d1 - d0, Math.PI, { hinge: 'left' }); }
+  door([2.445, vy - .2, vz], .22, .28, Math.PI, { hinge: 'right' });
+  const bx = 2.70, bzc = vz + .23, brx = .19, brz = .145;
+  { const zo = Math.min(...span(va, vf, 6).map(x => hin(x, vy))) + .03, zc = (vz - .03 + zo)/2, d = zo - (vz - .03);
+    const s = rr(vf - va, d, .02), basin = new T.Path(); basin.absellipse(bx - vc, -(bzc - zc), brx, brz, 0, Math.PI*2, true); s.holes.push(basin);
+    const g = new T.ExtrudeGeometry(s, { depth: .02, bevelEnabled: true, bevelThickness: .006, bevelSize: .006, bevelSegments: 3, curveSegments: 24 });
+    g.rotateX(-Math.PI/2); g.translate(vc, vy - .02 - .006, zc);
+    iput(creaseNormals(g, 50), intMat.white); }
+  { const prof = [[1, 0], [.985, -.012], [.93, -.045], [.82, -.085], [.64, -.118], [.4, -.138], [.15, -.146], [0, -.147]].map(([r, y]) => new T.Vector2(r, y));
+    const bowl = new T.LatheGeometry(prof, 40); bowl.scale(brx, 1, brz); bowl.computeVertexNormals();
+    iput(bowl, intMat.porcelain).position.set(bx, vy + .0005, bzc);
+    const dr = iput(new T.RingGeometry(.008, .022, 18).rotateX(-Math.PI/2), intMat.chrome); dr.position.set(bx, vy - .146, bzc); }
+  // toilet-roll holder on the laminate, the light under the ledge
+  { const x = 2.4, y = vy + .13, z = hin(x, y) - .006, g = holder([x, y, z], Math.PI);
+    iput(meterUV(new T.BoxGeometry(.12, .05, .05)), intMat.trim, g).position.set(0, .02, .025);
+    iput(new T.CylinderGeometry(.052, .052, .1, 24).rotateZ(Math.PI/2), intMat.white, g).position.set(0, -.02, .07); }
+  { const x = 2.72, y = yl - .035, z = hin(x, y) - .035; ibox([x, y, z], [.34, .035, .04], intMat.grey); const l = iput(new T.PlaneGeometry(.31, .02), intMat.lamp); l.rotation.x = Math.PI/2; l.position.set(x, y - .018, z); }
+
+  /* the manual toilet on its base: bowl and pedestal, seat and lid, the pump on the inboard side (heads.jpg) */
+  { const [tx, tz] = H.toilet, g = holder([tx, fy + HL.toiletBase, tz], facing(1, 0));
+    const body = new T.LatheGeometry([[.085, 0], [.1, .02], [.1, .1], [.13, .2], [.165, .29], [.18, .335], [.175, .35], [.15, .355]].map(([r, y]) => new T.Vector2(r, y)), 32);
+    body.scale(1, 1, 1.22); body.computeVertexNormals(); iput(body, intMat.porcelain, g).position.z = .03;
+    const seat = new T.CylinderGeometry(.18, .182, .022, 32); seat.scale(1, 1, 1.22); iput(seat, intMat.white, g).position.set(0, .365, .03);
+    const lid = new T.SphereGeometry(.176, 32, 8, 0, Math.PI*2, 0, Math.PI/2); lid.scale(1, .16, 1.24); iput(lid, intMat.white, g).position.set(0, .376, .035);
+    iput(meterUV(new T.BoxGeometry(.32, .07, .08)), intMat.white, g).position.set(0, .37, -.19);                         // hinge block and cistern-less back
+    iput(meterUV(new T.BoxGeometry(.3, .02, .42)), intMat.white, g).position.set(0, .01, -.02);                           // foot plate
+    iput(new T.CylinderGeometry(.034, .036, .26, 16), intMat.white, g).position.set(.21, .13, -.12);                   // pump
+    const lev = iput(meterUV(new T.BoxGeometry(.03, .025, .16)), intMat.black, g); lev.position.set(.21, .275, -.06); lev.rotation.x = -.35;
+    rod(g, [.21, .07, -.12], [.07, .06, -.12], .012, intMat.white, 8); }
+
+  /* ---------- Aft cabin: the berth, the wall beside the ladder and the angled door ---------- */
   const B = aftBerth();
-  wall([B.aft, A.wall], [A.door[0][0], A.wall]);
-  door(A.door);
+  wall([B.aft, A.wall], [A.door[0][0], A.wall], fy, ceil);
+  cabinDoor(A.door[0], A.door[1], [.913, .408]);
 })();
 
 /* ---------- Aft cabin double berth ----------
@@ -4338,10 +4937,82 @@ function aftBerth() {
   return { aft, fwd, xe, closet: cl, base, top };
 }
 
-/* ---------- Warm cabin lights, on only when the interior is open ---------- */
-const intLights = [[5.2, 1.18, 0], [3.5, 1.18, -.4], [3.5, 1.18, .6], [7.6, 1.0, 0], [1.4, .7, -.7], [2.4, 1.1, .8], [6.6, 1.15, 0]].map(([x, y, z]) => {
-  const l = new T.PointLight(0xffd9a8, .55, 3.2, 2); l.position.set(x, y, z); IG.add(l); return l;
-});
+
+/* ===== Interior, part 2e: hanging lockers and the forward cabin =====
+   Through the door, a hanging locker each side, then the forward cabin a step up (forepeak.jpg): a small carpeted floor between
+   the two wings of the V-berth, a chest of four drawers facing aft at its forward end, rounded mahogany edges along the berth
+   fronts, two mattresses in starred sheets with striped duvets, a grey tufted infill in the bow against the curved mahogany
+   bulkhead of the chain locker, and lockers both sides under the side decks. Overhead, the inside of the raked trunk front and
+   the foredeck lining with its battens come with the shell (20). */
+(function forward() {
+  const s0 = SOLE, fs = INT.foreSole, W = INT.wardrobe, dh = INT.doorHalf, V = INT.vBerth, FL = INT.foreLook, by = fs + V.height, fh = V.floorHalf;
+  const ceil = (x, z) => intCeil(x, Math.abs(z)) - .002;
+
+  /* ---------- Hanging lockers each side of the passage ---------- */
+  [1, -1].forEach(s => {
+    const zi = dh + .03;
+    wall([W.aft + .005, s*zi], [W.fwd, s*zi], s0, ceil);
+    igrid(span(zi, hin(W.fwd, .95) - .004, 10).map(a => span(s0, ceil(W.fwd, a), 6).map(y => [W.fwd, y, s*a])), intMat.wood, UV.zy);   // forward end, scribed to the hull
+    door([(W.aft + W.fwd)/2, s0 + .09 + .75, s*zi], W.fwd - W.aft - .1, 1.5, facing(0, -s), { panels: 2, hinge: s > 0 ? 'left' : 'right' });
+  });
+
+  /* ---------- V-berth: fronts along the floor, the chest of drawers, rounded edges ---------- */
+  [1, -1].forEach(s => {
+    wall([V.aft, s*fh], [V.floorFwd, s*fh], fs, by);
+    hullBlock(V.aft, V.floorFwd, by - .02, by, fh, s, intMat.woodDim, 'top');                                     // the berth boards under the mattresses,
+    hullBlock(V.floorFwd, V.fwd, by - .02, by, .001, s, intMat.woodDim, 'top');                                  // clear of the floor between the wings
+  });
+  wall([V.floorFwd, -fh], [V.floorFwd, fh], fs, by);
+  { let y = fs + .03; [.115, .105, .1, .095].forEach(h => { drawer([V.floorFwd, y + h/2, 0], FL.chest - .04, h, facing(-1, 0)); y += h + .012; }); }
+  { const e = .004, y = by - .016, k = .0006;
+    rail([[V.aft + .01, y, -fh + e], [V.floorFwd - e - k, y, -fh + e], [V.floorFwd - e, y, -fh + e + k], [V.floorFwd - e, y, fh - e - k], [V.floorFwd - e - k, y, fh - e], [V.aft + .01, y, fh - e]], rrProf(.046, .046, .018)); }
+  // the carpet on the floor, a vent slot in the starboard berth front and a socket in the port one (forepeak.jpg)
+  { const r = iput(new T.PlaneGeometry(V.floorFwd - V.aft - .08, 2*fh - .07).rotateX(-Math.PI/2), intMat.rug); r.position.set((V.aft + V.floorFwd)/2 - .01, fs + .004, 0); }
+  ibox([7.22, by - .17, fh - .002], [.2, .02, .006], intMat.dark);
+  ibox([7.0, by - .2, -fh + .003], [.07, .07, .008], intMat.white);
+
+  /* ---------- Mattresses, duvets and the infill ---------- */
+  const duvetTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#9aa6b0'; g.fillRect(0, 0, w, h); g.fillStyle = '#e6eaee'; [4, 22, 26, 44].forEach(y => g.fillRect(0, y, w, y % 22 ? 2 : 5)); }, [.6, .09]);
+  const duvetMat = new T.MeshStandardMaterial({ map: duvetTex, roughness: .95, side: T.DoubleSide, envMapIntensity: .3 });
+  const infillMat = new T.MeshStandardMaterial({ map: fabricTex, color: C('#e6dcb4'), roughness: .95, side: T.DoubleSide, envMapIntensity: .3 });
+  // a flat cushion from a plan outline [x, z], t thick with its top at y, the edges rounded by r
+  const pad = (pts, y, t, r, m) => {
+    const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, z)));
+    const g = new T.ExtrudeGeometry(sh, { depth: t - 2*r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 4, curveSegments: 4 });
+    g.rotateX(Math.PI/2); g.translate(0, y - r, 0);
+    return iput(creaseNormals(g, 60), m);
+  };
+  const mt = .12, r = .028, top = by + mt, hz = (x, y) => hin(x, y) - .008;
+  [1, -1].forEach(s => {
+    const hull = span(FL.infill - .01 - r, V.aft + .02 + r, 14).map(x => [x, s*(hz(x, by + .06) - r)]);
+    pad([[V.aft + .02 + r, s*(fh + .012 + r)], [V.floorFwd + .006 + r, s*(fh + .012 + r)], [V.floorFwd + .006 + r, s*(.006 + r)], [FL.infill - .01 - r, s*(.006 + r)], ...hull], top, mt, r, intMat.sheet);
+    // the duvet, folded, lies over the forward half of each wing, along the hull (forepeak.jpg)
+    const xc = s > 0 ? 7.8 : 7.88, a = Math.atan2(hz(xc - .35, top + .08) - hz(xc + .35, top + .08), .7), zc = hz(xc, top + .08) - .3;
+    cushion([xc, top + .036, s*zc], [.8, .09, .48], s*a, { mat: duvetMat, tufted: false, crown: .04, r: .045, piping: false });
+  });
+  pad([[FL.infill + r, -(hz(FL.infill, by + .06) - r)], [FL.infill + r, hz(FL.infill, by + .06) - r], ...span(FL.infill + r, V.fwd - .06 - r, 6).map(x => [x, hz(x, by + .06) - r]).slice(1),
+    ...span(V.fwd - .06 - r, FL.infill + r, 6).map(x => [x, -(hz(x, by + .06) - r)])], top + .012, mt + .012, r, infillMat);
+  const bg = cached('button', () => new T.SphereGeometry(.0095, 8, 5).scale(1, .45, 1));
+  [[8.42, -.22], [8.42, 0], [8.42, .22], [8.6, -.12], [8.6, .12]].forEach(([x, z]) => iput(bg, intMat.button).position.set(x, top + .011, z));
+
+  /* ---------- The chain-locker bulkhead: curved in plan, veneered, the grain upright ---------- */
+  igrid(span(-1, 1, 16).map(t => { const x = V.fwd - .07 + .07*(1 - t*t); return span(0, 1, 6).map(f => { const y0 = by + .03, z = t*hz(x, y0 + .4), y = lerp(y0, ceil(x, z), f); return [x, y, t*hz(x, y)]; }); }), intMat.wood, UV.zy);
+
+  /* ---------- Lockers under the side decks, each with two drop-front doors ---------- */
+  const yb = fs + FL.lockerBottom, yt = fs + FL.lockerTop, zf = x => hin(x, yb) - .26, xs = [6.9, 7.33, 7.76];
+  [1, -1].forEach(s => {
+    for (let i = 0; i < 2; i++) {
+      const xa = xs[i], xb = xs[i + 1], za = s*zf(xa), zb = s*zf(xb), dx = xb - xa, dz = zb - za, len = Math.hypot(dx, dz), n = s > 0 ? [dz/len, -dx/len] : [-dz/len, dx/len];
+      wall([xa, za], [xb, zb], yb, yt);
+      door([(xa + xb)/2, (yb + yt)/2, (za + zb)/2], len - .03, yt - yb - .035, facing(...n), { holeX: 0, hinges: false });
+    }
+    const lx = span(xs[0], xs[2], 10);
+    igrid(lx.map(x => [[x, yb, s*zf(x)], [x, yb, s*hin(x, yb)]]), intMat.wood, UV.xz);
+    igrid(lx.map(x => [[x, yt, s*(zf(x) - .03)], [x, yt, s*hin(x, yt)]]), intMat.wood, UV.xz);
+    rail(lx.map(x => [x, yt - .004, s*(zf(x) - .03)]), PROF.nosing);
+    wall([xs[2], s*zf(xs[2])], [xs[2], s*hin(xs[2], yb)], yb, yt);
+  });
+})();
 
 /* ===== Interior, part 2b: the engine =====
    Yanmar 3JH5E with KM35A gearbox, from Yanmar's installation drawing (overall 774 x 560 x 623 mm; crankshaft
@@ -4407,7 +5078,12 @@ INT.tankReport = [];
     const xs = span(K.aft, K.fwd, 24), gap = .02, outer = (x, y) => hin(x, y) - gap;
     // bottom: where the hull gets narrower than 5 cm outboard of the inboard face; top: solved for the stated volume
     const mid = (K.aft + K.fwd)/2; let bot = K.inner; for (let y = -1.2; y < 1; y += .005) if (outer(mid, y) - K.inner > .05) { bot = y; break; }
-    const area = (x, top) => { let a = 0; for (let y = bot; y < top; y += .005) a += Math.max(0, outer(x, y) - K.inner)*.005; return a; };
+    // each station's section, summed in 5 mm strips from the bottom up once, so the volume for any top height is a look-up
+    const ys = [], sums = xs.map(() => [0]);
+    for (let y = bot; y < bot + 1.2; y += .005) ys.push(y);
+    xs.forEach((x, i) => { let a = 0; ys.forEach(y => { a += Math.max(0, outer(x, y) - K.inner)*.005; sums[i].push(a); }); });
+    const below = top => { let lo = 0, hi = ys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ys[m] < top) lo = m + 1; else hi = m; } return lo; };   // strips under the top
+    const area = (x, top) => sums[xs.indexOf(x)][below(top)];
     const vol = top => xs.reduce((v, x, i) => v + area(x, top)*(i === 0 || i === xs.length - 1 ? .5 : 1)*(K.fwd - K.aft)/24, 0);
     let lo = bot, hi = bot + 1.2;
     for (let k = 0; k < 40; k++) { const m = (lo + hi)/2; if (vol(m) < K.litres/1000) lo = m; else hi = m; }
@@ -4436,12 +5112,22 @@ INT.tankReport = [];
 
 /* ===== Interior, part 2c: fit to the hull =====
    Joinery is built from straight faces; this pass trims every interior surface to the inside of the hull lining,
-   the way a joiner scribes a panel to the hull, so nothing shows through the hull from outside. */
+   the way a joiner scribes a panel to the hull, so nothing shows through the hull from outside. Small parts that share one
+   geometry (doors, buttons, hinges) stand well inside and are left alone; parts whose normals come from their own shape
+   (cushions, bevelled plates) keep them when a corner is trimmed. */
 (function fitToHull() {
   boat.updateMatrixWorld(true);
   const BT = SPEC.keel.bowThruster, toBoat = new T.Matrix4(), toLocal = new T.Matrix4(), inv = new T.Matrix4().copy(boat.matrixWorld).invert(), v = new V3();
+  // a coarse table of the hull's half-breadth: a point nearer the centreline than all four corners of its cell, less a margin,
+  // is well inside and is passed over without the full section look-up
+  const DX = .1, DY = .05, Y0 = -2, nx = Math.ceil(L/DX) + 1, ny = Math.ceil(4/DY) + 1, tab = new Float32Array(nx*ny);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) tab[i*ny + j] = hullHalf(clamp(i*DX, .02, L - .02), Y0 + j*DY);
+  const wellInside = (x, y, z) => {
+    const i = Math.floor(x/DX), j = Math.floor((y - Y0)/DY); if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) return false;
+    const k = i*ny + j; return z < Math.min(tab[k], tab[k + 1], tab[k + ny], tab[k + ny + 1]) - INT.lining*.5 - .005;
+  };
   G.interior.traverse(m => {
-    if (!m.isMesh) return;
+    if (!m.isMesh || m.userData.noFit || m.geometry.userData.shared) return;
     toBoat.multiplyMatrices(inv, m.matrixWorld); toLocal.copy(toBoat).invert();
     const P = m.geometry.attributes.position; let moved = false;
     for (let i = 0; i < P.count; i++) {
@@ -4450,13 +5136,82 @@ INT.tankReport = [];
       if (v.y > sheerY(x) - .03) continue;                                 // above the hull: deck and coachroof handle it
       let floor = keelY(x) + INT.lining;
       if (Math.abs(x - BT.x) < BT.d/2 + .14) floor = Math.max(floor, BT.y + BT.d/2 + .03);   // stay clear above the bow thruster tunnel
+      if (v.y >= floor && wellInside(x, v.y, Math.abs(v.z))) continue;
       const y = Math.max(v.y, floor), w = Math.max(0, hullHalf(x, y) - INT.lining*.5);
       if (y === v.y && Math.abs(v.z) <= w) continue;
       v.y = y; v.z = Math.sign(v.z)*Math.min(Math.abs(v.z), w);
       v.applyMatrix4(toLocal); P.setXYZ(i, v.x, v.y, v.z); moved = true;
     }
-    if (moved) { P.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); }
+    if (moved) { P.needsUpdate = true; if (m.geometry.index && !m.userData.keepNormals) m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); }
   });
+})();
+
+/* ===== Interior, part 2d: merge and finish =====
+   The joinery is built from a few thousand small parts. Once they are trimmed to the hull, the parts that share a material
+   are merged into one mesh per material in each group (the ceiling and the ladder are their own groups, as the viewer hides
+   them), so the whole interior draws in a few dozen calls. Every lit material also gets the warm cabin reflections in
+   place of the sky. */
+(function mergeInterior() {
+  boat.updateMatrixWorld(true);
+  const homes = [G.ceiling, G.ladder, IG].filter(Boolean), home = o => { for (let p = o.parent; p; p = p.parent) if (homes.includes(p)) return p; return null; };
+  const buckets = new Map();
+  IG.traverse(o => {
+    if (!o.isMesh || o.userData.keep || !o.visible) return;
+    const h = home(o), k = h.uuid + '|' + o.material.uuid;
+    if (!buckets.has(k)) buckets.set(k, { h, m: o.material, list: [] });
+    buckets.get(k).list.push(o);
+  });
+  const inv = new T.Matrix4(), mtx = new T.Matrix4(), nm = new T.Matrix3(), v = new V3();
+  buckets.forEach(({ h, m, list }) => {
+    if (list.length < 2) return;
+    inv.copy(h.matrixWorld).invert();
+    let nv = 0, ni = 0;
+    list.forEach(o => { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; });
+    const withUV = list.some(o => o.geometry.attributes.uv), withCol = !!m.vertexColors;
+    const pos = new Float32Array(nv*3), nor = new Float32Array(nv*3), uv = withUV ? new Float32Array(nv*2) : null, col = withCol ? new Float32Array(nv*3).fill(1) : null;
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let ov = 0, oi = 0;
+    list.forEach(o => {
+      const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, K = g.attributes.color;
+      mtx.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(mtx);
+      for (let i = 0; i < P.count; i++) {
+        const j = ov + i;
+        v.fromBufferAttribute(P, i).applyMatrix4(mtx); pos[3*j] = v.x; pos[3*j + 1] = v.y; pos[3*j + 2] = v.z;
+        if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[3*j] = v.x; nor[3*j + 1] = v.y; nor[3*j + 2] = v.z; }
+        if (uv && U) { uv[2*j] = U.getX(i); uv[2*j + 1] = U.getY(i); }
+        if (col && K) { col[3*j] = K.getX(i); col[3*j + 1] = K.getY(i); col[3*j + 2] = K.getZ(i); }
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) idx[oi + i] = g.index.getX(i) + ov;
+      else for (let i = 0; i < P.count; i++) idx[oi + i] = ov + i;
+      oi += g.index ? g.index.count : P.count; ov += P.count;
+      o.parent.remove(o);
+    });
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    if (uv) geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); if (col) geo.setAttribute('color', new T.BufferAttribute(col, 3));
+    geo.setIndex(new T.BufferAttribute(idx, 1)); geo.computeBoundingSphere();
+    const mesh = new T.Mesh(geo, m); mesh.receiveShadow = true; mesh.castShadow = !m.isMeshBasicMaterial && m !== intMat.curtain; h.add(mesh);
+    list.forEach(o => o.geometry.dispose());       // a geometry shared by several parts is disposed more than once, which is harmless
+  });
+  // drop the empty holders the parts were placed with
+  const empty = []; IG.traverse(o => { if (o.isGroup && !homes.includes(o) && !o.children.length) empty.push(o); }); empty.forEach(o => o.parent.remove(o));
+  // warm reflections for every lit material inside
+  const env = IG.userData.envRT.texture;
+  IG.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial && !o.material.envMap) { o.material.envMap = env; o.material.needsUpdate = true; } });
+  // depth pre-pass: merged, the joinery can no longer be drawn near parts first, so every hidden surface behind the visible
+  // one would be shaded with all the cabin lights and the shadow. A depth-only copy of each opaque mesh, drawn before
+  // everything else, lets the lit pass shade each pixel once (saloon view on an integrated GPU: 29 ms a frame down to 9.5).
+  const depthOnly = new Map(), twins = [];
+  IG.traverse(o => {
+    const m = o.material;
+    if (!o.isMesh || m.transparent || m.alphaTest > 0 || !m.depthWrite || !m.colorWrite) return;
+    const k = [m.side, m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits].join();
+    if (!depthOnly.has(k)) depthOnly.set(k, new T.MeshBasicMaterial({ colorWrite: false, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits }));
+    twins.push([o, depthOnly.get(k)]);
+  });
+  twins.forEach(([o, m]) => { const t = new T.Mesh(o.geometry, m); t.renderOrder = -1; t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale); t.userData.depthTwin = true; o.parent.add(t); });
+  INT.drawStats = { meshes: 0, triangles: 0 };
+  IG.traverse(o => { if (o.isMesh && !o.userData.depthTwin) { INT.drawStats.meshes++; INT.drawStats.triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count)/3; } });
 })();
 
 }
@@ -4470,22 +5225,32 @@ INT.tankReport = [];
   const PLACES = [
     ['cutaway', 'Cutaway from above', { tx: .3, ty: .2, tz: 0, th: .95, ph: .72, r: 10.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72 }],
     ['plan', 'Plan from above', { tx: .15, ty: 0, tz: 0, th: 0, ph: .0006, r: 60, ortho: true, span: 4.2 }],
-    ['saloon', 'Saloon, looking forward', eye(4.35, s0 + h, .25, -Math.PI/2, 1.42)],
-    ['saloonAft', 'Saloon, looking aft', eye(6.05, s0 + h, .1, Math.PI/2, 1.42)],
-    ['galley', 'Galley', eye(3.95, s0 + h, .2, .8, 1.2)],
+    // inside, from where the owner's photos were taken (photos/interior/)
+    ['saloon', 'Saloon, from aft', eye(4.15, s0 + 1.36, -.24, -Math.PI/2 - .08, 1.2)],          // saloon-wide.jpg
+    ['dinette', 'Dinette', eye(4.64, s0 + 1.34, -.22, -.85, .8)],                             // saloon-port.jpg
+    ['settee', 'Starboard settee', eye(4.1, s0 + 1.41, .36, -1.99, .9)],                       // saloon-starboard.jpg
+    ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .1, Math.PI/2, 1.42)],
+    ['galley', 'Galley', eye(2.98, s0 + 1.3, .2, -.68, .86)],                                  // galley.jpg
     ['nav', 'Navigation', eye(3.95, s0 + h, -.25, 2.35, 1.2)],
+    ['head', 'Head', eye(2.71, s0 + 1.365, .50, 2.20, .83)],                                      // heads.jpg
+    ['forward', 'Forward cabin', eye(7.0, INT.foreSole + 1.12, .06, -Math.PI/2, 1.0)],        // forepeak.jpg
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
-    ['forward', 'Forward cabin', eye(6.55, s0 + h, 0, -Math.PI/2, 1.3)],
     ['aftCabin', 'Aft cabin and galley', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: -.5, th: -.6, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
     ['aftBerth', 'Aft cabin, from the door', eye(2.32, s0 + 1.10, -.58, Math.PI/2, 1.22)],
-    ['head', 'Head and navigation', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: .5, th: -2.5, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
+    ['headCut', 'Head and navigation', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: .5, th: -2.5, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
   ];
+  // Inside, the cabin is lit by its own warm lamps and reflections: the sky light is turned down and warmed, and restored outside.
+  const hemi = A.scene.children.find(o => o.isHemisphereLight), day = { i: hemi.intensity, c: hemi.color.clone(), g: hemi.groundColor.clone(), exp: A.renderer.toneMappingExposure };
+  const lighting = inside => {
+    if (inside) { hemi.intensity = .26; hemi.color.setRGB(1, .86, .7); hemi.groundColor.setRGB(.42, .25, .14); A.renderer.toneMappingExposure = 1.05; }
+    else { hemi.intensity = day.i; hemi.color.copy(day.c); hemi.groundColor.copy(day.g); A.renderer.toneMappingExposure = day.exp; }
+  };
   let on = false, saved = null, place = 'cutaway';
 
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'intPanel'; panel.open = true; panel.hidden = true;
   panel.innerHTML = `<summary>Interior <span id="intCurrent"></span></summary><div class="arch-body">
     <fieldset class="pick" id="intPick"><legend>Where to look</legend></fieldset>
-    <p class="note">Inside, drag to look around and scroll to step closer. In the plan, <b>Brochure drawing</b> lays the builder's plan over it. The layout follows the brochure's accommodation plan, scaled to the model, and the owner's photos.</p>
+    <p class="note">Inside, drag to look around and scroll to step closer. In the plan, <b>Brochure drawing</b> lays the builder's plan over it. The layout follows the brochure's accommodation plan, scaled to the model; the joinery, cushions and fittings follow the owner's photos, and the inside views stand where those photos were taken.</p>
 </div>`;
   document.body.append(panel);
   PLACES.forEach(([id, label]) => {
@@ -4499,6 +5264,7 @@ INT.tankReport = [];
     exterior().forEach((g, i) => { g.visible = cut ? false : saved.vis[i]; });
     G.ceiling.visible = !cut;
     Object.assign(A.view, v); delete A.view.inside; delete A.view.cut; delete A.view.noLadder; if (G.ladder) G.ladder.visible = !v.noLadder;
+    lighting(!cut);
     panel.querySelector('#intCurrent').textContent = p[1];
     const el = panel.querySelector(`input[value="${id}"]`); if (el) el.checked = true;
     A.renderer.shadowMap.needsUpdate = true; A.wake();
@@ -4515,6 +5281,7 @@ INT.tankReport = [];
     if (!on) return; on = false; btn.setAttribute('aria-pressed', 'false');
     A.water.visible = saved.water; A.ground.visible = saved.ground; G.interior.visible = false; if (G.ladder) G.ladder.visible = true; if (G.companionShade) G.companionShade.visible = true;
     exterior().forEach((g, i) => { g.visible = saved.vis[i]; });
+    lighting(false); G.interior.userData.envRT.dispose();
     disposeTree(G.interior); boat.remove(G.interior); G.interior = G.ceiling = G.ladder = null;
     panel.hidden = true; document.getElementById('archPanel').hidden = false;
     A.setView('hero', true); A.renderer.shadowMap.needsUpdate = true; A.wake();

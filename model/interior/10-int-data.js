@@ -3,7 +3,8 @@
    model's globals; nothing in model/js depends on it.
    Positions come from the brochure's accommodation plan, scaled to the model (the mast lands at 6.17 m on both),
    and from the owner's photos. Boat frame: x forward from the transom, y up from the drawing's waterline, z to starboard.
-   [B] brochure plan, [P] owner's photos, [E] estimate. */
+   [B] brochure plan, [P] owner's photos, [E] estimate, [M] the owner's tape measure. A photo file name in the tag
+   (e.g. [saloon-port.jpg]) means the value was read off that photo in photos/interior/, scaled by known sizes around it. */
 const INT = {
   sole: -0.38,            // [E] saloon sole, which gives about 1.8 m headroom under the coachroof ("full standing height" [B])
   foreSole: -0.12,        // [E] forward cabin sole, a step up
@@ -11,7 +12,7 @@ const INT = {
   lining: 0.022,          // hull lining thickness
 
   saloon: { aft: 4.15, fwd: 6.30 },                       // [B]
-  dinette: { aft: 4.15, fwd: 6.25, inner: 0.80, legInner: 0.12, seat: 0.43, cushion: 0.10, back: 0.46 },   // port U [B][P], heights above the sole
+  dinette: { aft: 4.15, fwd: 6.25, inner: 0.72, legInner: 0.12, seat: 0.43, cushion: 0.10, back: 0.46 },   // port U [B][P], heights above the sole; inner (front of the long seat) 0.72 [saloon-port.jpg], the brochure plan gives 0.70
   table: { aft: 4.69, fwd: 5.63, port: -0.66, stbd: 0.06, height: 0.76, leaf: 0.30 },   // [B][P] with a drop leaf to starboard
   settee: { aft: 4.30, fwd: 6.25, inner: 0.68 },          // starboard [B][P], curved at its forward end
   pole: { x: 4.20, z: 0.60, r: 0.032 },                   // [P] mahogany grab pole at the aft end of the saloon
@@ -42,4 +43,20 @@ const INT = {
     { name: 'Water', side: 1, fwd: 1.76, aft: 0.40, inner: 0.40, litres: 220, label: 'WATER' },     // under the cockpit locker, aft of the head
   ],
   colours: { mahogany: '#8a3f1e', trim: '#6e2f14', cushion: '#aebdc6', headliner: '#f1ede4', laminate: '#d9e0e4', sole: '#7a4524', holly: '#e0c79a' },   // [P]
+
+  // ----- Joinery details read off the owner's photos; heights are above the sole they stand on -----
+  rail: 0.92,                    // [saloon-port.jpg] top of the rounded mahogany rail round the seat backs
+  partition: 1.12,               // [galley.jpg] top of the partition between the galley and the dinette, rail and all
+  fwdLegInner: 0.30,             // [saloon-wide.jpg] the dinette's forward leg stops at the door jamb; the aft leg runs on to legInner
+  pole2: { x: 4.08, z: -0.10 },  // [B] second grab pole, at the inboard end of the galley partition (brochure saloon photo)
+  backrest: { thick: 0.09, tilt: 0.14, height: 0.40, cols: 3, rows: 2 },        // [saloon-port.jpg] separate panels, two rows of three buttons
+  cushionLook: { radius: 0.034, crown: 0.012, tuft: 0.017, pitch: 0.22 },        // [saloon-port.jpg] piped edges, buttons about 22 cm apart
+  curves: { dinetteFwd: 0.22, setteeFwd: 0.30, setteeAft: 0.38 },               // [saloon-wide.jpg][saloon-starboard.jpg] plan radius of the coaming's rounded corners
+  shelf: { width: 0.58, height: 0.25, corner: 0.075, bar: 0.085, depth: 0.24 }, // [saloon-port.jpg] stadium-shaped bookshelf openings with a bar across
+  locker: { door: 0.26, stile: 0.045, hole: 0.0115 },                           // [saloon-port.jpg] raised-panel doors, round finger hole in the top rail
+  tableLook: { corner: 0.08, thick: 0.034, foot: 0.17 },                        // [saloon-port.jpg] rounded corners, thick rounded edge, round grey foot
+  bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.56, 1.30], lamps: [[-1.02, 1.12], [0.70, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
+  galleyLook: { recess: [2.99, 3.45], worktop: 0.04, sliding: [2.97, 3.53], slidingTop: 1.30 },     // [galley.jpg] cooker recess (x), worktop thickness, sliding-door locker (x) and the top of its doors, under the light
+  headLook: { vanity: 0.80, toiletBase: 0.13, ledge: 1.00, mirror: 0.125 },     // [heads.jpg] white moulded top, raised toilet base, ledge under the mahogany band
+  foreLook: { chest: 0.40, lockerBottom: 0.80, lockerTop: 1.04, infill: 8.30 }, // [forepeak.jpg] chest of four drawers, lockers both sides, grey infill forward
 };
