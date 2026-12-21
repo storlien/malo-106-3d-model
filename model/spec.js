@@ -331,7 +331,8 @@ const SPEC = {
     // further aft, at 2.084); the others as drawn [D]
     stanchions: [2.367, 3.784, 5.634, 7.564],
     height: 0.62, inset: 0.085, wires: [0.31, 0.60],
-    pulpit: { aftX: 9.384, frontX: 10.964, topY: 1.87 },  // [D]
+    // pulpit: aft legs [D]; open at the bow, straight sides, front legs either side of the stemhead [owner photos 2026-12-21, sizes P]
+    pulpit: { aftX: 9.384, topY: 1.87, cornerX: 10.40, cornerZ: 0.27, frontX: 10.46, openZ: 0.13, footX: 10.34, footZ: 0.09 },
     pushpit: { tube: 0.025, topAboveRail: 0.62, opening: 0.42, aftSide: 0.80, foreTop: 0.26, foreBottom: 0.60, footInset: 0.075 },  // [M 2026-11-23] except footInset [P]
                     // [D/P]
   },

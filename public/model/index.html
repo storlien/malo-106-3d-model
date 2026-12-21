@@ -444,7 +444,8 @@ const SPEC = {
     // further aft, at 2.084); the others as drawn [D]
     stanchions: [2.367, 3.784, 5.634, 7.564],
     height: 0.62, inset: 0.085, wires: [0.31, 0.60],
-    pulpit: { aftX: 9.384, frontX: 10.964, topY: 1.87 },  // [D]
+    // pulpit: aft legs [D]; open at the bow, straight sides, front legs either side of the stemhead [owner photos 2026-12-21, sizes P]
+    pulpit: { aftX: 9.384, topY: 1.87, cornerX: 10.40, cornerZ: 0.27, frontX: 10.46, openZ: 0.13, footX: 10.34, footZ: 0.09 },
     pushpit: { tube: 0.025, topAboveRail: 0.62, opening: 0.42, aftSide: 0.80, foreTop: 0.26, foreBottom: 0.60, footInset: 0.075 },  // [M 2026-11-23] except footInset [P]
                     // [D/P]
   },
@@ -1527,18 +1528,28 @@ const PP = (() => {
     });
   });
 
-  // pulpit: wide, flat, projecting over the stem as in the drawing
-  const top = s => [[P.aftX, deckY(P.aftX, 0) + R.height + .03, s*(deckHalf(P.aftX) - R.inset)], [9.914, P.topY - .025, s*.47], [10.514, P.topY, s*.37], [10.864, P.topY + .005, s*.24], [P.frontX, P.topY + .005, s*.05]];
-  const loop = [...top(-1), ...top(1).reverse().slice(1)].map(p => p);
-  tube(G.rails, loop, .0135, mat.steel, false, 10);
-  const mid = loop.map(p => [p[0] - .01, lerp(deckY(Math.min(p[0], L), 0), p[1], .52), p[2]*.97]);
-  tube(G.rails, mid, .0105, mat.steel, false, 8);
+  // pulpit: two halves of straight tube with bent corners, open at the bow between the front legs [owner photos 2026-12-21].
+  // Each half is one bent tube: aft leg up from the deck, a straight top rail forward, a bend in towards the stem and a leg back down.
+  const bent = (pts, r) => {                          // polyline with every inner corner rounded at radius r, straight runs kept straight
+    const o = [pts[0]], add = (a, b) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])/.12)); for (let i = 1; i < n; i++) o.push(a.map((v, j) => lerp(v, b[j], i/n))); };
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i], to = (q, d) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), k = Math.min(d, l*.45)/l; return p.map((v, j) => v + (q[j] - v)*k); };
+      const u = to(pts[i - 1], r), w = to(pts[i + 1], r);
+      add(o[o.length - 1], u);
+      for (let k = 0; k <= 6; k++) { const t = k/6, m = 1 - t; o.push(p.map((v, j) => m*m*u[j] + 2*m*t*v + t*t*w[j])); }
+    }
+    add(o[o.length - 1], pts[pts.length - 1]); o.push(pts[pts.length - 1]);
+    return o;
+  };
   [1, -1].forEach(s => {
-    const c = top(s);
-    rod(G.rails, [c[0][0], deckY(c[0][0], c[0][2]), c[0][2]], c[0], .0135, mat.steel);
-    const xf = 10.224, zf = s*Math.max(deckHalf(xf) - .05, .08);
-    rod(G.rails, [xf, deckY(xf, zf), zf], [10.514, P.topY - .005, s*.37], .0135, mat.steel);
-    rod(G.rails, [9.644, deckY(9.644, s*.2), s*.2], [9.924, P.topY - .03, s*.45], .011, mat.steel);
+    const za = s*(deckHalf(P.aftX) - R.inset), aftFoot = [P.aftX, deckY(P.aftX, za), za], aftTop = [P.aftX, deckY(P.aftX, 0) + R.height + .03, za];
+    const corner = [P.cornerX, P.topY, s*P.cornerZ], end = [P.frontX, P.topY, s*P.openZ], foot = [P.footX, deckY(P.footX, s*P.footZ), s*P.footZ];
+    tube(G.rails, bent([aftFoot, aftTop, corner, end, foot], .09), .0135, mat.steel, false, 10);
+    const at = (a, b, k) => a.map((v, j) => lerp(v, b[j], k)), k = .52;
+    tube(G.rails, bent([at(aftFoot, aftTop, k), [P.cornerX - .03, lerp(deckY(P.cornerX, 0), P.topY, k), s*(P.cornerZ - .02)], at(foot, end, k)], .08), .0105, mat.steel, false, 8);
+    const xs = P.cornerX - .26, zs = s*(deckHalf(xs) - .05);
+    rod(G.rails, [xs, deckY(xs, zs), zs], [corner[0] - .05, P.topY - .01, corner[2]*.97], .0135, mat.steel);   // leg under the forward corner
+    [aftFoot, foot, [xs, deckY(xs, zs), zs]].forEach(q => { const f = put(G.rails, new T.CylinderGeometry(.028, .034, .008, 16), mat.steel); f.position.set(q[0], q[1] + .004, q[2]); });
   });
 
   // pushpit: each half runs from its leg at the centre opening, around the corner, to a sloped fore leg
@@ -1728,7 +1739,7 @@ function ensign(parent, base, tip) {
   const lx = L - .89, lid = new T.Mesh(new T.ExtrudeGeometry(roundRect(.42, .34, .05), { depth: .012, bevelEnabled: false }), mat.teakRail);
   lid.rotation.x = -Math.PI/2; lid.position.set(lx, deckY(lx, 0) + .001, 0); G.deck.add(lid);
   // navigation light on the pulpit
-  [[1, '#2fbf5d'], [-1, '#d9303c']].forEach(([s, col]) => { const m = put(G.rails, new T.BoxGeometry(.075, .06, .04), M(col, { roughness: .25, emissive: C(col), emissiveIntensity: .25 })); m.position.set(L + .10, SPEC.rails.pulpit.topY - .012, s*.325); });
+  [[1, '#2fbf5d'], [-1, '#d9303c']].forEach(([s, col]) => { const m = put(G.rails, new T.BoxGeometry(.075, .06, .04), M(col, { roughness: .25, emissive: C(col), emissiveIntensity: .25 })); const P = SPEC.rails.pulpit; m.position.set((P.cornerX + P.frontX)/2 + .02, P.topY - .045, s*(P.cornerZ + P.openZ)/2); });
 })();
 
 /* Hoisted mainsail, switched on and off from the page. The sail cover is hidden while it is up. */
