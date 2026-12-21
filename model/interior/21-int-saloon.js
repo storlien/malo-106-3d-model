@@ -42,13 +42,47 @@
   seat(aftLegEnd, (aftLegEnd + fwdLegStart)/2, -D.inner + .012, -reach(aftLegEnd, (aftLegEnd + fwdLegStart)/2));
   seat((aftLegEnd + fwdLegStart)/2, fwdLegStart, -D.inner + .012, -reach((aftLegEnd + fwdLegStart)/2, fwdLegStart));
   clipCorner(seat(fwdLegStart, fb - .02, fwdIn - .004, -reach(fwdLegStart, fb - .02)), cxp, czp, Rp - .008, 1, -1);
-  // backrests: separate leaning panels against the partition, along the hull and against the bulkhead
-  const hullBacks = (x0, x1, n, s) => { const w = (x1 - x0)/n; for (let i = 0; i < n; i++) {
-    const x = x0 + (i + .5)*w, z1 = boardZ(x - .1, seatTop + .2), z2 = boardZ(x + .1, seatTop + .2), d = Math.hypot(.2, z2 - z1), nx = (z2 - z1)/d, nz = -s*.2/d;
-    backrest(x + nx*back, s*boardZ(x, seatTop + .2) + nz*back, w - .012, nx, nz); } };
-  hullBacks(partX + back + .005, fb - back - .02, 4, -1);
-  [[-.385, .5], [-.895, .5]].forEach(([z, w]) => backrest(partX + back, z, w - .012, 1, 0));
-  [[fwdIn - .175, .34], [fwdIn - .49, .28]].forEach(([z, w]) => backrest(fb - .02 - back, z, w - .012, -1, 0));
+  /* Backrests: one continuous upholstered back per seat, leaning back against the coaming and curving smoothly round every corner
+     (saloon-port.jpg, saloon-wide.jpg, saloon-starboard.jpg): swept along a plan path, button-tufted, piped along its front edges. */
+  const Bk = INT.backrest, th2 = Bk.thick/2 + .012, hullAt = (x, s) => s*(boardZ(x, seatTop + .2) - th2);
+  const roundPath = (pts, corners) => {               // pts: plan polyline [x, z]; corners: {index: radius}, cut back and bridged by a curve
+    let out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const r = corners[i];
+      if (!r) { out.push(pts[i]); continue; }
+      const p = pts[i], prev = out[out.length - 1];
+      let j = i + 1; while (j < pts.length - 1 && Math.hypot(pts[j][0] - p[0], pts[j][1] - p[1]) < r) j++;
+      const nxt = pts[j], dA = Math.hypot(prev[0] - p[0], prev[1] - p[1]), dB = Math.hypot(nxt[0] - p[0], nxt[1] - p[1]), rr = Math.min(r, dA*.9, dB*.9);
+      const u = [p[0] + (prev[0] - p[0])*rr/dA, p[1] + (prev[1] - p[1])*rr/dA], w = [p[0] + (nxt[0] - p[0])*rr/dB, p[1] + (nxt[1] - p[1])*rr/dB];
+      for (let k = 0; k <= 12; k++) { const t = k/12, m = 1 - t; out.push([m*m*u[0] + 2*m*t*p[0] + t*t*w[0], m*m*u[1] + 2*m*t*p[1] + t*t*w[1]]); }
+      i = j - 1;
+    }
+    // even spacing, so the sweep and the buttons run smoothly
+    const L = [0]; for (let i = 1; i < out.length; i++) L.push(L[i - 1] + Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]));
+    const n = Math.ceil(L[L.length - 1]/.025), res = [];
+    for (let k = 0, i = 0; k <= n; k++) { const d = L[L.length - 1]*k/n; while (i < L.length - 2 && L[i + 1] < d) i++; const f = (d - L[i])/Math.max(1e-9, L[i + 1] - L[i]); res.push([lerp(out[i][0], out[i + 1][0], f), lerp(out[i][1], out[i + 1][1], f)]); }
+    return res;
+  };
+  const sweptBack = plan => {
+    const ct = Math.cos(Bk.tilt), st = Math.sin(Bk.tilt), H = Bk.height, T2 = Bk.thick/2, lean = (q0, q1) => [q0*ct - q1*st, q0*st + q1*ct];   // the top leans back, towards the coaming
+    const prof = rrProf(Bk.thick, H, .04, 4, H/2).map(([a, b]) => lean(a, b));
+    const path = plan.map(([x, z]) => [x, seatTop, z]);
+    const body = iput(railGeo(path, prof), intMat.cushion); body.userData.keepNormals = true;
+    // piping along the front top and bottom edges
+    const pipe = (q0, q1) => { const c = lean(q0, q1); return span(0, 2*Math.PI, 7).map(a => [c[0] + .0045*Math.cos(a), c[1] + .0045*Math.sin(a)]); };
+    [[T2 - .012, H - .012], [T2 - .012, .014]].forEach(([a, b]) => { iput(railGeo(path, pipe(a, b)), intMat.cushion).userData.keepNormals = true; });
+    // buttons on the front face, two rows, about a pitch apart along the path
+    const bg = cached('button', () => new T.SphereGeometry(.0095, 8, 5).scale(1, .45, 1)), up = new V3(0, 1, 0), step = Math.round(INT.cushionLook.pitch/.025);
+    for (let i = Math.round(step/2); i < path.length - 2; i += step) {
+      const a = path[i - 1], b = path[i + 1], t = new V3(b[0] - a[0], 0, b[2] - a[2]).normalize(), o = new V3().crossVectors(t, up).normalize();
+      const nrm = new V3().copy(o).multiplyScalar(ct).addScaledVector(up, st).normalize();
+      [H*.32, H*.68].forEach(h => { const [q0, q1] = lean(T2 - .001, h), m = iput(bg, intMat.button); m.position.set(path[i][0] + o.x*q0, seatTop + q1, path[i][2] + o.z*q0); m.quaternion.setFromUnitVectors(up, nrm); });
+    }
+  };
+  { // port: from the aft leg's inner end along the galley partition, round into the hull, along it, round the forward corner, along the bulkhead
+    const xP = partX + .02 + th2, xF = fb - .02 - th2, hull = span(xP, xF, 40).map(x => [x, hullAt(x, -1)]);
+    sweptBack(roundPath([[xP, legIn - .02], ...hull, [xF, fwdIn - .02]], { 1: .2, [hull.length]: Rp }));
+  }
 
   /* ---------- The table: rounded corners, a thick rounded edge, the leaf hanging on the aisle side, one pedestal ---------- */
   const TL = INT.tableLook, tx = (Tb.aft + Tb.fwd)/2, tz = (Tb.port + Tb.stbd)/2, tl = Tb.fwd - Tb.aft, tw = Tb.stbd - Tb.port, ty = SOLE + Tb.height - TL.thick/2;
@@ -72,13 +106,14 @@
   const sm = (sx0 + fb)/2;
   clipCorner(seat(sx0 + .01, sm, St.inner - .012, reach(sx0, sm)), cxa, cza, Ra - .01, -1, 1);
   clipCorner(seat(sm, fb - .02, St.inner - .012, reach(sm, fb - .02)), cxf, czf, Rf - .01, 1, 1);
-  hullBacks(cxa, cxf, 2, 1);
-  backrest(fb - .02 - back, (St.inner + czf)/2 + .06, .4, -1, 0);                                 // the forward end, against the bulkhead
-  { const a = Math.PI/4, r = Rf - back - .01; backrest(cxf + r*Math.cos(a), czf + r*Math.sin(a), .24, -Math.cos(a), -Math.sin(a), { cols: 1 }); }
+  { // starboard: from the aisle along the bulkhead, round the forward corner, aft along the hull and round the curved aft end
+    const xF = fb - .02 - th2, xA = sx0 + .03 + th2, hull = span(xF, xA, 36).map(x => [x, hullAt(x, 1)]);
+    sweptBack(roundPath([[xF, St.inner - .02], ...hull, [xA, St.inner + .06]], { 1: Rf, [hull.length]: Ra }));
+  }
 
   /* ---------- Lockers and bookshelves above both seats ---------- */
   const SH = INT.shelf, yB = Lk.bottom, yT = x => deckLevel(x, houseHalf(x)) - .07;
-  function lockers(s, x0, x1, kinds, P = G.ceiling) {               // upper joinery lives with the ceiling, so the cutaway shows the seats
+  function lockers(s, x0, x1, kinds, P = IG) {                     // with the furniture, so the cutaway shows them
     const top = Math.min(...span(x0, x1, 8).map(yT)), H = top - yB, nominal = kinds.map(k => k === 'shelf' ? .66 : .3), k0 = (x1 - x0)/nominal.reduce((a, b) => a + b, 0);
     let x = x0, seed = s > 0 ? 300 : 200;
     kinds.forEach((kind, i) => {
@@ -107,7 +142,10 @@
 
   /* ---------- Forward bulkhead: door, painting, barometer and clock, reading lights ---------- */
   const doorTop = SOLE + 1.74, ceilY = HO.roof - .045;
-  [1, -1].forEach(s => igrid(span(SOLE, ceilY, 10).map(y => [[fb, y, s*(dh + .03)], [fb, y, s*Math.max(dh + .03, hin(INT.forwardBulkhead, y))]]), intMat.wood, UV.zy));
+  { // each side of the door, up to the ceiling: the coachroof inboard, the underside of the side deck outboard; out to the hull at every height
+    const hb = INT.forwardBulkhead, step = roofHalf(hb) - .03, zOut = hin(hb, sheerY(hb) - .04);
+    const zs = [...span(dh + .03, zOut, 24), step - .0015, step + .0015].filter(z => z >= dh + .03 && z <= zOut).sort((a, b) => a - b);
+    [1, -1].forEach(s => igrid(zs.map(z => span(SOLE, intCeil(fb, z) - .002, 12).map(y => [fb, y, s*Math.max(dh + .03, Math.min(z, hin(hb, y)))])), intMat.wood, UV.zy)); }
   igrid(span(-dh - .04, dh + .04, 4).map(z => [[fb, doorTop + .03, z], [fb, ceilY, z]]), intMat.wood, UV.zy);
   [1, -1].forEach(s => rblock([fb - .006, (SOLE + doorTop)/2 + .02, s*(dh + .02)], [.04, doorTop - SOLE + .04, .045], .012, intMat.trim));   // jambs
   rblock([fb - .006, doorTop + .02, 0], [.04, .045, 2*dh + .085], .012, intMat.trim, 'x');                                   // head

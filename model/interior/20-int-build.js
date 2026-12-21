@@ -320,7 +320,7 @@ const intCeil = (x, a) => {
   if (x < CP.fwd) { if (x > footAft && (a < Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall) || (x < sideAft && a < cockpitHalf(x)))) return CP.sole - .04; if (a < cockpitHalf(x)) return CP.seat - .04; return deckLevel(x, Math.max(a, houseHalf(x) + .01)) - .045; }
   const roofC = HO.roof - .04, f = frontAt(a);
   if (f && x > f.xt) return x < f.xb ? lerp(roofC, deckLevel(f.xb, a) - .045, (x - f.xt)/(f.xb - f.xt)) : deckLevel(x, a) - .045;   // under the raked front
-  return x < HO.fwd - .02 && a < houseHalf(x) - .03 ? roofC : deckLevel(x, a) - .045;
+  return x < HO.topFwd && a < roofHalf(x) - .03 ? roofC : deckLevel(x, a) - .045;   // the trunk sides lean in and the trunk rakes forward: the roof ends where they meet it
 };
 /* Inside face of the hull lining at station x and height y. */
 const hin = (x, y) => Math.max(0, hullHalf(x, Math.min(y, sheerY(x) - .005)) - INT.lining);
@@ -439,7 +439,7 @@ function readingLight(c, nx, nz) {
   // ceiling: coachroof, its raked front, side decks, and the cockpit seats and sole over the aft cabins
   const R0 = frontAt(0), cx = [...span(.45, 8.86, 180), ...span(R0.xt - .25, HO.fwd + .05, 40), ...[CP.fwd, footAft, sideAft].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);
   const across = (x, w) => {
-    const e = [Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall), CP.footHalf, cockpitHalf(x), houseHalf(x) - .03].map(v => clamp(v, .006, w - .006)).sort((a, b) => a - b);
+    const e = [Math.min(CP.footHalf, INT.head.inner, -INT.aftCabin.wall), CP.footHalf, cockpitHalf(x), Math.max(.01, roofHalf(x) - .03)].map(v => clamp(v, .006, w - .006)).sort((a, b) => a - b);
     const bp = [0, ...e.flatMap(v => [v - .0015, v + .0015]), w], out = [];
     for (let k = 0; k < bp.length - 1; k++) { const n = k % 2 ? 1 : 6; for (let i = 0; i < n; i++) out.push(lerp(bp[k], bp[k + 1], i/n)); }
     return [...out, w];
@@ -452,21 +452,23 @@ function readingLight(c, nx, nz) {
   const clearOf = (x, z) => !SPEC.hatches.some(([hx, hz, l, w]) => Math.abs(x - hx) < l/2 + .07 && Math.abs(z - hz) < w/2 + .07);
   const runs = (pts, ok) => { let run = []; const flush = () => { if (run.length > 2) rail(run, PROF.batten, intMat.trim, G.ceiling); run = []; }; pts.forEach(p => { if (ok(p)) run.push(p); else flush(); }); flush(); };
   [-.95, -.67, -.39, -.13, .13, .39, .67, .95].forEach(k => {
-    runs(span(CP.fwd + .08, R0.xt, 140).map(x => { const z = k*(houseHalf(x)*HO.tumble - .08); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
+    runs(span(CP.fwd + .08, R0.xt, 140).map(x => { const z = k*(roofHalf(x) - .08); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
       ([x, , z]) => { const f = frontAt(Math.abs(z)); return clearOf(x, z) && (!f || x < f.xt - .03) && !(x > INT.forwardBulkhead - .03 && x < INT.wardrobe.fwd + .03 && Math.abs(z) > INT.doorHalf); });
     if (Math.abs(k) < .7) runs(span(HO.fwd, INT.vBerth.fwd - .02, 40).map(x => { const z = k*1.35*(hin(x, sheerY(x) - .05) - .18); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
       ([x, , z]) => { const f = frontAt(Math.abs(z)); return (!f || x > f.xb + .03) && Math.abs(z) < hin(x, sheerY(x) - .05) - .12; });
   });
 
   // inside of the trunk sides, veneered, with the port lights
-  const tx = span(CP.fwd + .02, HO.fwd - .06, 60);
-  [1, -1].forEach(s => igrid(tx.map(x => { const h = houseHalf(x); return [[x, deckLevel(x, h) - .05, s*(h - .03)], [x, HO.roof - .045, s*(h*HO.tumble - .03)]]; }), intMat.wood, UV.xy, G.ceiling));   // overhead: the cut views leave them out
+  // each panel line runs from the trunk's foot at xb up to where that line meets the roof, aft at toTopX(xb), as the moulding does
+  const tx = span(CP.fwd + .02, HO.fwd - HO.frontCorner, 60);
+  [1, -1].forEach(s => igrid(tx.map(x => { const h = houseHalf(x); return [[x, deckLevel(x, h) - .05, s*(h - .03)], [toTopX(x), HO.roof - .045, s*(h*tumbleAt(x) - .03)]]; }), intMat.wood, UV.xy, G.ceiling));   // overhead: the cut views leave them out
   // port lights: a frame, the bright glass, and white curtains gathered on rods above and below (saloon-wide.jpg, heads.jpg)
   const [ww, wh] = HO.windowSize;
   const curtain = cached('curtain', () => { const n = 60, w = .17, f = t => .006*Math.sin(t*Math.PI*2*9) + .002*Math.sin(t*Math.PI*2*23); return gridGeo(span(0, 1, n).map(t => span(-.1, .1, 4).map(y => [(t - .5)*w, y, f(t)*(1 - .25*Math.abs(y)/.1)]))); });
   HO.windows.forEach(wx => [1, -1].forEach(s => {
-    const h = houseHalf(wx), y0 = deckLevel(wx, h) - .05, y1 = HO.roof - .045, f = (HO.windowY - y0)/(y1 - y0), z = s*(lerp(h, h*HO.tumble, f) - .03);
-    const g = holder([wx, HO.windowY, z], facing(0, -s), G.ceiling); g.rotation.order = 'YXZ'; g.rotation.x = Math.atan2(h - h*HO.tumble, y1 - y0);
+    // the raked trunk: the wall at window height belongs to the panel line whose foot is a little forward of the window
+    const y0 = deckLevel(wx, houseHalf(wx)) - .05, y1 = HO.roof - .045, f = (HO.windowY - y0)/(y1 - y0), xb = wx + f*(wx - toTopX(wx)), h = houseHalf(xb), z = s*(lerp(h, h*HO.tumble, f) - .042);
+    const k = (houseHalf(xb + .05) - houseHalf(xb - .05))/.1, g = holder([wx, HO.windowY, z], facing(k, -s), G.ceiling);   // square to the trunk side where it curves in g.rotation.order = 'YXZ'; g.rotation.x = Math.atan2(h - h*HO.tumble, y1 - y0);
     iput(cached('winFrame', () => slabGeo(ww + .07, wh + .07, .012, .06, .003, [hole(ww, wh, .05)])), intMat.steel, g).position.z = .004;
     iput(cached('winGlass', () => new T.PlaneGeometry(ww, wh)), intMat.glass, g).position.z = -.002;
     [-1, 1].forEach(k => { const c = iput(curtain, intMat.curtain, g); c.position.set(k*(ww/2 - .06), 0, .03); });
