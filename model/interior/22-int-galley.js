@@ -102,13 +102,15 @@
 
   // companionway steps from the cockpit down to the sole, in their own group so they can be lifted out
   const S = INT.steps, n = S.treads, before = IG.children.length;
-  for (let i = 0; i < n; i++) {
-    const f = (i + 1)/(n + 1), x = lerp(S.botX, S.topX, f), y = lerp(s0, CP.threshold, f);
-    ibox([x, y, S.z], [.13, .03, S.half*2], intMat.trim);
-  }
-  [1, -1].forEach(s => rod(IG, [S.botX + .02, s0, S.z + s*(S.half + .02)], [S.topX - .02, CP.threshold, S.z + s*(S.half + .02)], .022, intMat.trim));
   // engine compartment front: a mahogany wall right behind the ladder, from the sole up to the cockpit, lifted out with it
   const wx = INT.steps.topX - .03, wl = INT.aftCabin.wall, wr = INT.head.inner;
+  // the steps are a closed, stepped mahogany box from wall to wall: under each tread a solid riser block down to the sole, no open space behind
+  const tx = i => lerp(S.botX, S.topX, (i + 1)/(n + 1)), ty = i => lerp(s0, CP.threshold, (i + 1)/(n + 1)), zl = wl + .004, zr = wr - .004;
+  for (let i = 0; i < n; i++) {
+    const x = tx(i), y = ty(i), xf = x + .05, xa = i < n - 1 ? tx(i + 1) + .05 : wx + .01;
+    ibox([(xf + xa)/2, (s0 + y - .015)/2, (zl + zr)/2], [xf - xa, y - .015 - s0, zr - zl], intMat.wood);
+    ibox([x, y, (zl + zr)/2], [.13, .03, zr - zl + .01], intMat.trim);
+  }
   ibox([wx, (s0 + CP.threshold)/2, (wl + wr)/2], [.02, CP.threshold - s0, wr - wl], intMat.wood);
   for (let k = 0; k < 2; k++) front([wx + .012, s0 + .25 + k*.5, (wl + wr)/2], .46, .4, [1, 0]);
   G.ladder = new T.Group(); IG.children.slice(before).forEach(c => G.ladder.add(c)); IG.add(G.ladder);
