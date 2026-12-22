@@ -6627,7 +6627,7 @@ function keelhaulCrew() {
     if (now === 'party') out = PARTY.outside();
     if (now === 'keelhaul') {                                      // seen from the waterline off the bow, where both the deck and the keel show
       document.dispatchEvent(new CustomEvent('alizee:mode', { detail: 'keelhaul' })); haul = keelhaulCrew(); A.setView('hero', true); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', false));
-      const r = innerWidth < innerHeight ? 13 : 8.8; Object.assign(A.view, { tx: haul.x - L/2, ty: .72, tz: 0, th: 1.12, r, ph: Math.acos(-.77/r) });          // the eye 5 cm under the surface
+      const r = innerWidth < innerHeight ? 15 : 10.6; Object.assign(A.view, { tx: haul.x - L/2, ty: .43, tz: 0, th: 1.12, r, ph: Math.acos(-.48/r) });          // the eye 5 cm under the surface
     }
     redraw();
   };
