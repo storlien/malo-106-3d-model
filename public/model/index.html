@@ -6352,9 +6352,10 @@ const HFMoM = hfMoMFactory();
 })();
 
 /* ===== Beach party, part 1: the guests =====
-   Unlocked by a cheat code (20-party-view.js). Each guest is a small jointed figure: one mesh for the body with her swimwear, one for
-   the head, and two parts per limb that reach from hip or shoulder to where the foot or hand should be, so feet stay planted while
-   the body moves. Own frame: y up from the floor, z the way she faces, x to her left. Nothing is built until the code is entered. */
+   Unlocked by a cheat code (20-party-view.js). The guests are garden gnomes, painted pottery come to life: about 0.9 m tall with the hat, with a fixed
+   stare and a grin a little too wide. Each is a small jointed figure: one mesh for the body, one for the head, and parts per limb that reach from hip or
+   shoulder to where the boot or hand should be, so the boots stay planted while the body moves. Own frame: y up from the floor, z the way it faces, x to
+   its left. Nothing is built until the code is entered. */
 const PARTY = (() => {
   const LOOKS = [['#d39a72', '#dcb566'], ['#c68a5e', '#4a2c1a'], ['#7d4c30', '#1d1512'], ['#dba684', '#94481f'], ['#b27547', '#2e1d14'], ['#cf9468', '#c08d3f'], ['#96603e', '#241812'], ['#d8a27c', '#5b3620'], ['#c98f63', '#e3c27c']];   // tanned skin, and hair
   const SUIT = ['#e0364f', '#16a3a8', '#f4c22b', '#1f3f9c', '#f5f2ea', '#ef7a3a', '#c9388b', '#2f8f57'];
@@ -6371,19 +6372,30 @@ const PARTY = (() => {
   const ball = (c, r, n = 16) => new T.SphereGeometry(1, n, Math.max(8, n*.7 | 0)).scale(...r).translate(...c);
   const lathe = (pts, n = 18) => new T.LatheGeometry(pts.map(([r, y]) => new T.Vector2(r, y)), n);
 
-  // body sections from the hip joints up: height, half-width, depth in front, depth behind
-  const BODY = [[-.115, .03, .03, .035], [-.09, .10, .065, .085], [-.045, .158, .088, .112], [0, .172, .094, .116], [.05, .164, .09, .104], [.12, .135, .083, .084], [.19, .115, .078, .074], [.26, .117, .080, .076], [.32, .130, .092, .082], [.375, .142, .116, .086], [.42, .150, .108, .088], [.47, .160, .086, .085], [.51, .158, .070, .074], [.54, .120, .056, .062], [.565, .062, .046, .050], [.59, .043, .042, .045]];
-  const sec = [1, 2, 3].map(k => fair(BODY, k));
-  const skinAt = (y, a, off = 0) => { const s = Math.sin(a), c = Math.cos(a), f = c > 0; return [(sec[0](y) + off)*Math.sign(s)*Math.pow(Math.abs(s), .9), y, ((f ? sec[1](y) : -sec[2](y)) + (f ? off : -off))*Math.pow(Math.abs(c), .9)]; };
-  const wrap = (y0, y1, n, off) => gridGeo(Array.from({ length: n + 1 }, (_, i) => Array.from({ length: 33 }, (_, j) => { const a = -Math.PI + j/32*Math.PI*2, y = typeof y0 === 'function' ? lerp(y0(a), y1(a), i/n) : lerp(y0, y1, i/n); return skinAt(y, a, off); })));
-  const strap = pts => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p => new V3(...p))), 14, .0042, 6);
-
-  function body(o) {
-    const parts = [[wrap(-.115, .59, 34, 0), o.skin]], side = a => Math.abs(Math.sin(a));
-    parts.push([wrap(a => -.115 + .085*side(a)**4, a => .035 + .025*side(a), 12, .009), o.suit]);
-    parts.push([wrap(a => .325 + .015*side(a), a => .432 - .045*side(a) - (Math.cos(a) < 0 ? .03 : 0), 6, .005), o.suit]);
-    [1, -1].forEach(s => parts.push([strap([[s*.075, .42, .108], [s*.085, .49, .083], [s*.082, .545, .02], [s*.082, .52, -.062], [s*.075, .40, -.092]]), o.suit]));
-    if (o.sarong) parts.push([lathe([[.180, .045], [.189, -.02], [.198, -.12], [.206, -.25]], 28).scale(1, 1, .82), o.sarong]);
+  const GNOME = { size: .46, leg: [.27, .27], drop: .30, head: 1.5 };          // scale of the whole figure; short legs, and how much lower the hips therefore sit
+  const TROUSERS = ['#2c3a55', '#4a3a2a', '#3d4a35', '#54303a', '#2f2f35'], HATS = ['#b8231d', '#b8231d', '#2f6b3a', '#b8231d', '#24489a', '#c4861d'];
+  function gnomeBody(o) {
+    return fuse([[lathe([[0, -.13], [.15, -.13], [.192, -.09], [.210, .02], [.214, .10], [.200, .22], [.178, .34], [.158, .44], [.118, .525], [.05, .575], [0, .58]], 26).scale(1, 1, .94), o.suit],      // a round tunic
+      [lathe([[.2125, .015], [.222, .02], [.223, .075], [.2145, .08]], 28).scale(1, 1, .95), '#2a1a12'], [new T.BoxGeometry(.078, .070, .014).translate(0, .047, .209), '#d8a73a'], [new T.BoxGeometry(.044, .038, .016).translate(0, .047, .210), '#2a1a12'],
+      ...[.17, .27].map(y => [ball([0, y, .197 - (y - .17)*.2], [.013, .013, .009], 10), '#e9dcb4'])]);
+  }
+  function gnomeHead(o) {
+    const y = .165, white = o.beard, parts = [[lathe([[.05, -.02], [.045, .05], [.04, .10]]), o.skin], [ball([0, y, 0], [.090, .098, .086], 26), o.skin]];
+    const beard = ball([0, 0, 0], [1, 1, 1], 26), q = beard.attributes.position;                             // wide at the cheeks, running out in a point on the belly
+    for (let i = 0; i < q.count; i++) { const Y = q.getY(i), k = Y < 0 ? 1 - .82*Math.pow(-Y, 1.25) : 1 - .1*Y; q.setXYZ(i, q.getX(i)*.092*k, Y < 0 ? Y*.25 : Y*.055, q.getZ(i)*.050*k + .046 + (Y < 0 ? -Y*.075 : 0)); }
+    beard.translate(0, y - .070, 0); beard.computeVertexNormals(); parts.push([beard, white], [ball([0, y - .01, -.030], [.095, .10, .072], 20), white]);
+    parts.push([ball([0, y - .058, .096], [.043, .0135, .012], 16), '#2b0f10']);                             // the grin, and its teeth
+    for (let i = -3; i <= 3; i++) parts.push([new T.BoxGeometry(.0092, .0125, .005).rotateY(i*.07).translate(i*.0102, y - .0565 + Math.abs(i)*.0011, .1075 - i*i*.0006), '#efe6c8']);
+    parts.push([ball([0, y - .010, .102], [.024, .022, .026], 16), o.nose]);
+    [1, -1].forEach(s => {
+      parts.push([ball([0, 0, 0], [.046, .013, .016], 14).rotateZ(-s*.32).translate(s*.037, y - .034, .096), white], [ball([s*.056, y - .016, .066], [.023, .019, .016], 12), o.nose], [ball([s*.093, y + .004, .0], [.014, .028, .019], 12), o.skin]);
+      if (o.glasses) parts.push([ball([s*.034, y + .030, .082], [.028, .021, .012], 14), '#15171b'], [new T.BoxGeometry(.004, .006, .085).translate(s*.088, y + .034, .040), '#15171b']);
+      else parts.push([ball([s*.033, y + .030, .071], [.0215, .0215, .0175], 16), '#fdfcf4'], [ball([s*.0325, y + .029, .0865], [.0062, .0062, .0034], 10), '#0b0b0d'], [ball([0, 0, 0], [.026, .0065, .009], 10).rotateZ(s*.34).translate(s*.034, y + .055, .080), white]);
+    });
+    if (o.glasses) parts.push([new T.BoxGeometry(.018, .005, .005).translate(0, y + .036, .094), '#15171b']);
+    const hat = lathe([[.112, -.008], [.121, .0], [.116, .012], [.101, .055], [.080, .13], [.056, .215], [.033, .295], [.014, .36], [0, .375]], 28), h = hat.attributes.position;      // a tall felt hat with a limp tip
+    for (let i = 0; i < h.count; i++) { const k = Math.max(0, h.getY(i)/.375); h.setX(i, h.getX(i) + o.lean*.10*k**2.4); h.setZ(i, h.getZ(i) - .075*k**2); }
+    hat.rotateX(-.10).translate(0, y + .062, -.006); hat.computeVertexNormals(); parts.push([hat, o.hat]);
     return fuse(parts);
   }
   function head(o, extra = []) {
@@ -6409,7 +6421,12 @@ const PARTY = (() => {
   }
   // limbs hang down from their joint
   const limb = (len, r) => { const n = r.length - 1; return lathe([[0, .9*r[0]], [r[0]*.72, r[0]*.62], ...r.map((v, i) => [v, -len*i/n]), [r[n]*.7, -len - r[n]*.65], [0, -len - r[n]*.95]].reverse(), 16); };
-  let shared = null;
+  let shared = null, pottery = null;
+  const plain = list => { const g = fuse(list.map(q => [q, '#ffffff'])); g.deleteAttribute('color'); return g; };
+  const gnomeLimbs = () => pottery || (pottery = {
+    thigh: limb(GNOME.leg[0], [.092, .094, .086, .078, .070]), shin: limb(GNOME.leg[1], [.069, .070, .066, .062, .064]), foot: plain([ball([0, -.020, .062], [.062, .040, .128], 18), ball([0, -.008, .165], [.040, .036, .040], 12), ball([0, .010, .0], [.064, .070, .066], 14)]),
+    upper: limb(ARM[0], [.060, .058, .052, .048]), fore: limb(ARM[1], [.048, .047, .046, .050]), hand: plain([ball([0, -ARM[1] - .050, 0], [.028, .052, .040], 14), ball([0, -ARM[1] - .03, .036], [.015, .032, .016], 10)]),
+  });
   const limbs = () => shared || (shared = {
     thigh: limb(LEG[0], [.074, .080, .077, .068, .058, .051]), shin: limb(LEG[1], [.049, .054, .056, .048, .037, .031]),
     upper: limb(ARM[0], [.041, .040, .037, .034, .032]),
@@ -6439,25 +6456,28 @@ const PARTY = (() => {
 
   let n = 0;
   function guest(spot) {
-    const i = n++, g = new T.Group(), st = new T.Group(), hd = new T.Group(), L = limbs(), [skin, hair] = LOOKS[(i*4)%LOOKS.length], inside = !!spot.inside;
-    const look = { skin, hair, suit: SUIT[(i*3)%SUIT.length], style: i%4, glasses: !inside && i%3 !== 1, hat: !inside && i%4 === 3 && spot.pose !== 'lie', sarong: ['dance', 'chat', 'wave'].includes(spot.pose) && i%4 === 2 ? SUIT[(i*3 + 5)%SUIT.length] : null };
-    const env = inside ? .35 : .6, paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: .62, side: T.DoubleSide, envMapIntensity: env }), sm = new T.MeshStandardMaterial({ color: C(skin), roughness: .6, envMapIntensity: env });
-    const part = k => { const m = put(g, L[k], sm); return m; };
-    put(st, body(look), paint); hd.position.set(0, .575, 0); put(hd, head(look), paint); st.add(hd); g.add(st);
-    const sides = [1, -1].map(s => ({ s, a: part('thigh'), b: part('shin'), f: part('foot'), u: part('upper'), l: part('fore') }));
+    const i = n++, g = new T.Group(), st = new T.Group(), hd = new T.Group(), L = gnomeLimbs(), skin = LOOKS[(i*4)%LOOKS.length][0], inside = !!spot.inside;
+    const look = { skin, suit: SUIT[(i*3)%SUIT.length], hat: HATS[i%HATS.length], beard: ['#f1efe8', '#d9d6cd', '#f1efe8', '#b9b4aa'][i%4], nose: ['#cf7a62', '#c4604f', '#d58a6c'][i%3], glasses: !inside && i%5 === 2, lean: [1, -1, .3, -.5][i%4] };
+    const env = inside ? .35 : .7, gloss = (hex, r = .42) => new T.MeshStandardMaterial({ color: C(hex), roughness: r, envMapIntensity: env }), paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: .42, side: T.DoubleSide, envMapIntensity: env });
+    const coat = gloss(look.suit), cloth = gloss(TROUSERS[i%TROUSERS.length]), boot = gloss('#2a1c14', .3), hands = gloss(skin), part = (k, m) => put(g, L[k], m);
+    put(st, gnomeBody(look), paint); hd.position.set(0, .545, 0); put(hd, gnomeHead(look), paint).scale.setScalar(GNOME.head); st.add(hd); g.add(st);
+    const sides = [1, -1].map(s => ({ s, a: part('thigh', cloth), b: part('shin', cloth), f: part('foot', boot), u: part('upper', coat), l: part('fore', coat), h: part('hand', hands) }));
     let glass = null;
     if (spot.drink) { glass = put(g, fuse([[lathe([[0, 0], [.024, 0], [.031, .085]]), i%2 ? '#f39a2d' : '#ef5a6f'], [new T.CylinderGeometry(.0025, .0025, .11, 6).translate(.012, .095, 0), '#ffffff'], [ball([-.027, .088, 0], [.018, .018, .004], 12), '#f7d34a']]), paint); }
     // an open magazine, held in both hands
     const mag = spot.pose === 'read' ? put(g, fuse([1, -1].flatMap(s => [[new T.BoxGeometry(.125, .004, .20).rotateZ(s*.22).translate(s*.061, 0, 0), '#d8314a'], [new T.BoxGeometry(.119, .004, .19).rotateZ(s*.22).translate(s*.060, .004, 0), '#f7f5ee'], [new T.BoxGeometry(.085, .002, .075).rotateZ(s*.22).translate(s*.060, .0075, -.035), '#3f8fb8']])), paint) : null;
-    const face = spot.face*Math.PI/180; g.position.set(spot.x, spot.y, spot.z); g.rotation.y = Math.PI/2 - face; g.scale.setScalar(spot.size || .95 + (i*37%10)/10*.06); boat.updateMatrixWorld(true);
-    const me = { seed: i*1.7, rise: spot.rise || .45, reach: spot.reach || .42, drink: spot.drink, flat: spot.flat, curl: spot.curl, inside }, e = new T.Euler(), p = new V3(), q = new V3(), pole = new V3();
+    const face = spot.face*Math.PI/180; g.position.set(spot.x, spot.y, spot.z); g.rotation.y = Math.PI/2 - face; const size = GNOME.size*(spot.size || .95 + (i*37%10)/10*.12); g.scale.setScalar(size); boat.updateMatrixWorld(true);
+    const me = { seed: i*1.7, rise: (spot.rise || .45)/size, reach: spot.reach || .42, drink: spot.drink, flat: spot.flat, curl: spot.curl, inside }, e = new T.Euler(), p = new V3(), q = new V3(), pole = new V3();
     const pose = t => {
       const o = POSES[spot.pose](t + me.seed*3, me), tl = o.tilt;
+      // the poses are drawn for long legs: standing gnomes sit lower on theirs, seated ones have theirs straight out on the seat, lying ones keep them short
+      const upright = ['dance', 'chat', 'wave'].includes(spot.pose), seated = spot.pose === 'sit' || spot.pose === 'read', footAt = s => { const F = o.foot(s); return upright ? F : seated ? [s*.115, me.rise + .085, .50 + (F[2] - me.reach)*.4] : [F[0]*1.15, F[1] + .02, F[2]*.68]; }, toes = s => seated ? -1.15 + .10*S(t*1.3 + me.seed + s) : o.toes ? o.toes(s) : 0;
+      if (upright) o.hip[1] -= GNOME.drop; else o.hip[1] += .03;
       st.position.set(...o.hip); st.rotation.set(tl[0], tl[1], tl[2]); hd.rotation.set(...o.head); st.updateMatrix();
-      sides.forEach(({ s, a, b, f, u, l }) => {
-        const F = reach(a, b, p.set(s*.088, -.02, 0).applyMatrix4(st.matrix), q.set(...o.foot(s)), LEG[0], LEG[1], kneePole).clone();
-        f.position.copy(F); f.rotation.set(o.toes ? o.toes(s) : 0, s*.12, 0);
-        const H = q.set(...o.hand(s)), sh = p.set(s*.160, .495, 0).applyMatrix4(st.matrix), E = reach(u, l, sh, H, ARM[0], ARM[1], pole.set(s*.9, -.55, -.6));
+      sides.forEach(({ s, a, b, f, u, l, h }) => {
+        const F = reach(a, b, p.set(s*.088, -.02, 0).applyMatrix4(st.matrix), q.set(...footAt(s)), GNOME.leg[0], GNOME.leg[1], kneePole).clone();
+        f.position.copy(F); f.rotation.set(toes(s), s*.22, 0);
+        const H = q.set(...o.hand(s)); if (upright) H.y -= GNOME.drop; const sh = p.set(s*.150, .455, 0).applyMatrix4(st.matrix), E = reach(u, l, sh, H, ARM[0], ARM[1], pole.set(s*.9, -.55, -.6)); h.position.copy(l.position); h.quaternion.copy(l.quaternion);
         if (mag && s > 0) { mag.position.set(0, H.y + .045, H.z + .03); mag.rotation.x = -.95 + st.rotation.x*.3; }
         if (glass && s > 0) glass.position.copy(E).addScaledVector(v1.set(0, -1, 0).applyQuaternion(l.quaternion), .062).add(v2.set(0, -.03, .03));
       });
@@ -6493,7 +6513,7 @@ const PARTY = (() => {
     ];
   };
   const crowd = spots => { const g = new T.Group(), list = spots.map(guest); list.forEach(o => g.add(o.group)); boat.add(g); return { group: g, list }; };
-  const free = c => { if (!c) return; const keep = new Set(shared ? Object.values(shared) : []); c.group.traverse(m => { if (!m.isMesh) return; if (!keep.has(m.geometry)) m.geometry.dispose(); m.material.dispose(); }); boat.remove(c.group); };
+  const free = c => { if (!c) return; const keep = new Set([shared, pottery].flatMap(q => q ? Object.values(q) : [])); c.group.traverse(m => { if (!m.isMesh) return; if (!keep.has(m.geometry)) m.geometry.dispose(); m.material.dispose(); }); boat.remove(c.group); };
   return { outside: () => { n = 0; return crowd(outside()); }, below: () => { n = 40; return crowd(below()); }, free,
     kit: { fuse, ball, lathe, head, limbs, reach, LEG, ARM, kneePole } };          // the same building blocks, for the keelhauling crew
 })();
@@ -6616,8 +6636,8 @@ function keelhaulCrew() {
   const form = document.createElement('form'); form.className = 'cheat'; form.autocomplete = 'off';
   form.innerHTML = '<input type="text" aria-label="Cheat code" placeholder="Cheat code" maxlength="40" autocapitalize="none" spellcheck="false" enterkeyhint="go"><button type="submit">Enter</button><button type="button" hidden></button><span role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>';
   const [input, enter, end, status] = form.children;
-  const CODES = { 1844316238: 'party', 3773687980: 'keelhaul', 2635991075: 'keelhaul', 504217548: 'keelhaul' };             // the last one also as typed without a Norwegian keyboard
-  const SHOWS = { party: { end: 'End the party', hello: 'Party on: guests have come aboard', bye: 'The guests have gone home' }, keelhaul: { end: 'Let him go', hello: 'A man is being keelhauled', bye: 'He has been let go' } };
+  const CODES = { 1844316238: 'party', 3333001281: 'keelhaul', 1336686932: 'keelhaul', 4120203489: 'keelhaul' };             // the last one also as typed without a Norwegian keyboard
+  const SHOWS = { party: { end: 'End the party', hello: 'Party on: the garden gnomes have come aboard', bye: 'The gnomes have gone back to the garden' }, keelhaul: { end: 'Let him go', hello: 'A man is being keelhauled', bye: 'He has been let go' } };
   let now = null, out = null, inn = null, room = null, haul = null, t = 0, wait = 0;
 
   const redraw = () => { A.renderer.shadowMap.needsUpdate = true; A.wake(); };
