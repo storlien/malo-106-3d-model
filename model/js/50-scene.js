@@ -81,7 +81,7 @@
     aft:    { th: -Math.PI/2, ph: Math.PI/2, r: 60, tx: 0, ty: 1, tz: 0, ortho: true, span: 7.2 },
     bow:    { th: Math.PI/2, ph: Math.PI/2, r: 60, tx: 0, ty: 1, tz: 0, ortho: true, span: 7.2 },
     // close on the radar's mast mount from the starboard bow, wherever the radar is placed on the mast
-    get radar() { const p = RADAR.group.position; return { th: .95, ph: 1.5, r: 1.5, tx: p.x - .04, ty: p.y - .07, tz: 0, ortho: false, near: .05, rMin: .3 }; },
+    get radar() { const p = RADAR.group.position, f = -RADAR.group.rotation.y; return { th: .95 - f, ph: 1.5, r: 1.5, tx: boat.position.x + p.x - .04*Math.cos(f), ty: boat.position.y + p.y - .07, tz: p.z - .04*Math.sin(f), ortho: false, near: .05, rMin: .3 }; },
   };
   let needs = 5, anim = false;
   placeLogo(() => { needs = 3; });

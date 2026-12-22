@@ -209,6 +209,10 @@ const SPEC = {
         { id: 'belowUpper', name: 'Below the upper spreaders', plate: 11.27 },
         { id: 'aboveUpper', name: 'Just above the upper spreaders', plate: 11.88 },
       ],
+      // which way the mount points from the mast, degrees from dead ahead, + to starboard [M owner: ahead, slightly to a side, up to 90 either way]
+      bearings: [[-90, '90° port'], [-45, '45° port'], [-20, '20° port'], [0, 'Dead ahead'], [20, '20° stbd'], [45, '45° stbd'], [90, '90° stbd']],
+      pinGap: 0.022,      // [E] least room between the mount's new pins and the mast, for the hinged feet
+      tight: 0.10,        // [E] nearer than this to a wire is called tight
     },
     mainsail: { headBelowTop: 0.20, clewInset: 0.14, headWidth: 0.16, roach: 0.22, camber: 0.05, battens: [0.23, 0.44, 0.64, 0.83], logoV: 0.69 }, // [P] owner's photo
     // 140 % roller genoa [M owner]: LP (clew square to the luff) = 1.40 x J (forestay foot to the mast). Trim and shape are [P]

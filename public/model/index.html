@@ -322,6 +322,10 @@ const SPEC = {
         { id: 'belowUpper', name: 'Below the upper spreaders', plate: 11.27 },
         { id: 'aboveUpper', name: 'Just above the upper spreaders', plate: 11.88 },
       ],
+      // which way the mount points from the mast, degrees from dead ahead, + to starboard [M owner: ahead, slightly to a side, up to 90 either way]
+      bearings: [[-90, '90° port'], [-45, '45° port'], [-20, '20° port'], [0, 'Dead ahead'], [20, '20° stbd'], [45, '45° stbd'], [90, '90° stbd']],
+      pinGap: 0.022,      // [E] least room between the mount's new pins and the mast, for the hinged feet
+      tight: 0.10,        // [E] nearer than this to a wire is called tight
     },
     mainsail: { headBelowTop: 0.20, clewInset: 0.14, headWidth: 0.16, roach: 0.22, camber: 0.05, battens: [0.23, 0.44, 0.64, 0.83], logoV: 0.69 }, // [P] owner's photo
     // 140 % roller genoa [M owner]: LP (clew square to the luff) = 1.40 x J (forestay foot to the mast). Trim and shape are [P]
@@ -1295,6 +1299,7 @@ mat.clearCanvas = M('#b4c5c8', { roughness: .08, metalness: .1, transparent: tru
 
 /* ---------- Rig ---------- */
 const RG = SPEC.rig;
+const RIG_WIRES = [];                                     // { a, b, r, name }: standing rigging, for the radar's clearances
 const cutterEnds = () => { const C = RG.cutterStay; return { deck: [C.deckX, deckY(C.deckX, 0) + .03, 0], mast: [RG.mastX + RG.mastSize[0]/2 + .02, RG.mastTop - C.belowTop, 0] }; };
 function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return [x, deckY(x, z) + .03, z]; }
 (function rig() {
@@ -1340,28 +1345,29 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
       return t;
     });
     const cp = chainplate(mx, s), fl = chainplate(mx + .62, s), al = chainplate(mx - .62, s);
-    const wire = (a, b, r = .0042) => rod(G.rig, a, b, r, mat.wire, 6);
-    wire(top, tips[1]); wire(tips[1], tips[0]); wire(tips[0], cp);                // cap shroud
-    wire([mx, RG.spreaders[1][0] - .05, s*mW/2], tips[0]); // intermediate
-    wire([mx, RG.spreaders[0][0] - .05, s*mW/2], fl); wire([mx, RG.spreaders[0][0] - .05, s*mW/2], al);
+    const wire = (a, b, name, r = .0042) => { rod(G.rig, a, b, r, mat.wire, 6); RIG_WIRES.push({ a, b, r, name }); };
+    wire(top, tips[1], 'cap shroud'); wire(tips[1], tips[0], 'cap shroud'); wire(tips[0], cp, 'cap shroud');
+    wire([mx, RG.spreaders[1][0] - .05, s*mW/2], tips[0], 'intermediate shroud');
+    wire([mx, RG.spreaders[0][0] - .05, s*mW/2], fl, 'lower shroud'); wire([mx, RG.spreaders[0][0] - .05, s*mW/2], al, 'lower shroud');
     [cp, fl, al].forEach(p => { box(G.rig, [p[0], p[1] - .012, p[2]], [.09, .03, .035], mat.steel); rod(G.rig, p, [p[0], p[1] + .19, p[2]*(1 - .19/15)], .009, mat.steel); });
   });
 
   // forestay, with the genoa furled in its blue UV strip
   const st = RG.stem, head = [mx + .1, RG.mastTop - .02, 0], foot2 = [st[0], st[1], 0];
-  rod(G.rig, foot2, head, .005, mat.wire, 6);
+  rod(G.rig, foot2, head, .005, mat.wire, 6); RIG_WIRES.push({ a: foot2, b: head, r: RG.furlerR, name: 'furled genoa' });
   const dir = new V3(head[0] - st[0], head[1] - st[1], 0), at = f => [st[0] + dir.x*f, st[1] + dir.y*f, 0];
   G.furledGenoa = rod(G.rig, at(.022), at(.965), RG.furlerR, M(RG.genoa.uvPrint, { roughness: .8, envMapIntensity: .55 }), 14, RG.furlerR*.42);   // same blue as the UV strip on the open sail
   rod(G.rig, at(0), at(.022), .05, mat.steel, 18);
   rod(G.rig, at(.965), at(.982), .02, mat.steel);
   { // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
     const ct = cutterEnds(), a = ct.deck, b = ct.mast, l = Math.hypot(b[0] - a[0], b[1] - a[1]), on = d => [a[0] + (b[0] - a[0])*d/l, a[1] + (b[1] - a[1])*d/l, 0];
-    rod(G.rig, on(.04), b, .0042, mat.wire, 6); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
+    rod(G.rig, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
     box(G.rig, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.rig, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
     box(G.rig, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
   }
   box(G.rig, [(mx + RG.backstayTop[0])/2, RG.backstayTop[1], 0], [mx - RG.backstayTop[0] + .06, .03, .05], mat.alu);   // masthead crane
   rod(G.rig, [RG.backstayTop[0], RG.backstayTop[1], 0], [RG.backstay[0], RG.backstay[1], 0], .0045, mat.wire, 6);        // backstay
+  RIG_WIRES.push({ a: [RG.backstayTop[0], RG.backstayTop[1], 0], b: [RG.backstay[0], RG.backstay[1], 0], r: .0045, name: 'backstay' });
   box(G.rig, [RG.backstay[0], RG.backstay[1] - .02, 0], [.05, .05, .03], mat.steel);
 
   // boom
@@ -1480,31 +1486,48 @@ const RADAR = (() => {
     });
   }
 
-  // hinged feet riveted flat to the mast right where each hinge pin meets it: the kite's straight edge lies under the pin, its point aft,
-  // and the hinge knuckle stands off the foot to the pin
-  const yPad = m.foot.height/2, padW = m.foot.width, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX + px - mx;
-  let tBest = 0, dBest = Infinity;                                                       // nearest point of the mast's elliptic section to the pin
-  for (let i = 0; i <= 2000; i++) { const t = i/2000*Math.PI, d = Math.hypot(a0*Math.cos(t) - d0, b0*Math.sin(t) - ph); if (d < dBest) { dBest = d; tBest = t; } }
-  const sx = a0*Math.cos(tBest) - (pinX + px - mx), sz = b0*Math.sin(tBest);             // surface point, in the mount's frame (x from the pins), starboard side
-  const nrm = new V3(Math.cos(tBest)/a0, 0, Math.sin(tBest)/b0).normalize(), aft = new V3(-a0*Math.sin(tBest), 0, b0*Math.cos(tBest)).normalize().negate();
+  // Where the mount goes for a bearing from dead ahead: square on the mast's oval section, the radome 'mastGap' off it, and further out
+  // where the flatter side of the mast would leave no room for the pins. Plan coordinates [forward, starboard] from the mast's centre.
+  const a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, yPad = m.foot.height/2, padW = m.foot.width;
+  const nearest = (px2, pz2) => {                          // nearest point of the mast's oval to a point outside it, and the way out there
+    let tb = 0, db = Infinity; for (let i = 0; i < 3600; i++) { const t = i/3600*Math.PI*2, d = Math.hypot(a0*Math.cos(t) - px2, b0*Math.sin(t) - pz2); if (d < db) { db = d; tb = t; } }
+    const n = [Math.cos(tb)/a0, Math.sin(tb)/b0], l = Math.hypot(...n); return { p: [a0*Math.cos(tb), b0*Math.sin(tb)], n: [n[0]/l, n[1]/l], d: (px2/a0)**2 + (pz2/b0)**2 > 1 ? db : -db };
+  };
+  const seat = deg => {
+    const f = deg*Math.PI/180, n = [Math.cos(f), Math.sin(f)], t = [-n[1], n[0]], l = Math.hypot(a0*n[0], b0*n[1]), S = [a0*a0*n[0]/l, b0*b0*n[1]/l];
+    const pinOut = q.mastGap + q.diameter/2 - cx0, at = (o, w) => [S[0] + n[0]*o + t[0]*w, S[1] + n[1]*o + t[1]*w];
+    let e = 0; while (e < .15 && Math.min(...[1, -1].map(k => nearest(...at(pinOut + px + e, k*ph)).d)) < RG.radarBeam.pinGap) e += .001;
+    const pin = at(pinOut + e, 0), dome = at(pinOut + e + cx0, 0);
+    return { f, pin, gap: q.mastGap + e, x: mx + dome[0], z: dome[1] };
+  };
+  // hinged feet riveted flat to the mast right where each hinge pin meets it: the kite's straight edge lies under the pin, its point away
+  // from the radome, and the hinge knuckle stands off the foot to the pin. They sit differently for every bearing, so they are made anew.
   const e0 = -padW/2, dia = new T.Shape(); dia.moveTo(e0, -yPad + .007); dia.lineTo(e0, yPad - .007); dia.quadraticCurveTo(e0, yPad, e0 + .007, yPad - .003); dia.lineTo(padW/2 - .003, .005); dia.quadraticCurveTo(padW/2, 0, padW/2 - .003, -.005); dia.lineTo(e0 + .007, -yPad + .003); dia.quadraticCurveTo(e0, -yPad, e0, -yPad + .007); dia.closePath();
   const padGeo = new T.ExtrudeGeometry(dia, { depth: .005, bevelEnabled: true, bevelSize: .0015, bevelThickness: .0015, bevelSegments: 1, curveSegments: 6 });
-  [1, -1].forEach(s => {
-    const S = w => new V3(w.x, w.y, s*w.z), u = S(aft), n = S(nrm), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v); if (wN.dot(n) < 0) wN.negate();
-    const basis = new T.Matrix4().makeBasis(u, v, wN);
-    [0, -m.armDrop].forEach(y => {
-      const surf = new V3(px + sx, y, s*sz), mid = surf.clone().addScaledVector(u, padW/2 - .009), pin = new V3(px, y, s*ph);
-      const pad = put(g, padGeo, cast); pad.quaternion.setFromRotationMatrix(basis); pad.position.copy(mid).addScaledVector(n, .0015);
-      [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const q = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(g, q.clone().addScaledVector(n, .0095).toArray(), q.clone().addScaledVector(n, .007).toArray(), .0035, mat.steel, 10); });
-      const off = pin.clone().sub(surf), L = Math.max(.002, off.dot(n) - .007);              // web from the foot's face out to the hinge knuckle
-      if (L > .002) { const web = put(g, new T.BoxGeometry(.016, .022, L), cast); web.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, n)); web.position.copy(pin).addScaledVector(n, -L/2 - .006); web.position.y = AD ? y - AD.stack*AD.thick/2 - .0125 : y; }
-      [-.019, .019].forEach(k => { const lobe = put(g, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
-      const barrel = put(g, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, AD ? y - AD.stack*AD.thick/2 - .0125 : y, s*ph);   // the foot's hinge, under the plates
-      if (!AD) { const hpin = put(g, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
+  const feet = new T.Group(); g.add(feet);
+  function turn(deg) {
+    const st = seat(deg), c = Math.cos(st.f), s0 = Math.sin(st.f), toLocal = ([x, z]) => [x*c + z*s0, -x*s0 + z*c];     // plan vector into the mount's frame
+    g.position.x = mx + st.pin[0]; g.position.z = st.pin[1]; g.rotation.y = -st.f;
+    feet.children.forEach(o => { if (o.geometry !== padGeo) o.geometry.dispose(); }); feet.clear();
+    [1, -1].forEach(s => {
+      const pw = [st.pin[0] + px*c - s*ph*s0, st.pin[1] + px*s0 + s*ph*c], N = nearest(...pw), sl = toLocal([N.p[0] - st.pin[0], N.p[1] - st.pin[1]]), nl = toLocal(N.n);
+      const n = new V3(nl[0], 0, nl[1]), u = new V3(-nl[1], 0, nl[0]), v = new V3(0, 1, 0); if (u.x > 0) u.negate();
+      const wN = new V3().crossVectors(u, v); if (wN.dot(n) < 0) wN.negate(); const basis = new T.Matrix4().makeBasis(u, v, wN);
+      [0, -m.armDrop].forEach(y => {
+        const surf = new V3(sl[0], y, sl[1]), mid = surf.clone().addScaledVector(u, padW/2 - .009), pin = new V3(px, y, s*ph);
+        const pad = put(feet, padGeo, cast); pad.quaternion.setFromRotationMatrix(basis); pad.position.copy(mid).addScaledVector(n, .0015);
+        [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const r = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(feet, r.clone().addScaledVector(n, .0095).toArray(), r.clone().addScaledVector(n, .007).toArray(), .0035, mat.steel, 10); });
+        const L = Math.max(.002, pin.clone().sub(surf).dot(n) - .007), yk = AD ? y - AD.stack*AD.thick/2 - .0125 : y;              // web from the foot's face out to the hinge knuckle
+        if (L > .002) { const web = put(feet, new T.BoxGeometry(.016, .022, L), cast); web.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, n)); web.position.copy(pin).addScaledVector(n, -L/2 - .006); web.position.y = yk; }
+        [-.019, .019].forEach(k => { const lobe = put(feet, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
+        const barrel = put(feet, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, yk, s*ph);           // the foot's hinge, under the plates
+        if (!AD) { const hpin = put(feet, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
+      });
     });
-  });
+  }
+  turn(0);
   const bottom = y0, mountBottom = y0 - m.armDrop - yPad;
-  return { group: g, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.adapter ? `${m.name} with the ${m.adapter.name}` : m.name, kg: q.kg, diameter: q.diameter, height: q.height };
+  return { group: g, seat, turn, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.adapter ? `${m.name} with the ${m.adapter.name}` : m.name, kg: q.kg, diameter: q.diameter, height: q.height };
 })();
 
 /* ---------- Guard rails ---------- */
@@ -2997,22 +3020,23 @@ function stressLegend(mode) {
 /* Radar beam, from the Lowrance Broadband 3G installation guide: the vertical beam reaches 25° above and below
    horizontal, and half the power lies within 12.5° of horizontal (-3 dB width 25°); horizontal beam width 5.2°.
    Shown as two translucent cones around the radome, shaded where the mast and spreaders stand in the beam,
-   with the rings where the beam edges reach the water. The radar can be tried at several heights on the mast. */
+   with the rings where the beam edges reach the water. The radar can be tried at several heights on the mast, and with
+   its mount turned from dead ahead to either side. */
 const RB = SPEC.rig.radarBeam;
 G.radarBeam = new T.Group(); G.radarBeam.visible = false; boat.add(G.radarBeam);
-const radarState = { pos: RB.positions.find(p => p.current).id };
+const radarState = { pos: RB.positions.find(p => p.current).id, az: 0 };      // az: which way the mount points, degrees from ahead, + to starboard
 
-/* Radome centre in the boat frame, for a mount position. */
-function radarCentre(pos) {
-  const p = RB.positions.find(q => q.id === pos), y0 = p.plate ?? RADAR.y0;
-  return { x: RADAR.domeX, y: y0 + SPEC.rig.radar.height*.5, plate: y0 };
+/* Radome centre in the boat frame, for a mount height and bearing. */
+function radarCentre(pos, az = radarState.az) {
+  const s = RADAR.seat(az), p = RB.positions.find(q => q.id === pos), y0 = p.plate ?? RADAR.y0;
+  return { x: s.x, z: s.z, gap: s.gap, y: y0 + SPEC.rig.radar.height*.5, plate: y0 };
 }
-function placeRadar(pos) { RADAR.group.position.y = radarCentre(pos).plate; }
+function placeRadar(pos, az) { RADAR.group.position.y = radarCentre(pos, az).plate; RADAR.turn(az); }
 
 /* Share of beam power blocked by the rig, by azimuth and elevation, by casting rays from the antenna. */
 function radarShadow(c) {
   boat.updateMatrixWorld(true);
-  const near = [], centre = new V3(c.x, c.y, 0).applyMatrix4(boat.matrixWorld), box = new T.Box3(), skip = new Set();
+  const near = [], centre = new V3(c.x, c.y, c.z).applyMatrix4(boat.matrixWorld), box = new T.Box3(), skip = new Set();
   RADAR.group.traverse(m => skip.add(m));
   [G.mainsail, G.genoa].forEach(g => g && g.traverse(m => skip.add(m)));
   G.rig.traverse(m => { if (!m.isMesh || skip.has(m) || !m.visible) return; box.setFromObject(m); if (box.distanceToPoint(centre) < RB.shadowReach) near.push(m); });
@@ -3044,9 +3068,13 @@ function shadowSectors(sh) {
   return out;
 }
 
+/* Shadows only depend on where the radar stands, so each place is traced once. */
+const shadowMemo = new Map();
+const shadowAt = (pos, az) => { const k = `${pos} ${az}`; if (!shadowMemo.has(k)) shadowMemo.set(k, radarShadow(radarCentre(pos, az))); return shadowMemo.get(k); };
+
 function buildRadarBeam() {
   disposeTree(G.radarBeam); G.radarBeam.clear();
-  const c = radarCentre(radarState.pos), hw = c.y - SPEC.hull.floatSink, sh = radarShadow(c), R = RB.drawRadius;
+  const c = radarCentre(radarState.pos), hw = c.y - SPEC.hull.floatSink, sh = shadowAt(radarState.pos, radarState.az), R = RB.drawRadius;
   // all round: sheets at ±12.5° (green) and ±25° (yellow); a sector is left open wherever the rig blocks
   // any part of that band in that direction, so the blocked regions show as gaps
   const water = SPEC.hull.floatSink + .02, r0 = SPEC.rig.radar.diameter/2, na = sh.az;
@@ -3054,7 +3082,7 @@ function buildRadarBeam() {
   const blockedIn = (i, d0, d1) => { for (let j = elIdx(d0); j <= elIdx(d1); j++) if (sh.hit[i*sh.el + j]) return true; return false; };
   const sheet = (deg, d0, d1, colour, opacity) => {
     const e = deg*Math.PI/180, len = e < 0 ? Math.min(R, (c.y - water)/Math.sin(-e)) : RB.upRadius, nr = 20, pos = [], idx = [];
-    const P = (a, r) => [c.x + r*Math.cos(e)*Math.cos(a), Math.max(water, c.y + r*Math.sin(e)), r*Math.cos(e)*Math.sin(a)];
+    const P = (a, r) => [c.x + r*Math.cos(e)*Math.cos(a), Math.max(water, c.y + r*Math.sin(e)), c.z + r*Math.cos(e)*Math.sin(a)];
     for (let i = 0; i < na; i++) {
       if (blockedIn(i, d0, d1)) continue;
       const a0 = i/na*Math.PI*2, a1 = (i + 1)/na*Math.PI*2;
@@ -3070,7 +3098,7 @@ function buildRadarBeam() {
   sheet(RB.full, RB.main, RB.full, RB.fullColour, .16); sheet(-RB.full, -RB.full, -RB.main, RB.fullColour, .16);
   // rings on the water where the beam edges reach it
   const ring = (r, colour) => {
-    const pts = []; for (let i = 0; i <= 128; i++) { const a = i/128*Math.PI*2; pts.push(new V3(c.x + r*Math.cos(a), SPEC.hull.floatSink + .03, r*Math.sin(a))); }   // on the water surface, in the boat's frame
+    const pts = []; for (let i = 0; i <= 128; i++) { const a = i/128*Math.PI*2; pts.push(new V3(c.x + r*Math.cos(a), SPEC.hull.floatSink + .03, c.z + r*Math.sin(a))); }   // on the water surface, in the boat's frame
     const l = new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: colour })); G.radarBeam.add(l);
   };
   const rFull = hw/Math.tan(RB.full*Math.PI/180), rMain = hw/Math.tan(RB.main*Math.PI/180);
@@ -3089,41 +3117,66 @@ function buildRadarBeam() {
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'radarPanel'; panel.open = true; panel.hidden = true;
   panel.innerHTML = `<summary>Radar beam <span id="radarCurrent"></span></summary><div class="arch-body">
     <fieldset class="pick" id="radarPick" style="grid-template-columns:1fr"><legend>Radar height on the mast</legend></fieldset>
+    <fieldset class="seg"><legend>Side of the mast the radar is mounted on</legend><div id="radarAz" class="chips"></div></fieldset>
     <div class="radar-key"><span><i style="background:${RB.fullColour}"></i>Full beam ±${RB.full}°</span><span><i style="background:${RB.mainColour}"></i>Half power ±${RB.main}°</span><span>Gaps: blocked by the rig</span></div>
     <div class="sea-run"><button id="tackPlay">Play a tack</button></div>
-    <div class="stats" id="radarStats"></div><div class="stats" id="tackStats"></div>
-    <p class="fine">Beam from the Lowrance Broadband 3G installation guide. Shadows are found by tracing the beam past the mast, spreaders and rigging. Ranges use the standard radar horizon, 2.21 × √height in nautical miles.</p></div>`;
+    <div class="stats" id="azStats"></div><div class="stats" id="radarStats"></div><div class="stats" id="tackStats"></div>
+    <p class="fine">Beam from the Lowrance Broadband 3G installation guide. Shadows are found by tracing the beam past the mast, spreaders and rigging, with the sails down. The mount stands square on the oval mast in every direction; the radar turns with it, so its heading has to be corrected by the same angle in the display's settings. Ranges use the standard radar horizon, 2.21 × √height in nautical miles.</p></div>`;
   document.body.append(panel);
   RB.positions.forEach(p => {
     const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'radarPos'; i.value = p.id;
     i.addEventListener('change', () => { radarState.pos = p.id; update(); }); l.append(i, document.createTextNode(p.name)); panel.querySelector('#radarPick').append(l);
   });
+  RB.bearings.forEach(([v, name]) => {
+    const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'radarAz'; i.value = v;
+    i.addEventListener('change', () => { radarState.az = v; update(); if (document.querySelector('[data-view="radar"]')?.getAttribute('aria-pressed') === 'true') A.setView('radar'); }); l.append(i, document.createTextNode(name)); panel.querySelector('#radarAz').append(l);
+  });
   const f1 = v => v.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), f0 = v => Math.round(v).toLocaleString('en-GB');
   const side = (a, b) => { const m = ((a + b)/2)%360; return m < 22.5 || m > 337.5 ? 'ahead' : m < 157.5 ? (m < 67.5 ? 'starboard bow' : m < 112.5 ? 'starboard beam' : 'starboard quarter') : m < 202.5 ? 'astern' : m < 247.5 ? 'port quarter' : m < 292.5 ? 'port beam' : 'port bow'; };
   const tackTable = () => {
-    const pc = v => `${f0(v*100)} %`, rows = RB.positions.map(p => {
+    const rows = RB.positions.map(p => {
       const r = tackReport(radarCentre(p.id)), me = p.id === radarState.pos ? ' style="font-weight:700"' : '';
-      return `<tr${me}><td>${p.name.replace(' (now)', ', now')}</td><td>${r.touches ? `${f1(r.speed)} m/s` : '—'}</td><td>${r.touches ? `${f0(r.wrapDeg)}°` : '—'}</td><td>${r.touches ? `${f0(r.partMin*100)}–${f0(r.partMax*100)} %${r.leech ? ', leech' : ''}` : 'Clear'}</td><td>${r.touches ? pc(r.share) : '—'}</td></tr>`;
+      return `<tr${me}><td>${p.name.replace(' (now)', ', now')}</td><td>${r.touches ? `${f1(r.speed)} m/s` : '—'}</td><td>${r.touches ? `${f0(r.wrapDeg)}°` : '—'}</td><td>${r.touches ? `${f0(r.partMin*100)}–${f0(r.partMax*100)} %${r.leech ? ', leech' : ''}` : 'Clear'}</td><td>${r.touches ? `${f0(r.share*100)} %` : '—'}</td></tr>`;
     }).join('');
     panel.querySelector('#tackStats').innerHTML = `<h2>Genoa against the radome in a tack</h2>
       <table class="tack-table"><thead><tr><th>Radar height</th><th>Cloth speed</th><th>Bend</th><th>Part of sail, from luff</th><th>Time touching</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="fine">A ${TK.time}-second tack with the ${Math.round(RG.genoa.overlap*100)} % genoa. Lower cloth speed and less bend are gentler; the leech, with its UV strip and leech line, is the roughest part to drag across.</p>`;
   };
+  const cm = d => d <= 0 ? 'touches' : d < 1 ? `${f0(d*100)} cm` : `${f1(d)} m`, bad = (t, on) => on ? `<b style="color:#a4331f">${t}</b>` : t;
+  const mainsail = (c, az) => az && c.main < 90 ? `to ${f0(c.main)}°` : 'Clear';
+  let azRun = 0;
+  // the seven directions side by side, at the chosen height; the shadows are traced one by one so the page stays responsive
+  function azTable() {
+    const run = ++azRun, box = panel.querySelector('#azStats'), pos = radarState.pos;
+    box.innerHTML = `<h2>The directions compared, at this height</h2>
+      <table class="tack-table"><thead><tr><th>Radar</th><th>Blind sector</th><th>Nearest wire</th><th>Genoa in a tack</th><th>Mainsail out</th></tr></thead><tbody>${RB.bearings.map(([v, name]) => {
+        const c = radarCentre(pos, v), k = radarClearance(c), t = tackReport(c);
+        return `<tr${v === radarState.az ? ' style="font-weight:700"' : ''}><td>${name}</td><td data-az="${v}">…</td><td>${bad(`${cm(k.wire.d)}, ${k.wire.name}`, k.wire.d < RB.tight)}</td><td>${t.touches ? `rubs, ${f0(t.wrapDeg)}° bend` : 'Clear'}</td><td>${mainsail(k, v)}</td></tr>`; }).join('')}</tbody></table>
+      <p class="fine">Blind sector: the widest one, in degrees clockwise from the bow (90° is starboard, 180° astern, 270° port). Mainsail out: how far the sail can be let out on the radar's side before it lies against the radome.</p>`;
+    const next = i => {
+      if (run !== azRun || i >= RB.bearings.length || panel.hidden) return;
+      const v = RB.bearings[i][0], s = shadowSectors(shadowAt(pos, v)).sort((a, b) => b.width*b.worst - a.width*a.worst)[0];
+      box.querySelector(`[data-az="${v}"]`).textContent = s ? `${f0(s.from)}–${f0(s.to)}°` : 'None';
+      setTimeout(next, 0, i + 1);
+    };
+    next(0);
+  }
   function update() {
-    placeRadar(radarState.pos);
+    placeRadar(radarState.pos, radarState.az);
     if (tackAnim.playing) tackAnim.start(radarCentre(radarState.pos));
     const r = buildRadarBeam(), hz = t => 2.21*(Math.sqrt(r.hw) + Math.sqrt(t)), row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
     panel.querySelector('#radarCurrent').textContent = `${f1(r.hw)} m above water`;
-    panel.querySelector(`input[value="${radarState.pos}"]`).checked = true;
+    panel.querySelector(`#radarPick input[value="${radarState.pos}"]`).checked = true; panel.querySelector(`#radarAz input[value="${radarState.az}"]`).checked = true;
     const sec = r.sectors.map(s => row(`${side(s.from, s.to)[0].toUpperCase() + side(s.from, s.to).slice(1)}, ${f0(s.from)}–${f0(s.to)}°`, `${f0(s.width)}° wide, ${f0(s.worst*100)} % lost`)).join('');
-    const lost = r.sh.loss.reduce((a, v) => a + v, 0)/r.sh.az;
+    const k = radarClearance(r.c), lost = r.sh.loss.reduce((a, v) => a + v, 0)/r.sh.az;
     panel.querySelector('#radarStats').innerHTML = `<h2>Range to the horizon</h2><dl>
       ${row('Sea-level target', `${f1(hz(0))} nm`)}${row('Small boat, 3 m high', `${f1(hz(3))} nm`)}${row('Ship, 15 m high', `${f1(hz(15))} nm`)}</dl>
       <h2>Close to the boat</h2><dl>
       ${row('Full beam reaches the water at', `${f0(r.rFull)} m`)}${row('Half-power beam reaches the water at', `${f0(r.rMain)} m`)}
       ${row('Shortest range of the radar, from datasheet', `${f0(RB.minRange)} m`)}</dl>
+      <h2>Room around the radome</h2><dl>${row('Nearest wire', `${cm(k.wire.d)}, ${k.wire.name}`, k.wire.d <= 0 ? 'hit' : k.wire.d < RB.tight ? 'warn' : '')}${row('Mast', cm(r.c.gap))}${row('Genoa sheeted to starboard', cm(k.genoa.stbd), k.genoa.stbd <= 0 ? 'hit' : '')}${row('Genoa sheeted to port', cm(k.genoa.port), k.genoa.port <= 0 ? 'hit' : '')}${row(`Mainsail out${radarState.az ? ` to ${radarState.az > 0 ? 'starboard' : 'port'}` : ''}`, mainsail(k, radarState.az))}</dl>
       <h2>Shadows from the rig</h2><dl>${row('Beam power lost all round', `${f1(lost*100)} %`)}${sec || row('Shadow sectors', 'None')}</dl>`;
-    tackTable(); A.renderer.shadowMap.needsUpdate = true; A.wake();
+    tackTable(); azTable(); A.renderer.shadowMap.needsUpdate = true; A.wake();
   }
   panel.querySelector('#tackPlay').addEventListener('click', e => {
     if (tackAnim.playing) { tackAnim.stop(); e.target.textContent = 'Play a tack'; } else { tackAnim.start(radarCentre(radarState.pos)); e.target.textContent = 'Stop the tack'; }
@@ -3135,7 +3188,7 @@ function buildRadarBeam() {
     A = window.alizee; G.radarBeam.visible = on; panel.hidden = !on;
     if (!hooked) { A.hooks.push(dt => tackAnim.tick(dt)); hooked = true; }
     if (!on && tackAnim.playing) { tackAnim.stop(); panel.querySelector('#tackPlay').textContent = 'Play a tack'; }
-    if (on) update(); else { placeRadar(RB.positions.find(p => p.current).id); disposeTree(G.radarBeam); G.radarBeam.clear(); }   // nothing of the beam stays in memory
+    if (on) update(); else { placeRadar(RB.positions.find(p => p.current).id, 0); disposeTree(G.radarBeam); G.radarBeam.clear(); }   // nothing of the beam stays in memory
   };
 })();
 
@@ -3154,31 +3207,37 @@ const tackSlices = () => tackSlicesMemo || (tackSlicesMemo = (() => {
   });
 })());
 
-/* Obstacles in plan at height y: circles [x, radius, name]. */
+/* Obstacles in plan at height y: circles [x, radius, name, z]. */
 function tackObstacles(y, radar) {
   const out = [];
-  if (y >= radar.plate && y <= radar.plate + SPEC.rig.radar.height) out.push([RADAR.domeX, SPEC.rig.radar.diameter/2, 'radar']);
-  if (y < RG.mastTop) out.push([RG.mastX, RG.mastSize[0]/2, 'mast']);
+  if (y >= radar.plate && y <= radar.plate + SPEC.rig.radar.height) out.push([radar.x, SPEC.rig.radar.diameter/2, 'radar', radar.z]);
+  if (y < RG.mastTop) out.push([RG.mastX, RG.mastSize[0]/2, 'mast', 0]);
   return out;
 }
 
 /* Path of one slice of cloth in plan, from the luff at angle theta (+ = starboard), wrapping round obstacles.
    Returns points [x, z, s] along the cloth and any contacts { name, wrap (rad), at (m from the luff) }. */
-function clothPath(P, c, theta, y, radar, side) {
-  const pts = [[P[0], 0, 0]], contacts = [], obs = tackObstacles(y, radar).sort((a, b) => b[0] - a[0]);
+function clothPath(P, c, theta, y, radar) {
+  const pts = [[P[0], 0, 0]], contacts = [], obs = tackObstacles(y, radar);
+  // mast and radome are joined by the mount, so the cloth passes them as one body: on its starboard side until the sail has swung past its middle
+  const edge = obs.flatMap(([cx, r, , cz]) => { const D = Math.hypot(P[0] - cx, cz), m = Math.atan2(cz, P[0] - cx), w = Math.asin(Math.min(1, r/D)); return [m - w, m + w]; });
+  const side = !obs.length || theta >= (Math.min(...edge) + Math.max(...edge))/2 ? 1 : -1;
   let x = P[0], z = 0, s = 0, h = Math.PI - theta;                                // heading angle in the (x, z) plane; π = straight aft
   const step = (len, hh) => { const L = Math.min(len, c - s); x += Math.cos(hh)*L; z += Math.sin(hh)*L; s += L; pts.push([x, z, s]); };
-  obs.forEach(([cx, r, name]) => {
-    if (s >= c) return;
-    const wx = cx - x, wz = -z, D = Math.hypot(wx, wz); if (D <= r + 1e-3) return;
-    const along = wx*Math.cos(h) + wz*Math.sin(h), off = wx*Math.sin(h) - wz*Math.cos(h);
-    if (along <= 0 || Math.abs(off) >= r) return;                                  // the straight cloth misses it
-    const psi = Math.atan2(wz, wx); let ht = psi - side*Math.asin(r/D); while (ht - h > Math.PI) ht -= 2*Math.PI; while (h - ht > Math.PI) ht += 2*Math.PI;
-    const wrap = Math.abs(ht - h);
-    step(Math.sqrt(D*D - r*r), ht);
+  while (obs.length && s < c) {
+    let best = null;                                                               // the one that turns the cloth most from its straight line comes first
+    obs.forEach(([cx, r, name, cz], i) => {
+      const wx = cx - x, wz = cz - z, D = Math.hypot(wx, wz); if (D <= r + 1e-3) return;
+      if (wx*Math.cos(h) + wz*Math.sin(h) <= 0 || side*(wx*Math.sin(h) - wz*Math.cos(h)) <= -r) return;   // behind, or the straight cloth passes clear of it
+      let ht = Math.atan2(wz, wx) - side*Math.asin(r/D); while (ht - h > Math.PI) ht -= 2*Math.PI; while (h - ht > Math.PI) ht += 2*Math.PI;
+      if (!best || Math.abs(ht - h) > best.wrap) best = { i, r, name, D, ht, wrap: Math.abs(ht - h) };
+    });
+    if (!best) break;
+    obs.splice(best.i, 1); const { r, name, D, ht, wrap } = best;
+    step(Math.sqrt(D*D - r*r), ht); if (s >= c) break;
     contacts.push({ name, wrap, at: s });
     const k = Math.max(2, Math.ceil(wrap/.12)); for (let i = 1; i <= k; i++) step(r*wrap/k, ht + (h - ht)*i/k);
-  });
+  }
   if (s < c) step(c - s, h);
   return { pts, contacts };
 }
@@ -3190,11 +3249,11 @@ function tackReport(radar) {
     const yC = sl.P[1] + (sl.Q[1] - sl.P[1])*.5;
     if (yC < radar.plate - .6 || yC > radar.plate + .9) return;
     for (let i = 0; i <= steps; i++) {
-      const f = i/steps, th = sl.theta0*Math.cos(Math.PI*f), w = sl.theta0*Math.PI/T0*Math.sin(Math.PI*f), side = th >= 0 ? 1 : -1;
-      const yAt = s => lerp(sl.P[1], sl.Q[1], s/sl.c), path = clothPath(sl.P, sl.c, th, sl.P[1], radar, side);
+      const f = i/steps, th = sl.theta0*Math.cos(Math.PI*f), w = sl.theta0*Math.PI/T0*Math.sin(Math.PI*f);
+      const yAt = s => lerp(sl.P[1], sl.Q[1], s/sl.c);
       // re-test against the radome with the cloth's height where it would reach it
-      const dR = sl.P[0] - RADAR.domeX, yR = yAt(dR);
-      const p2 = clothPath(sl.P, sl.c, th, yR, radar, side), hit = p2.contacts.find(q => q.name === 'radar');
+      const dR = sl.P[0] - radar.x, yR = yAt(dR);
+      const p2 = clothPath(sl.P, sl.c, th, yR, radar), hit = p2.contacts.find(q => q.name === 'radar');
       total++;
       if (!hit) continue;
       touch++; speed = Math.max(speed, w*hit.at); wrap = Math.max(wrap, hit.wrap);
@@ -3203,6 +3262,17 @@ function tackReport(radar) {
     }
   });
   return { touches: touch > 0, share: total ? touch/total : 0, speed, wrapDeg: wrap*180/Math.PI, partMin, partMax, leech };
+}
+
+/* What stands near the radome: the nearest wire, the sheeted genoa on each side, and how far the mainsail can be let out on the radome's side
+   before it lies against it (90 or more: it never does). Distances in metres from the radome's skin; 0 = they touch. */
+function radarClearance(c) {
+  const R = SPEC.rig.radar, r = R.diameter/2, off = p => Math.hypot(Math.max(0, Math.hypot(p[0] - c.x, p[2] - c.z) - r), Math.max(0, c.plate - p[1], p[1] - c.plate - R.height));
+  let wire = { d: Infinity };
+  RIG_WIRES.forEach(w => { const n = Math.ceil(Math.hypot(...w.a.map((v, i) => v - w.b[i]))/.01); for (let i = 0; i <= n; i++) { const d = Math.max(0, off(w.a.map((v, j) => lerp(v, w.b[j], i/n))) - w.r); if (d < wire.d) wire = { d, name: w.name }; } });
+  const genoa = [1, -1].map(s => { let d = Infinity; for (let j = 0; j <= 240; j++) { const v = j/240; if (Math.abs(GENOA.pt(.5, v)[1] - c.y) > 2.5) continue; for (let i = 0; i <= 120; i++) { const p = GENOA.pt(i/120, v); d = Math.min(d, off([p[0], p[1], s*p[2]])); } } return d; });
+  const dx = c.x - (RG.mastX - RG.mastSize[0]/2), D = Math.hypot(dx, c.z), main = (Math.acos(-dx/D) - Math.asin(Math.min(1, r/D)))*180/Math.PI;
+  return { wire, genoa: { stbd: genoa[0], port: genoa[1] }, main };
 }
 
 /* ---------- Animation ---------- */
@@ -3217,9 +3287,9 @@ const tackAnim = (() => {
   const frame = () => {
     const ph = (t % (2*TK.time + 2*TK.pause))/TK.time, q0 = clamp(ph, 0, 1), q1 = clamp(ph - 1 - TK.pause/TK.time, 0, 1), back = ph > 1 + TK.pause/TK.time;   // over, pause, and back
     tackSlices().forEach((sl, j) => {
-      const th = back ? -sl.theta0*Math.cos(Math.PI*q1) : sl.theta0*Math.cos(Math.PI*q0), side = th >= 0 ? 1 : -1;
-      const dR = sl.P[0] - RADAR.domeX, yR = lerp(sl.P[1], sl.Q[1], clamp(dR/sl.c, 0, 1));
-      const path = clothPath(sl.P, sl.c, th, yR, radar, side).pts;
+      const th = back ? -sl.theta0*Math.cos(Math.PI*q1) : sl.theta0*Math.cos(Math.PI*q0);
+      const dR = sl.P[0] - radar.x, yR = lerp(sl.P[1], sl.Q[1], clamp(dR/sl.c, 0, 1));
+      const path = clothPath(sl.P, sl.c, th, yR, radar).pts;
       for (let i = 0; i <= nu; i++) {
         const s = sl.c*i/nu; let k = 1; while (k < path.length - 1 && path[k][2] < s) k++;
         const a = path[k - 1], b = path[k], q = b[2] > a[2] ? (s - a[2])/(b[2] - a[2]) : 0, o = (j*(nu + 1) + i)*3;
@@ -3319,7 +3389,7 @@ const tackAnim = (() => {
     aft:    { th: -Math.PI/2, ph: Math.PI/2, r: 60, tx: 0, ty: 1, tz: 0, ortho: true, span: 7.2 },
     bow:    { th: Math.PI/2, ph: Math.PI/2, r: 60, tx: 0, ty: 1, tz: 0, ortho: true, span: 7.2 },
     // close on the radar's mast mount from the starboard bow, wherever the radar is placed on the mast
-    get radar() { const p = RADAR.group.position; return { th: .95, ph: 1.5, r: 1.5, tx: p.x - .04, ty: p.y - .07, tz: 0, ortho: false, near: .05, rMin: .3 }; },
+    get radar() { const p = RADAR.group.position, f = -RADAR.group.rotation.y; return { th: .95 - f, ph: 1.5, r: 1.5, tx: boat.position.x + p.x - .04*Math.cos(f), ty: boat.position.y + p.y - .07, tz: p.z - .04*Math.sin(f), ortho: false, near: .05, rMin: .3 }; },
   };
   let needs = 5, anim = false;
   placeLogo(() => { needs = 3; });

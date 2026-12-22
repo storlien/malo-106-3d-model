@@ -82,6 +82,7 @@ mat.clearCanvas = M('#b4c5c8', { roughness: .08, metalness: .1, transparent: tru
 
 /* ---------- Rig ---------- */
 const RG = SPEC.rig;
+const RIG_WIRES = [];                                     // { a, b, r, name }: standing rigging, for the radar's clearances
 const cutterEnds = () => { const C = RG.cutterStay; return { deck: [C.deckX, deckY(C.deckX, 0) + .03, 0], mast: [RG.mastX + RG.mastSize[0]/2 + .02, RG.mastTop - C.belowTop, 0] }; };
 function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return [x, deckY(x, z) + .03, z]; }
 (function rig() {
@@ -127,28 +128,29 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
       return t;
     });
     const cp = chainplate(mx, s), fl = chainplate(mx + .62, s), al = chainplate(mx - .62, s);
-    const wire = (a, b, r = .0042) => rod(G.rig, a, b, r, mat.wire, 6);
-    wire(top, tips[1]); wire(tips[1], tips[0]); wire(tips[0], cp);                // cap shroud
-    wire([mx, RG.spreaders[1][0] - .05, s*mW/2], tips[0]); // intermediate
-    wire([mx, RG.spreaders[0][0] - .05, s*mW/2], fl); wire([mx, RG.spreaders[0][0] - .05, s*mW/2], al);
+    const wire = (a, b, name, r = .0042) => { rod(G.rig, a, b, r, mat.wire, 6); RIG_WIRES.push({ a, b, r, name }); };
+    wire(top, tips[1], 'cap shroud'); wire(tips[1], tips[0], 'cap shroud'); wire(tips[0], cp, 'cap shroud');
+    wire([mx, RG.spreaders[1][0] - .05, s*mW/2], tips[0], 'intermediate shroud');
+    wire([mx, RG.spreaders[0][0] - .05, s*mW/2], fl, 'lower shroud'); wire([mx, RG.spreaders[0][0] - .05, s*mW/2], al, 'lower shroud');
     [cp, fl, al].forEach(p => { box(G.rig, [p[0], p[1] - .012, p[2]], [.09, .03, .035], mat.steel); rod(G.rig, p, [p[0], p[1] + .19, p[2]*(1 - .19/15)], .009, mat.steel); });
   });
 
   // forestay, with the genoa furled in its blue UV strip
   const st = RG.stem, head = [mx + .1, RG.mastTop - .02, 0], foot2 = [st[0], st[1], 0];
-  rod(G.rig, foot2, head, .005, mat.wire, 6);
+  rod(G.rig, foot2, head, .005, mat.wire, 6); RIG_WIRES.push({ a: foot2, b: head, r: RG.furlerR, name: 'furled genoa' });
   const dir = new V3(head[0] - st[0], head[1] - st[1], 0), at = f => [st[0] + dir.x*f, st[1] + dir.y*f, 0];
   G.furledGenoa = rod(G.rig, at(.022), at(.965), RG.furlerR, M(RG.genoa.uvPrint, { roughness: .8, envMapIntensity: .55 }), 14, RG.furlerR*.42);   // same blue as the UV strip on the open sail
   rod(G.rig, at(0), at(.022), .05, mat.steel, 18);
   rod(G.rig, at(.965), at(.982), .02, mat.steel);
   { // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
     const ct = cutterEnds(), a = ct.deck, b = ct.mast, l = Math.hypot(b[0] - a[0], b[1] - a[1]), on = d => [a[0] + (b[0] - a[0])*d/l, a[1] + (b[1] - a[1])*d/l, 0];
-    rod(G.rig, on(.04), b, .0042, mat.wire, 6); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
+    rod(G.rig, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
     box(G.rig, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.rig, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
     box(G.rig, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
   }
   box(G.rig, [(mx + RG.backstayTop[0])/2, RG.backstayTop[1], 0], [mx - RG.backstayTop[0] + .06, .03, .05], mat.alu);   // masthead crane
   rod(G.rig, [RG.backstayTop[0], RG.backstayTop[1], 0], [RG.backstay[0], RG.backstay[1], 0], .0045, mat.wire, 6);        // backstay
+  RIG_WIRES.push({ a: [RG.backstayTop[0], RG.backstayTop[1], 0], b: [RG.backstay[0], RG.backstay[1], 0], r: .0045, name: 'backstay' });
   box(G.rig, [RG.backstay[0], RG.backstay[1] - .02, 0], [.05, .05, .03], mat.steel);
 
   // boom
@@ -267,31 +269,48 @@ const RADAR = (() => {
     });
   }
 
-  // hinged feet riveted flat to the mast right where each hinge pin meets it: the kite's straight edge lies under the pin, its point aft,
-  // and the hinge knuckle stands off the foot to the pin
-  const yPad = m.foot.height/2, padW = m.foot.width, a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, d0 = pinX + px - mx;
-  let tBest = 0, dBest = Infinity;                                                       // nearest point of the mast's elliptic section to the pin
-  for (let i = 0; i <= 2000; i++) { const t = i/2000*Math.PI, d = Math.hypot(a0*Math.cos(t) - d0, b0*Math.sin(t) - ph); if (d < dBest) { dBest = d; tBest = t; } }
-  const sx = a0*Math.cos(tBest) - (pinX + px - mx), sz = b0*Math.sin(tBest);             // surface point, in the mount's frame (x from the pins), starboard side
-  const nrm = new V3(Math.cos(tBest)/a0, 0, Math.sin(tBest)/b0).normalize(), aft = new V3(-a0*Math.sin(tBest), 0, b0*Math.cos(tBest)).normalize().negate();
+  // Where the mount goes for a bearing from dead ahead: square on the mast's oval section, the radome 'mastGap' off it, and further out
+  // where the flatter side of the mast would leave no room for the pins. Plan coordinates [forward, starboard] from the mast's centre.
+  const a0 = RG.mastSize[0]/2, b0 = RG.mastSize[1]/2, yPad = m.foot.height/2, padW = m.foot.width;
+  const nearest = (px2, pz2) => {                          // nearest point of the mast's oval to a point outside it, and the way out there
+    let tb = 0, db = Infinity; for (let i = 0; i < 3600; i++) { const t = i/3600*Math.PI*2, d = Math.hypot(a0*Math.cos(t) - px2, b0*Math.sin(t) - pz2); if (d < db) { db = d; tb = t; } }
+    const n = [Math.cos(tb)/a0, Math.sin(tb)/b0], l = Math.hypot(...n); return { p: [a0*Math.cos(tb), b0*Math.sin(tb)], n: [n[0]/l, n[1]/l], d: (px2/a0)**2 + (pz2/b0)**2 > 1 ? db : -db };
+  };
+  const seat = deg => {
+    const f = deg*Math.PI/180, n = [Math.cos(f), Math.sin(f)], t = [-n[1], n[0]], l = Math.hypot(a0*n[0], b0*n[1]), S = [a0*a0*n[0]/l, b0*b0*n[1]/l];
+    const pinOut = q.mastGap + q.diameter/2 - cx0, at = (o, w) => [S[0] + n[0]*o + t[0]*w, S[1] + n[1]*o + t[1]*w];
+    let e = 0; while (e < .15 && Math.min(...[1, -1].map(k => nearest(...at(pinOut + px + e, k*ph)).d)) < RG.radarBeam.pinGap) e += .001;
+    const pin = at(pinOut + e, 0), dome = at(pinOut + e + cx0, 0);
+    return { f, pin, gap: q.mastGap + e, x: mx + dome[0], z: dome[1] };
+  };
+  // hinged feet riveted flat to the mast right where each hinge pin meets it: the kite's straight edge lies under the pin, its point away
+  // from the radome, and the hinge knuckle stands off the foot to the pin. They sit differently for every bearing, so they are made anew.
   const e0 = -padW/2, dia = new T.Shape(); dia.moveTo(e0, -yPad + .007); dia.lineTo(e0, yPad - .007); dia.quadraticCurveTo(e0, yPad, e0 + .007, yPad - .003); dia.lineTo(padW/2 - .003, .005); dia.quadraticCurveTo(padW/2, 0, padW/2 - .003, -.005); dia.lineTo(e0 + .007, -yPad + .003); dia.quadraticCurveTo(e0, -yPad, e0, -yPad + .007); dia.closePath();
   const padGeo = new T.ExtrudeGeometry(dia, { depth: .005, bevelEnabled: true, bevelSize: .0015, bevelThickness: .0015, bevelSegments: 1, curveSegments: 6 });
-  [1, -1].forEach(s => {
-    const S = w => new V3(w.x, w.y, s*w.z), u = S(aft), n = S(nrm), v = new V3(0, 1, 0), wN = new V3().crossVectors(u, v); if (wN.dot(n) < 0) wN.negate();
-    const basis = new T.Matrix4().makeBasis(u, v, wN);
-    [0, -m.armDrop].forEach(y => {
-      const surf = new V3(px + sx, y, s*sz), mid = surf.clone().addScaledVector(u, padW/2 - .009), pin = new V3(px, y, s*ph);
-      const pad = put(g, padGeo, cast); pad.quaternion.setFromRotationMatrix(basis); pad.position.copy(mid).addScaledVector(n, .0015);
-      [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const q = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(g, q.clone().addScaledVector(n, .0095).toArray(), q.clone().addScaledVector(n, .007).toArray(), .0035, mat.steel, 10); });
-      const off = pin.clone().sub(surf), L = Math.max(.002, off.dot(n) - .007);              // web from the foot's face out to the hinge knuckle
-      if (L > .002) { const web = put(g, new T.BoxGeometry(.016, .022, L), cast); web.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, n)); web.position.copy(pin).addScaledVector(n, -L/2 - .006); web.position.y = AD ? y - AD.stack*AD.thick/2 - .0125 : y; }
-      [-.019, .019].forEach(k => { const lobe = put(g, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
-      const barrel = put(g, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, AD ? y - AD.stack*AD.thick/2 - .0125 : y, s*ph);   // the foot's hinge, under the plates
-      if (!AD) { const hpin = put(g, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
+  const feet = new T.Group(); g.add(feet);
+  function turn(deg) {
+    const st = seat(deg), c = Math.cos(st.f), s0 = Math.sin(st.f), toLocal = ([x, z]) => [x*c + z*s0, -x*s0 + z*c];     // plan vector into the mount's frame
+    g.position.x = mx + st.pin[0]; g.position.z = st.pin[1]; g.rotation.y = -st.f;
+    feet.children.forEach(o => { if (o.geometry !== padGeo) o.geometry.dispose(); }); feet.clear();
+    [1, -1].forEach(s => {
+      const pw = [st.pin[0] + px*c - s*ph*s0, st.pin[1] + px*s0 + s*ph*c], N = nearest(...pw), sl = toLocal([N.p[0] - st.pin[0], N.p[1] - st.pin[1]]), nl = toLocal(N.n);
+      const n = new V3(nl[0], 0, nl[1]), u = new V3(-nl[1], 0, nl[0]), v = new V3(0, 1, 0); if (u.x > 0) u.negate();
+      const wN = new V3().crossVectors(u, v); if (wN.dot(n) < 0) wN.negate(); const basis = new T.Matrix4().makeBasis(u, v, wN);
+      [0, -m.armDrop].forEach(y => {
+        const surf = new V3(sl[0], y, sl[1]), mid = surf.clone().addScaledVector(u, padW/2 - .009), pin = new V3(px, y, s*ph);
+        const pad = put(feet, padGeo, cast); pad.quaternion.setFromRotationMatrix(basis); pad.position.copy(mid).addScaledVector(n, .0015);
+        [[e0 + .006, yPad - .008], [e0 + .006, -yPad + .008], [padW/2 - .008, 0]].forEach(([a, b]) => { const r = mid.clone().addScaledVector(u, a).addScaledVector(v, b); rod(feet, r.clone().addScaledVector(n, .0095).toArray(), r.clone().addScaledVector(n, .007).toArray(), .0035, mat.steel, 10); });
+        const L = Math.max(.002, pin.clone().sub(surf).dot(n) - .007), yk = AD ? y - AD.stack*AD.thick/2 - .0125 : y;              // web from the foot's face out to the hinge knuckle
+        if (L > .002) { const web = put(feet, new T.BoxGeometry(.016, .022, L), cast); web.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u, v, n)); web.position.copy(pin).addScaledVector(n, -L/2 - .006); web.position.y = yk; }
+        [-.019, .019].forEach(k => { const lobe = put(feet, new T.CylinderGeometry(.0125, .0125, .017, 16), cast); lobe.position.set(0, y + k, s*h); });   // the arm's pin lugs
+        const barrel = put(feet, new T.CylinderGeometry(.0105, .0105, .023, 14), cast); barrel.position.set(px, yk, s*ph);           // the foot's hinge, under the plates
+        if (!AD) { const hpin = put(feet, new T.CylinderGeometry(.004, .004, .062, 8), mat.steel); hpin.position.set(0, y, s*h); }
+      });
     });
-  });
+  }
+  turn(0);
   const bottom = y0, mountBottom = y0 - m.armDrop - yPad;
-  return { group: g, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.adapter ? `${m.name} with the ${m.adapter.name}` : m.name, kg: q.kg, diameter: q.diameter, height: q.height };
+  return { group: g, seat, turn, domeX: cx, y0, bottom, top: y0 + q.height, spreaderGap: mountBottom - (RG.spreaders[0][0] + RG.spreaderBlade.rootThick/2 + .011), mastGap: cx - q.diameter/2 - nose, name: q.name, mount: m.adapter ? `${m.name} with the ${m.adapter.name}` : m.name, kg: q.kg, diameter: q.diameter, height: q.height };
 })();
 
 /* ---------- Guard rails ---------- */
