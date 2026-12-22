@@ -6,7 +6,7 @@ Open `../public/model/index.html` in a browser. It is one self-contained page an
 
 1. Edit the numbers in `spec.js`. Every dimension lives there, tagged with its source.
 2. Run `python3 model/build.py`.
-3. Reload the page. Use **Brochure drawing** with the **Side** or **Top** view to compare against the builder's drawing in true scale.
+3. Reload the page. Use **Brochure drawing** with the **Side** or **Top** view to compare against the builder's drawing in true scale. In the interior, **Top** keeps the deck off and lines the drawing up with the joinery.
 
 Coordinates are metres: `x` forward from the transom, `y` up from the design waterline, `z` to starboard.
 

@@ -7,7 +7,7 @@
   const s0 = INT.sole, h = 1.55;
   const PLACES = [
     ['cutaway', 'Cutaway from above', { tx: .3, ty: .2, tz: 0, th: .95, ph: .72, r: 10.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72 }],
-    ['plan', 'Plan from above', { tx: .15, ty: 0, tz: 0, th: 0, ph: .0006, r: 60, ortho: true, span: 4.2 }],
+    ['plan', 'Plan from above', { tx: -.1, ty: 0, tz: 0, th: 0, ph: .0006, r: 60, ortho: true, get span() { return Math.max(4.4, 11.9/Math.max(1, innerWidth/innerHeight)); } }],   // the whole boat, true to scale for the brochure drawing
     // inside, from where the owner's photos were taken (photos/interior/)
     ['saloon', 'Saloon, from aft', eye(4.15, s0 + 1.36, -.24, -Math.PI/2 - .08, 1.2)],          // saloon-wide.jpg
     ['dinette', 'Dinette', eye(4.64, s0 + 1.34, -.22, -.85, .8)],                             // saloon-port.jpg
@@ -50,6 +50,7 @@
     lighting(!cut);
     panel.querySelector('#intCurrent').textContent = p[1];
     const el = panel.querySelector(`input[value="${id}"]`); if (el) el.checked = true;
+    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', id === 'plan' && b.dataset.view === 'top'));
     A.renderer.shadowMap.needsUpdate = true; A.wake();
   }
   function enter() {
@@ -70,7 +71,14 @@
     A.setView('hero', true); A.renderer.shadowMap.needsUpdate = true; A.wake();
   }
   document.addEventListener('alizee:mode', e => { if (e.detail !== 'interior') leave(); });
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (on) leave(); }));
+  // inside, Top is the interior's own plan with the deck still off, and turning on the brochure drawing goes there too: the
+  // drawing only lines up from straight above. The other views step back outside
+  document.addEventListener('click', e => {
+    if (!on) return; const b = e.target.closest('[data-view="top"], [data-layer="drawing"]'); if (!b) return;
+    if (b.dataset.view) { e.stopPropagation(); go('plan'); }
+    else if (b.getAttribute('aria-pressed') !== 'true') { e.stopPropagation(); A.setLayer('drawing', true); go('plan'); }
+  }, true);
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (on) { leave(); A.setView(b.dataset.view, true); } }));
 
   const btn = document.createElement('button'); btn.textContent = 'Interior'; btn.setAttribute('aria-pressed', 'false');
   btn.addEventListener('click', () => { if (on) leave(); else { btn.setAttribute('aria-pressed', 'true'); enter(); } });
