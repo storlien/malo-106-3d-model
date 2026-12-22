@@ -33,8 +33,8 @@ const PARTY = (() => {
     if (o.sarong) parts.push([lathe([[.180, .045], [.189, -.02], [.198, -.12], [.206, -.25]], 28).scale(1, 1, .82), o.sarong]);
     return fuse(parts);
   }
-  function head(o) {
-    const parts = [[lathe([[.043, 0], [.038, .05], [.040, .10]]), o.skin]], y = .165, H = [.074, .108, .090], face = ball([0, 0, 0], [1, 1, 1], 30), p = face.attributes.position;
+  function head(o, extra = []) {
+    const parts = [...extra, [lathe([[.043, 0], [.038, .05], [.040, .10]]), o.skin]], y = .165, H = [.074, .108, .090], face = ball([0, 0, 0], [1, 1, 1], 30), p = face.attributes.position;
     for (let i = 0; i < p.count; i++) { const d = Math.max(0, -p.getY(i)), k = 1 - .30*d**1.5; p.setXYZ(i, p.getX(i)*H[0]*k, p.getY(i)*H[1], p.getZ(i)*H[2]*(p.getZ(i) < 0 ? 1 - .25*d : 1)); }
     face.translate(0, y, 0); face.computeVertexNormals(); parts.push([face, o.skin]);
     const hair = ball([0, 0, 0], [1, 1, 1], 40), q = hair.attributes.position;                       // drawn in under the face, full everywhere else
@@ -141,5 +141,6 @@ const PARTY = (() => {
   };
   const crowd = spots => { const g = new T.Group(), list = spots.map(guest); list.forEach(o => g.add(o.group)); boat.add(g); return { group: g, list }; };
   const free = c => { if (!c) return; const keep = new Set(shared ? Object.values(shared) : []); c.group.traverse(m => { if (!m.isMesh) return; if (!keep.has(m.geometry)) m.geometry.dispose(); m.material.dispose(); }); boat.remove(c.group); };
-  return { outside: () => { n = 0; return crowd(outside()); }, below: () => { n = 40; return crowd(below()); }, free };
+  return { outside: () => { n = 0; return crowd(outside()); }, below: () => { n = 40; return crowd(below()); }, free,
+    kit: { fuse, ball, lathe, head, limbs, reach, LEG, ARM, kneePole } };          // the same building blocks, for the keelhauling crew
 })();
