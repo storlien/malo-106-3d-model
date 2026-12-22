@@ -70,7 +70,7 @@ const HF = {
   feed: { x: 0.35, inset: 0.08, above: 0.05 },     // tuner and deck insulator at the aftmost starboard corner
   // the owner's block, under the flat bar 0.10 m to starboard of the masthead (SPEC.rig.vhf): how far below it the wire's top is
   blockBelow: { sloper: 0.30, vee: 0.02, dipole: 0.25 },   // end insulator and a short rope; the V runs over the sheave; the dipole's centre hangs from it
-  bow: { x: 9.70, above: 0.65, z: 0.55 },          // tied off at the starboard side of the bow pulpit
+  bow: { x: 9.85, above: 0.68, z: 0.51 },          // tied off at the starboard side of the bow pulpit
   rodRise: 15,                                     // degrees the rod points up from horizontal
   rodMax: 3,                                       // m, longer rods are marked as impractical
   rods: [

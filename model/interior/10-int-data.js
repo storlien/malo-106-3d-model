@@ -15,15 +15,15 @@ const INT = {
   dinette: { aft: 4.06, fwd: 6.25, inner: 0.72, legInner: 0.12, seat: 0.43, cushion: 0.10, back: 0.46 },   // port U [B][P], heights above the sole; inner (front of the long seat) 0.72 [saloon-port.jpg], the brochure plan gives 0.70
   table: { aft: 4.69, fwd: 5.63, port: -0.66, stbd: 0.06, height: 0.76, leaf: 0.30 },   // [B][P] with a drop leaf to starboard
   settee: { aft: 4.06, fwd: 6.25, inner: 0.62 },          // starboard [B][P], curved at its forward end
-  pole: { x: 4.03, z: 0.57, r: 0.032 },                   // [P] mahogany grab pole at the aft end of the saloon
+  pole: { x: 4.00, z: 0.57, r: 0.032 },                   // [P] mahogany pole at the aft end of the saloon, holding up the deck
   lockers: { bottom: 0.57, top: 1.00, depth: 0.30 },      // [P] lockers and bookshelves above the settee backs, up under the side deck (heights in the boat frame)
 
-  forwardBulkhead: 6.30, doorHalf: 0.30, wardrobe: { aft: 6.30, fwd: 6.737, inner: 0.54 },   // [B] hanging lockers each side of the door
+  forwardBulkhead: 6.30, mastPost: { aft: 6.16, fwd: 6.44, half: 0.05 }, door: { port: 0.05, stbd: 0.515 }, wardrobe: { aft: 6.30, fwd: 6.737, inner: 0.54 },   // [B] hanging lockers each side of the door
   vBerth: { aft: 6.737, aftHull: 6.91, fwd: 8.86, height: 0.78, floorFwd: 7.296, floorHalf: 0.54, noseHalf: 0.20 },   // [B][P] the fronts close in from floorHalf to the chest of drawers (forepeak.jpg), the aft edge slants forward to aftHull at the hull; above the forward-cabin sole
 
   galley: { aft: 2.94, fwd: 3.93, inner: -0.80, legAft: 3.55, legInner: -0.10, height: 0.90 },   // port, L-shaped: outboard counter, and a forward leg reaching in to the steps [B][P]
   stove: { x: 3.22, z: -0.80 },                           // [B][P] gimballed cooker with oven in the outboard counter, facing the centreline
-  sink: { x: 3.73, z: -0.42, half: [0.16, 0.22] },        // [B][P] in the forward leg
+  sinks: [[-0.612, 0.105], [-0.30, 0.143]], sink: { x: 3.71, half: 0.13, deep: 0.16 },   // [B] two in the forward leg, side by side: z and half-width of each, the larger inboard
   nav: { aft: 2.94, fwd: 4.04, inner: 0.85, innerFwd: 0.64, seatFwd: 3.46, seat: 0.43, table: 0.78, wallOff: 0.15, drawersAft: 3.75 },   // starboard, the navigator faces forward [B]; the table runs on to the partition behind the settee, four drawers under its forward end facing the walkway, open leg space aft of them [P saloon-starboard.jpg][B photo]
   // Aft end, from the owner's marked-up brochure plan (2026-11-24): ladder on the centreline between the head and the aft cabin,
   // each with an angled door in its forward inboard corner
@@ -47,15 +47,16 @@ const INT = {
   // ----- Joinery details read off the owner's photos; heights are above the sole they stand on -----
   rail: 0.92,                    // [saloon-port.jpg] top of the rounded mahogany rail round the seat backs
   partition: 1.12,               // [galley.jpg] top of the partition between the galley and the dinette, rail and all
-  fwdLegInner: 0.30,             // [saloon-wide.jpg] the dinette's forward leg stops at the door jamb; the aft leg runs on to legInner
-  pole2: { x: 3.99, z: -0.12 },  // [B] second grab pole, at the inboard end of the galley partition (brochure saloon photo)
+  fwdLegInner: -0.045,           // [B] the dinette's forward leg reaches past the centreline, to the starboard face of the mast post; its back stops at the post [saloon-wide.jpg]
+  pole2: { x: 4.00, z: -0.12 },  // [M owner] the second pole, at the inboard end of the galley partition, stands straight across from the first
+  poleBeam: { width: 0.075, thick: 0.018 },   // [M owner] a strip of wood across the ceiling where the two poles meet it; size [E]
   backrest: { thick: 0.09, tilt: 0.14, height: 0.40, cols: 3, rows: 2 },        // [saloon-port.jpg] separate panels, two rows of three buttons
   cushionLook: { radius: 0.034, crown: 0.012, tuft: 0.017, pitch: 0.22 },        // [saloon-port.jpg] piped edges, buttons about 22 cm apart
   curves: { fwd: 0.38, aft: 0.42 },                                                           // [saloon-wide.jpg][saloon-starboard.jpg] plan radius of the coaming's rounded corners
   shelf: { width: 0.58, height: 0.25, corner: 0.075, bar: 0.085, depth: 0.24 }, // [saloon-port.jpg] stadium-shaped bookshelf openings with a bar across
   locker: { door: 0.26, stile: 0.045, hole: 0.0115 },                           // [saloon-port.jpg] raised-panel doors, round finger hole in the top rail
   tableLook: { corner: 0.08, thick: 0.034, foot: 0.17 },                        // [saloon-port.jpg] rounded corners, thick rounded edge, round grey foot
-  bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.56, 1.30], lamps: [[-1.02, 1.12], [0.70, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
+  bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.74, 1.30], lamps: [[-1.02, 1.12], [0.95, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
   galleyLook: { recess: [2.99, 3.45], worktop: 0.04, sliding: [2.97, 3.53], slidingTop: 1.30 },     // [galley.jpg] cooker recess (x), worktop thickness, sliding-door locker (x) and the top of its doors, under the light
   headLook: { vanity: 0.80, toiletBase: 0.13, ledge: 1.00, mirror: 0.125 },     // [heads.jpg] white moulded top, raised toilet base, ledge under the mahogany band
   foreLook: { chest: 0.40, lockerBottom: 1.00, lockerTop: 1.26 }, // [forepeak.jpg] chest of four drawers, lockers both sides with a flat, open top well below the deck [M owner]; the heights are [E] until measured from the model's sole

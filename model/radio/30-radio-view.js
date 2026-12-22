@@ -14,14 +14,14 @@
     const mx = RG.mastX, top = RG.mastTop, F = HF.feed, Bw = HF.bow, V = RG.vhf, K = HF.blockBelow;
     const block = [mx + V.x, top + .05 - V.sheave - .012, V.block], under = d => [block[0], block[1] - V.sheave - d, block[2]];
     return { mx, top, block, f0: [F.x, sheerY(F.x) + F.above, halfB(F.x) - F.inset], sTop: under(K.sloper), vTop: under(K.vee), dTop: under(K.dipole),
-      bow: [Bw.x, sheerY(Bw.x) + Bw.above, Math.min(Bw.z, halfB(Bw.x) - .12)] };
+      bow: [Bw.x, sheerY(Bw.x) + Bw.above, Bw.z] };
   }
   /* rig: HF.rigEarths. 'coax': the boat as it is, the mast foot reaching the sea through the VHF coax, the radio's negative, the engine and
      the shaft (HF.vhfPath, the first point's x 0 meaning under the mast); 'float': none of that, the coax choked at the mast foot;
      'mast': a strap from the mast foot to a sea electrode under it; 'stays': that, and every chainplate, the stem fitting and the backstay foot to electrodes at the waterline */
   function rigWires(rig) {
     const mx = RG.mastX, top = RG.mastTop, foot = roofY(mx, 0), [sp0, sp1] = RG.spreaders, out = [], T = [mx, top, 0];
-    const mast = [[mx, ws, 0], [mx, foot, 0], [mx, RG.boom.y, 0], [mx, sp0[0], 0], [mx, sp1[0], 0], T];
+    const mast = [[mx, ws, 0], [mx, foot, 0], [mx, RG.boom.y, 0], [mx, sp0[0], 0], [mx, sp1[0], 0], [mx, top - RG.cutterStay.belowTop, 0], T], cut = cutterEnds().deck;
     if (rig === 'mast' || rig === 'stays') out.push(W(mast[0], mast[1], 'post'));
     if (rig === 'coax' || rig === 'dc') { const pts = [mast[1], ...HF.vhfPath.map(([x, y, z]) => [x || mx, y === 'sea' ? ws : y, z])]; for (let i = 0; i < pts.length - 1; i++) out.push(W(pts[i], pts[i + 1], 'bond')); }
     for (let i = 1; i < mast.length - 1; i++) out.push(W(mast[i], mast[i + 1], 'mast'));
@@ -34,6 +34,7 @@
       out.push(W(T, tips[1], 'stay'), W(tips[1], tips[0], 'stay'), W(tips[0], cp, 'stay'), W([mx, sp1[0], 0], tips[0], 'stay'), W([mx, sp0[0], 0], fl, 'stay'), W([mx, sp0[0], 0], al, 'stay'));
       ends.push(cp, fl, al);
     });
+    out.push(W(mast[5], cut, 'stay')); ends.push(cut);      // the cutter stay
     const stem = [RG.stem[0], RG.stem[1], 0], bt = [RG.backstayTop[0], RG.backstayTop[1], 0], bf = [RG.backstay[0], RG.backstay[1], 0];
     out.push(W(T, stem, 'forestay'), W(T, bt, 'crane'), W(bt, bf, 'backstay'));
     if (rig === 'dc' || rig === 'dcchoke') {

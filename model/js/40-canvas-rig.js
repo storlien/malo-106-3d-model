@@ -82,6 +82,7 @@ mat.clearCanvas = M('#b4c5c8', { roughness: .08, metalness: .1, transparent: tru
 
 /* ---------- Rig ---------- */
 const RG = SPEC.rig;
+const cutterEnds = () => { const C = RG.cutterStay; return { deck: [C.deckX, deckY(C.deckX, 0) + .03, 0], mast: [RG.mastX + RG.mastSize[0]/2 + .02, RG.mastTop - C.belowTop, 0] }; };
 function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return [x, deckY(x, z) + .03, z]; }
 (function rig() {
   const [mL, mW] = RG.mastSize, mx = RG.mastX, foot = roofY(mx, 0);
@@ -140,6 +141,12 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
   G.furledGenoa = rod(G.rig, at(.022), at(.965), RG.furlerR, M(RG.genoa.uvPrint, { roughness: .8, envMapIntensity: .55 }), 14, RG.furlerR*.42);   // same blue as the UV strip on the open sail
   rod(G.rig, at(0), at(.022), .05, mat.steel, 18);
   rod(G.rig, at(.965), at(.982), .02, mat.steel);
+  { // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
+    const ct = cutterEnds(), a = ct.deck, b = ct.mast, l = Math.hypot(b[0] - a[0], b[1] - a[1]), on = d => [a[0] + (b[0] - a[0])*d/l, a[1] + (b[1] - a[1])*d/l, 0];
+    rod(G.rig, on(.04), b, .0042, mat.wire, 6); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
+    box(G.rig, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.rig, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
+    box(G.rig, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
+  }
   box(G.rig, [(mx + RG.backstayTop[0])/2, RG.backstayTop[1], 0], [mx - RG.backstayTop[0] + .06, .03, .05], mat.alu);   // masthead crane
   rod(G.rig, [RG.backstayTop[0], RG.backstayTop[1], 0], [RG.backstay[0], RG.backstay[1], 0], .0045, mat.wire, 6);        // backstay
   box(G.rig, [RG.backstay[0], RG.backstay[1] - .02, 0], [.05, .05, .03], mat.steel);
@@ -312,15 +319,15 @@ const PP = (() => {
       return { b, t };
     });
     posts.push(list);
-    const pulpitAft = [P.aftX, deckY(P.aftX, 0) + R.height + .03, s*(deckHalf(P.aftX) - R.inset)];
+    const pf = [P.foot[0], deckY(P.foot[0], P.foot[1]), s*P.foot[1]], pt = [P.top[0], P.top[1], s*P.top[2]];
     R.wires.forEach(h => {
-      const k = h/R.height, seq = [PP.leg(s, k), ...list.map(q => [q.b[0], lerp(q.b[1], q.t[1], k), q.t[2]]), [pulpitAft[0], lerp(deckY(P.aftX, pulpitAft[2]), pulpitAft[1], k), pulpitAft[2]]];
+      const k = h/R.height, seq = [PP.leg(s, k), ...list.map(q => [q.b[0], lerp(q.b[1], q.t[1], k), q.t[2]]), pf.map((v, j) => lerp(v, pt[j], k))];
       for (let i = 0; i < seq.length - 1; i++) rod(G.rails, seq[i], seq[i + 1], .0032, mat.wire, 5);
     });
   });
 
-  // pulpit: two halves of straight tube with bent corners, open at the bow between the front legs [owner photos 2026-12-21].
-  // Each half is one bent tube: aft leg up from the deck, a straight top rail forward, a bend in towards the stem and a leg back down.
+  // pulpit [owner photos 2026-12-21, side view from the brochure]: one bent tube. A leg raked forward from the deck, a straight top rail on past the
+  // stem, slanting back down to mid height, across the centreline there and up the other side; a mid rail each side; a teak step on the cross tube.
   const bent = (pts, r) => {                          // polyline with every inner corner rounded at radius r, straight runs kept straight
     const o = [pts[0]], add = (a, b) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])/.12)); for (let i = 1; i < n; i++) o.push(a.map((v, j) => lerp(v, b[j], i/n))); };
     for (let i = 1; i < pts.length - 1; i++) {
@@ -332,16 +339,24 @@ const PP = (() => {
     add(o[o.length - 1], pts[pts.length - 1]); o.push(pts[pts.length - 1]);
     return o;
   };
-  [1, -1].forEach(s => {
-    const za = s*(deckHalf(P.aftX) - R.inset), aftFoot = [P.aftX, deckY(P.aftX, za), za], aftTop = [P.aftX, deckY(P.aftX, 0) + R.height + .03, za];
-    const corner = [P.cornerX, P.topY, s*P.cornerZ], end = [P.frontX, P.topY, s*P.openZ], foot = [P.footX, deckY(P.footX, s*P.footZ), s*P.footZ];
-    tube(G.rails, bent([aftFoot, aftTop, corner, end, foot], .09), .0135, mat.steel, false, 10);
-    const at = (a, b, k) => a.map((v, j) => lerp(v, b[j], k)), k = .52;
-    tube(G.rails, bent([at(aftFoot, aftTop, k), [P.cornerX - .03, lerp(deckY(P.cornerX, 0), P.topY, k), s*(P.cornerZ - .02)], at(foot, end, k)], .08), .0105, mat.steel, false, 8);
-    const xs = P.cornerX - .26, zs = s*(deckHalf(xs) - .05);
-    rod(G.rails, [xs, deckY(xs, zs), zs], [corner[0] - .05, P.topY - .01, corner[2]*.97], .0135, mat.steel);   // leg under the forward corner
-    [aftFoot, foot, [xs, deckY(xs, zs), zs]].forEach(q => { const f = put(G.rails, new T.CylinderGeometry(.028, .034, .008, 16), mat.steel); f.position.set(q[0], q[1] + .004, q[2]); });
-  });
+  {
+    const half = s => [[P.foot[0], deckY(P.foot[0], P.foot[1]), s*P.foot[1]], [P.top[0], P.top[1], s*P.top[2]], [P.front[0], P.front[1], s*P.front[2]], [P.low[0], P.low[1], s*P.low[2]]];
+    const at = (a, b, k) => a.map((v, j) => lerp(v, b[j], k)), flangeAt = q => { const f = put(G.rails, new T.CylinderGeometry(.028, .034, .008, 16), mat.steel); f.position.set(q[0], q[1] + .004, q[2]); };
+    tube(G.rails, bent([...half(1), ...half(-1).reverse()], P.bend), P.tube/2, mat.steel, false, 10);
+    [1, -1].forEach(s => {
+      const [foot, top, front, low] = half(s), yMid = P.low[1] + .025;
+      rod(G.rails, at(foot, top, (P.low[1] - foot[1])/(top[1] - foot[1])), at(low, front, (yMid - low[1])/(front[1] - low[1]) + .12), .0115, mat.steel);
+      flangeAt(foot);
+    });
+    const S = P.step, plank = put(G.rails, new T.ExtrudeGeometry(roundRect(S.width, S.length, .03), { depth: S.thick, bevelEnabled: false }), mat.teakRail);
+    plank.rotation.x = -Math.PI/2; plank.position.set(S.x, P.low[1] + .012, 0);
+    // the bow light's post: up from the stemhead and forward to the cross tube, with the red and green light on its front
+    const xp = P.lightPost, yd = deckY(xp - .03, 0);
+    tube(G.rails, bent([[xp, yd, 0], [xp, P.low[1] - .01, 0], [P.low[0], P.low[1] - .01, 0]], .06), .0115, mat.steel, false, 10); flangeAt([xp, yd, 0]);
+    const ly = yd + .17;
+    [[0, '#2fbf5d'], [1, '#d9303c']].forEach(([k, col]) => { const m = put(G.rails, new T.CylinderGeometry(.036, .036, .085, 14, 1, false, k*Math.PI/2, Math.PI/2), M(col, { roughness: .25, emissive: C(col), emissiveIntensity: .25, side: T.DoubleSide })); m.position.set(xp + .022, ly, 0); });
+    [-.05, .05].forEach(d => { const c = put(G.rails, new T.CylinderGeometry(.04, .04, .014, 20), mat.steel); c.position.set(xp + .03, ly + d, 0); });
+  }
 
   // pushpit: each half runs from its leg at the centre opening, around the corner, to a sloped fore leg
   const round = (p, a, b, r) => {                     // rounds the corner at p between neighbours a and b
@@ -529,6 +544,4 @@ function ensign(parent, base, tip) {
   // anchor locker lid outline
   const lx = L - .89, lid = new T.Mesh(new T.ExtrudeGeometry(roundRect(.42, .34, .05), { depth: .012, bevelEnabled: false }), mat.teakRail);
   lid.rotation.x = -Math.PI/2; lid.position.set(lx, deckY(lx, 0) + .001, 0); G.deck.add(lid);
-  // navigation light on the pulpit
-  [[1, '#2fbf5d'], [-1, '#d9303c']].forEach(([s, col]) => { const m = put(G.rails, new T.BoxGeometry(.075, .06, .04), M(col, { roughness: .25, emissive: C(col), emissiveIntensity: .25 })); const P = SPEC.rails.pulpit; m.position.set((P.cornerX + P.frontX)/2 + .02, P.topY - .045, s*(P.cornerZ + P.openZ)/2); });
 })();

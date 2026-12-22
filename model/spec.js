@@ -31,9 +31,10 @@ const SPEC = {
     // [x, height of sheer]. [D] blended with [P]: photos show a little more spring forward
     sheer: [[0, 1.095], [1.16, 1.085], [2.56, 1.075], [4.56, 1.075], [5.86, 1.09], [7.91, 1.135], [9.26, 1.175], [10.60, 1.235]],
 
-    // [x, half-breadth at sheer] [D], normalised to the published beam
-    halfBreadth: [[0, 0.9229], [0.524, 1.21], [1.194, 1.39], [1.864, 1.495], [2.539, 1.58], [3.214, 1.64], [3.884, 1.668],
-      [4.554, 1.675], [5.224, 1.635], [5.894, 1.56], [6.574, 1.45], [7.244, 1.28], [7.914, 1.06], [8.584, 0.81], [9.254, 0.585], [9.934, 0.28], [10.60, 0]],
+    // [x, half-breadth at sheer] [D], the mean of both sides of the brochure plan; the stem is blunt. The transom corner (x = 0) follows the owner's
+    // measured transom arc instead: the drawing's reverse stern is wider there
+    halfBreadth: [[0, 0.9229], [0.30, 1.09], [0.524, 1.18], [0.80, 1.26], [1.194, 1.355], [1.864, 1.478], [2.539, 1.576], [3.214, 1.64], [3.884, 1.675],
+      [4.554, 1.675], [5.224, 1.634], [5.894, 1.562], [6.574, 1.456], [7.244, 1.306], [7.914, 1.113], [8.584, 0.89], [9.254, 0.643], [9.934, 0.359], [10.40, 0.154], [10.55, 0.082], [10.60, 0]],
 
     // [x, height of canoe-body centreline, up the stem to the sheer] [D]
     keelLine: [[0, 0.12], [0.264, -0.04], [0.764, -0.19], [1.194, -0.27], [1.864, -0.40], [2.534, -0.51], [3.864, -0.53], [5.464, -0.52], [6.574, -0.487],
@@ -219,6 +220,7 @@ const SPEC = {
     stem: [10.564, 1.32],      // [D] forestay foot
     backstayTop: [5.864, 15.79], // [P] on a short masthead crane aft of the mast, which lets the sail head clear it
     backstay: [0.10, 1.16],   // [D]
+    cutterStay: { belowTop: 0.75, deckX: 9.33 },   // [M owner 2026-12-22] inner forestay: 0.75 m down from the masthead, to the deck just forward of the foremost hatch
     furlerR: 0.05,           // [P] furled genoa in its blue UV strip
   },
 
@@ -331,8 +333,10 @@ const SPEC = {
     // further aft, at 2.084); the others as drawn [D]
     stanchions: [2.367, 3.784, 5.634, 7.564],
     height: 0.62, inset: 0.085, wires: [0.31, 0.60],
-    // pulpit: aft legs [D]; open at the bow, straight sides, front legs either side of the stemhead [owner photos 2026-12-21, sizes P]
-    pulpit: { aftX: 9.384, topY: 1.87, cornerX: 10.40, cornerZ: 0.27, frontX: 10.46, openZ: 0.13, footX: 10.34, footZ: 0.09 },
+    // pulpit, side view [D], widths and layout from the owner's photos [P 2026-12-21]: legs raked forward, the top rails run on past the stem, slant
+    // back down to mid height and meet across the centreline there; nothing stands on the foredeck forward of the legs but the light's post on the stem
+    pulpit: { foot: [9.36, 0.50], top: [9.85, 1.875, 0.51], front: [10.96, 1.900, 0.17], low: [10.755, 1.587, 0.14], bend: 0.09, tube: 0.027,
+      step: { x: 10.69, length: 0.38, width: 0.075, thick: 0.02 }, lightPost: 10.585 },
     pushpit: { tube: 0.025, topAboveRail: 0.62, opening: 0.42, aftSide: 0.80, foreTop: 0.26, foreBottom: 0.60, footInset: 0.075 },  // [M 2026-11-23] except footInset [P]
                     // [D/P]
   },

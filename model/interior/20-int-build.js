@@ -462,7 +462,7 @@ const foreFloor = (x, z) => footAt(x, z, INT.foreSole, INT.foreSole + .5) + .006
     // between the roof's edge and the foot of the trunk sides the mahogany panelling closes the space, so the headliner stops there
     const P = m.geometry.attributes.position, I = m.geometry.index.array, keep = [];
     for (let i = 0; i < I.length; i += 3) { const t = [I[i], I[i + 1], I[i + 2]], x = (P.getX(t[0]) + P.getX(t[1]) + P.getX(t[2]))/3, a = Math.abs(P.getZ(t[0]) + P.getZ(t[1]) + P.getZ(t[2]))/3;
-      if (!(x > CP.fwd + .002 && x < HO.topFwd - .1 && a > roofHalf(x) - .031 && a < houseHalf(x) - .031)) keep.push(...t); }
+      if (!(x > CP.fwd + .002 && x < HO.topFwd - .1 && a > roofHalf(x) - .034 && a < houseHalf(x) - .028)) keep.push(...t); }
     m.geometry.setIndex(keep); });
   // the inside of the raked front is panelled in mahogany, the grain running across (forepeak.jpg)
   const aF = houseHalf(HO.fwd - HO.frontCorner) - .035;

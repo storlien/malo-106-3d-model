@@ -1,8 +1,8 @@
 /* ===== Interior, part 2b: galley, navigation station and companionway =====
    The galley is an L to port (galley.jpg). Along the hull, a counter with the gimballed cooker and oven in a recess and a drawer
    under it, and at the back of the worktop a locker with two sliding panels under a fluorescent light. The forward leg reaches in
-   towards the steps: the sink under a mahogany lid in a steel rim with a chrome mixer tap behind it, the icebox lid outboard of
-   it, and below a tall door and a column of four drawers facing aft; its inboard end is a plain panel. A thick worktop with a
+   towards the steps: two steel sinks side by side with a chrome mixer tap behind them (brochure plan), the icebox lid outboard of
+   them, and below a tall door and a column of four drawers facing aft; its inboard end is a plain panel. A thick worktop with a
    raised, rounded mahogany edge runs round both. Then the navigation station and the companionway ladder (brochure plan). */
 (function galley() {
   const Gy = INT.galley, GL = INT.galleyLook, top = SOLE + Gy.height, under = top - GL.worktop;
@@ -52,20 +52,28 @@
   /* ---------- Worktop: one L-shaped board with a raised, rounded mahogany edge (galley.jpg) ---------- */
   const R = .06, hull = span(fwd, aftX, 14).map(x => [x, -(hin(x, top) - .004)]);
   { const pts = [[aftX, fz], [lx, fz], ...span(Math.PI, Math.PI/2, 6).map(a => [lx + R + R*Math.cos(a), li - R + R*Math.sin(a)]), [fwd, li], ...hull];
-    const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, z))), bev = .004;
+    const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, z))), bev = .004, S = INT.sink;
+    INT.sinks.forEach(([z, h]) => sh.holes.push(hole(2*S.half + .004, 2*h + .004, .045, S.x, z)));
     const g = new T.ExtrudeGeometry(sh, { depth: GL.worktop - .008 - 2*bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4 });
     g.rotateX(Math.PI/2); g.translate(0, top - .008 - bev, 0);
     iput(turnGrain(creaseNormals(g, 50)), intMat.trim); }
   const e = .004, yR = top - .02, edge = [[aftX + .004, yR, fz + e], [lx - e - .0006, yR, fz + e], [lx - e, yR, fz + e + .0006],
     ...arc(lx + R, li - R, R + e, Math.PI, Math.PI/2, yR, 8), [fwd, yR, li + e]];
   rail(edge, rrProf(.034, .05, .015));
-  // sink: steel rim and the mahogany lid over it; the icebox lid outboard; the chrome mixer tap behind
-  const S = INT.sink, flat = geo => geo.rotateX(-Math.PI/2);
-  iput(cached('sinkRim', () => flat(slabGeo(2*S.half[0] + .028, 2*S.half[1] + .028, .003, .03, .001, [hole(2*S.half[0] - .006, 2*S.half[1] - .006, .02)]))), intMat.steel).position.set(S.x, top - .006, S.z);
-  iput(flat(slabGeo(2*S.half[0] - .01, 2*S.half[1] - .01, .012, .02, .003, [], 'x')), intMat.trim).position.set(S.x, top - .005, S.z);
+  // two steel bowls with a flat rim on the worktop and a drain each; the icebox lid outboard; the chrome mixer tap behind
+  const S = INT.sink, flat = geo => geo.rotateX(-Math.PI/2), rimY = top - .0045;
+  INT.sinks.forEach(([z, h]) => {
+    const ring = (o, y, r) => [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].flatMap(([p, q, k]) => span(k*Math.PI/2, (k + 1)*Math.PI/2, 6).map(a => [S.x + p*(S.half + o - r) + r*Math.cos(a), rimY + y, z + q*(h + o - r) + r*Math.sin(a)]));
+    const rows = [ring(.013, -.003, .058), ring(.012, 0, .057), ring(.002, 0, .047), ring(-.002, -.004, .043), ring(-.007, -S.deep + .035, .04), ring(-.014, -S.deep + .01, .038), ring(-.034, -S.deep, .03), ring(-.09, -S.deep - .002, .008)];
+    rows.forEach(r => r.push(r[0]));
+    iput(gridGeo(rows), intMat.steel).material.side = T.DoubleSide;
+    igrid([rows[7].slice(0, 15), rows[7].slice(14).reverse()].map(r => r.slice(0, 14)), intMat.steel);
+    iput(cached('drain', () => flat(new T.RingGeometry(.012, .026, 24))), intMat.chrome).position.set(S.x, rimY - S.deep + .002, z);
+    iput(cached('drainHole', () => flat(new T.CircleGeometry(.0125, 20))), intMat.dark).position.set(S.x, rimY - S.deep + .0022, z);
+  });
   { const ix = (lx + fwd)/2 + .01, iz = -1.06; iput(flat(slabGeo(.34, .36, .012, .02, .003, [], 'x')), intMat.trim).position.set(ix, top - .005, iz);
     const h = iput(cached('hole', () => new T.CircleGeometry(INT.locker.hole, 16)), intMat.dark); h.rotation.x = -Math.PI/2; h.position.set(ix, top + .0015, iz + .13); }
-  { const g = holder([fwd - .045, top - .008, S.z + .02], facing(-1, 0));
+  { const g = holder([fwd - .036, top - .008, (INT.sinks[0][0] + INT.sinks[0][1] + INT.sinks[1][0] - INT.sinks[1][1])/2], facing(-1, 0));
     iput(new T.CylinderGeometry(.021, .024, .04, 18), intMat.chrome, g).position.y = .02;
     const body = iput(new T.CylinderGeometry(.016, .016, .1, 16).rotateZ(Math.PI/2), intMat.chrome, g); body.position.y = .055;
     [-1, 1].forEach(k => { const hd = iput(new T.CylinderGeometry(.019, .014, .022, 4).rotateZ(Math.PI/2), intMat.chrome, g); hd.position.set(k*.06, .055, 0); });

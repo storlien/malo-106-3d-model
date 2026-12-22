@@ -5,7 +5,7 @@
    grab rail under the coachroof. From saloon-port.jpg, saloon-wide.jpg, saloon-starboard.jpg and the brochure. */
 (function saloon() {
   const D = INT.dinette, St = INT.settee, Tb = INT.table, Lk = INT.lockers, CU = INT.curves, B = INT.backrest;
-  const fb = INT.forwardBulkhead - .015, dh = INT.doorHalf;                     // saloon face of the forward bulkhead
+  const fb = INT.forwardBulkhead - .015, DR = INT.door, MP = INT.mastPost;                     // saloon face of the forward bulkhead
   const seatTop = SOLE + D.seat, base = seatTop - D.cushion, railY = SOLE + INT.rail, partX = D.aft - .02, partY = SOLE + INT.partition;
   const faceZ = x => Math.min(hin(x, Lk.bottom) - Lk.depth, houseHalf(x) + .01);   // locker fronts: their depth off the hull, never far outboard of the trunk side above
   const boardZ = (x, y) => Math.min(faceZ(x), hin(x, y) - .015);                   // the backrest board under the rail, inside the hull at every height
@@ -22,23 +22,23 @@
   const fan = (corner, pts, y) => igrid(pts.map(p => [[corner[0], y, corner[1]], [p[0], y, p[2]]]), intMat.wood, UV.xz);   // flat top behind a curved corner
 
   /* ---------- Port: U-dinette ---------- */
-  const legIn = -D.legInner, fwdIn = -INT.fwdLegInner, aftLegEnd = D.aft + .60, fwdLegStart = D.fwd - .52;
+  const legIn = -D.legInner, fwdIn = -INT.fwdLegInner, postIn = -MP.half - .004, aftLegEnd = D.aft + .60, fwdLegStart = D.fwd - .52;
   hullBlock(D.aft, fb, SOLE, base, D.inner, -1, intMat.wood);                                  // the long seat base, its front to the table
   rblock([(partX + aftLegEnd)/2, (SOLE + base)/2, (legIn - D.inner)/2], [aftLegEnd - partX, base - SOLE, D.inner + legIn], .012, intMat.wood, 'x');
   rblock([(fwdLegStart + fb)/2, (SOLE + base)/2, (fwdIn - D.inner)/2], [fb - fwdLegStart, base - SOLE, D.inner + fwdIn], .012, intMat.wood, 'x');
   door([(partX + aftLegEnd)/2 + .02, SOLE + .19, legIn], .32, .24, facing(0, 1));            // locker in the end of the aft leg
   // the coaming, with the same curves as the starboard one: from the galley partition round the aft corner, along the hull, round the
-  // forward corner and along the bulkhead to the door jamb
+  // forward corner and along the bulkhead to the mast post
   const Rp = CU.fwd, cxp = fb - .02 - Rp, czp = -(faceZ(cxp) - Rp), Rq = CU.aft, xq = D.aft, cxq = xq + Rq, czq = -(faceZ(cxq) - Rq);
   const aftArc = arc(cxq, czq, Rq, -Math.PI, -Math.PI/2, railY, 12);
-  const portPath = [[xq, railY, legIn - .01], ...aftArc, ...line(cxq, cxp, -1, railY).slice(1, -1), ...arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 12), [fb - .02, railY, fwdIn - .01]];
+  const portPath = [[xq, railY, legIn - .01], ...aftArc, ...line(cxq, cxp, -1, railY).slice(1, -1), ...arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 12), [fb - .02, railY, postIn]];
   coaming(portPath, true);
   fan([fb - .005, -(faceZ(fb) - .005)], arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 12), railY - .01);
   igrid(aftArc.map(p => [[p[0], railY - .01, p[2]], [p[0], railY - .01, -(hin(p[0], railY - .01) - .01)]]), intMat.wood, UV.xz);   // the shelf behind the curved aft corner
   // galley partition behind the aft leg, up to its own rail, ending at the second grab pole (galley.jpg, brochure)
   const pz0 = INT.pole2.z, pOut = y => -(hin(partX, y) - .006);
   [partX, partX - .1].forEach(x => igrid(span(SOLE, partY, 8).map(y => [[x, y, pz0], [x, y, pOut(y)]]), intMat.wood, UV.zy));
-  rail(span(pz0, -(faceZ(partX) - .015), 14).map(z => [partX - .05, partY, z]), rrProf(.13, .036, .016));
+  rail(span(pz0, -(hin(partX - .05, partY) - .02), 20).map(z => [partX - .05, partY, z]), rrProf(.13, .036, .016));
   // cushions: the two legs and the long seat, button-tufted with piped edges (saloon-port.jpg)
   // z1 is as far out as a straight cushion can go; its outboard edge is then drawn out along the curve of the hull, so no gap opens at the back
   const seat = (x0, x1, z0, z1, o) => {
@@ -115,7 +115,7 @@
   };
   { // port: from the aft leg's inner end along the galley partition, round into the hull, along it, round the forward corner, along the bulkhead
     const xP = xq + off, xF = fb - .02 - off;
-    sweptBack(roundPath([[xP, legIn - .012 - CAP], ...hullBack(-1, cxq, czq, Rq, cxp, czp, Rp).reverse(), [xF, fwdIn - .012 - CAP]], {}));
+    sweptBack(roundPath([[xP, legIn - .012 - CAP], ...hullBack(-1, cxq, czq, Rq, cxp, czp, Rp).reverse(), [xF, postIn - .004 - CAP]], {}));
   }
 
   /* ---------- The table: rounded corners, a thick rounded edge, the leaf hanging on the aisle side, one pedestal ---------- */
@@ -181,12 +181,16 @@
   const doorTop = SOLE + 1.74, ceilY = HO.roof - .045;
   { // each side of the door, up to the ceiling: the coachroof inboard, the underside of the side deck outboard; out to the hull at every height
     const hb = INT.forwardBulkhead, step = roofHalf(hb) - .03, zOut = hin(hb, sheerY(hb) - .04);
-    const zs = [...span(dh + .03, zOut, 24), step - .0015, step + .0015].filter(z => z >= dh + .03 && z <= zOut).sort((a, b) => a - b);
-    [1, -1].forEach(s => igrid(zs.map(z => span(SOLE, intCeil(fb, z) - .002, 12).map(y => [fb, y, s*Math.max(dh + .03, Math.min(z, hin(hb, y)))])), intMat.wood, UV.zy)); }
-  igrid(span(-dh - .04, dh + .04, 4).map(z => [[fb, doorTop + .03, z], [fb, ceilY, z]]), intMat.wood, UV.zy);
-  [1, -1].forEach(s => rblock([fb - .006, (SOLE + doorTop)/2 + .02, s*(dh + .02)], [.04, doorTop - SOLE + .04, .045], .012, intMat.trim));   // jambs
-  rblock([fb - .006, doorTop + .02, 0], [.04, .045, 2*dh + .085], .012, intMat.trim, 'x');                                   // head
-  door([fb + .004, SOLE + .02 + (doorTop - SOLE - .03)/2, 0], 2*dh - .012, doorTop - SOLE - .03, facing(-1, 0), { panels: 2, hole: false, handle: .1, hinge: 'right' });
+    [[1, DR.stbd + .03], [-1, MP.half - .01]].forEach(([s, z0]) => { const zs = [...span(z0, zOut, 24), step - .0015, step + .0015].filter(z => z >= z0 && z <= zOut).sort((a, b) => a - b);
+      igrid(zs.map(z => span(SOLE, intCeil(fb, z) - .002, 60).map(y => [fb, y, s*Math.max(z0, Math.min(z, hin(hb, y)))])), intMat.wood, UV.zy); }); }
+  igrid(span(DR.port - .02, DR.stbd + .04, 4).map(z => [[fb, doorTop + .03, z], [fb, ceilY, z]]), intMat.wood, UV.zy);
+  // the mast post stands on the centreline through the bulkhead, from the keel up to the deck under the mast; it is the door's port jamb (brochure plan, saloon-wide.jpg)
+  { const top = Math.min(intCeil(MP.aft, 0), intCeil(MP.fwd, 0)) - .001; rblock([(MP.aft + MP.fwd)/2, (SOLE + top)/2, 0], [MP.fwd - MP.aft, top - SOLE, 2*MP.half], .012, intMat.trim); }
+  const dc = (DR.port + DR.stbd)/2, dw = DR.stbd - DR.port;
+  const jy = footAt(fb + .014, DR.stbd + .0425, SOLE, SOLE + .3), jt = doorTop + .04; rblock([fb - .006, (jy + jt)/2, DR.stbd + .02], [.04, jt - jy, .045], .012, intMat.trim);   // starboard jamb
+  rblock([fb - .006, doorTop + .02, dc + .02], [.04, .045, dw + .045], .012, intMat.trim, 'x');                                   // head
+  const dy = Math.max(SOLE + .005, footAt(fb - .005, DR.stbd, SOLE, SOLE + .3) + .006), dt = doorTop - .01;           // the sill clears the hull at the starboard corner
+  door([fb + .004, (dy + dt)/2, dc], dw - .012, dt - dy, facing(-1, 0), { panels: 2, hole: false, handle: .1, hinge: 'right' });
   const BF = INT.bulkheadFittings, [pz, py, pw, ph] = BF.painting;
   { const g = holder([fb, SOLE + py, pz], facing(-1, 0));
     iput(slabGeo(pw + .09, ph + .09, .03, .006, .009, [hole(pw - .004, ph - .004, .002)]), intMat.gilt, g).position.z = .016;
@@ -199,9 +203,11 @@
     }); }
   BF.lamps.forEach(([z, y]) => readingLight([fb, SOLE + y, z], -1, 0));
 
-  /* ---------- Grab poles and the grab rail under the coachroof ---------- */
+  /* ---------- The two poles, the strip of wood across the ceiling over them, and the grab rail under the coachroof ---------- */
+  const PB = INT.poleBeam;
+  { const w = roofHalf(INT.pole.x) - .035; rail(span(-w, w, 40).map(z => [INT.pole.x, intCeil(INT.pole.x, Math.abs(z)) - PB.thick/2, z]), rrProf(PB.width, PB.thick, .005), intMat.trim, G.ceiling); }
   [[INT.pole.x, INT.pole.z], [INT.pole2.x, INT.pole2.z]].forEach(([x, z]) => {
-    const top = intCeil(x, Math.abs(z)), r = INT.pole.r, pg = new T.CylinderGeometry(r, r, top - SOLE, 24, 1, true), U = pg.attributes.uv;
+    const top = intCeil(x, Math.abs(z)) - PB.thick, r = INT.pole.r, pg = new T.CylinderGeometry(r, r, top - SOLE, 24, 1, true), U = pg.attributes.uv;
     for (let i = 0; i < U.count; i++) U.setXY(i, U.getX(i)*2*Math.PI*r, U.getY(i)*(top - SOLE));
     const p = iput(pg, intMat.trim); p.position.set(x, (top + SOLE)/2, z);
     [SOLE + .015, top - .015].forEach(y => { const c = iput(cached('collar', () => new T.CylinderGeometry(r + .012, r + .016, .03, 24)), intMat.trim); c.position.set(x, y, z); });

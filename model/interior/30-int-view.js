@@ -9,14 +9,14 @@
     ['cutaway', 'Cutaway from above', { tx: .3, ty: .2, tz: 0, th: .95, ph: .72, r: 10.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72 }],
     ['plan', 'Plan from above', { tx: -.1, ty: 0, tz: 0, th: 0, ph: .0006, r: 60, ortho: true, get span() { return Math.max(4.4, 11.9/Math.max(1, innerWidth/innerHeight)); } }],   // the whole boat, true to scale for the brochure drawing
     // inside, from where the owner's photos were taken (photos/interior/)
-    ['saloon', 'Saloon, from aft', eye(4.15, s0 + 1.36, -.24, -Math.PI/2 - .08, 1.2)],          // saloon-wide.jpg
+    ['saloon', 'Saloon, from aft', eye(4.44, s0 + 1.36, -.2, -Math.PI/2 - .06, 1.2)],          // saloon-wide.jpg
     ['dinette', 'Dinette', eye(4.64, s0 + 1.34, -.22, -.85, .8)],                             // saloon-port.jpg
     ['settee', 'Starboard settee', eye(3.86, s0 + 1.41, .32, -1.99, .9)],                       // saloon-starboard.jpg
-    ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .1, Math.PI/2, 1.42)],
+    ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .28, Math.PI/2, 1.42)],
     ['galley', 'Galley', eye(2.98, s0 + 1.3, .2, -.68, .86)],                                  // galley.jpg
     ['nav', 'Navigation', eye(3.5, s0 + 1.45, -.2, -2.98, 1.05)],
     ['head', 'Head', Object.assign(eye(2.96, s0 + 1.3, .40, 2.2, 1.18), { noHeadDoor: true })],                                      // heads.jpg
-    ['forward', 'Forward cabin', eye(6.62, INT.foreSole + 1.45, .04, -Math.PI/2, .92)],        // forepeak.jpg
+    ['forward', 'Forward cabin', eye(6.86, INT.foreSole + 1.45, .10, -Math.PI/2, .92)],        // forepeak.jpg
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
     ['aftCabin', 'Aft cabin and galley', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: -.5, th: -.6, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
     ['aftBerth', 'Aft cabin, from the door', eye(2.32, s0 + 1.10, -.58, Math.PI/2, 1.22)],
