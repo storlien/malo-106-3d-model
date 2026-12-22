@@ -330,7 +330,15 @@ const SPEC = {
     mainsail: { headBelowTop: 0.20, clewInset: 0.14, headWidth: 0.16, roach: 0.22, camber: 0.05, battens: [0.23, 0.44, 0.64, 0.83], logoV: 0.69 }, // [P] owner's photo
     // 140 % roller genoa [M owner]: LP (clew square to the luff) = 1.40 x J (forestay foot to the mast). Trim and shape are [P]
     genoa: { overlap: 1.40, tackF: 0.05, headF: 0.965, clewY: 2.35, clewZ: 1.72, headWidth: 0.13, hollow: 0.10, footRound: 0.05, camber: 0.085, uvWidth: 0.34, uvPrint: '#0b1845', twist: 6,
-      tack: { time: 4, pause: 1.2, slices: 160, clothFactor: 1.04, leechNear: 0.5 } },   // [E] a tack: the sail crosses in about 4 s; cloth slightly longer than the chord
+      // Cloth simulation of a tack (js/44-tack-engine.js). Cloth weights kg/m2, compliances m/N, friction and crew figures are [E], typical for a cruising dacron genoa.
+      tack: { nu: 18, nv: 42, ropeN: 26, wearShown: 12, lazyWinds: [5, 7.5, 10],     // mesh; apparent wind speeds the positions are compared in, m/s (10, 15 and 19 knots)
+        set: { sub: 20, settle: 2.5, turn: 6, after: 4.5, swing: .30,  // steps per 1/60 s; seconds to settle, to turn through the wind, and to sheet home; first swing out, rad
+          awa: 34, lull: .25,                                       // apparent wind angle on each tack, and how much the wind drops as the boat slows head to wind
+          cloth: .55, clothOnly: .31, leechTape: .06, rope: .16,    // cloth with the air it carries, cloth alone, leech tape and sheet per metre
+          stretch: 2e-6, shear: 4e-5, bend: 1e-3, ropeStretch: 2e-5, damp: .35, cp: 2.4, thick: .012,
+          patch: 1.05, patchBend: 2e-5,                             // clew patch: its radius, m, and how little it bends
+          muDome: .25, muRig: .18, leechU: .92,
+          letGo: -6, slack: .3, haul: 2.6, grind: .5, hand: 350, winch: 1300 } } },   // old sheet let go at this wind angle; hand hauling m/s up to 'hand' newtons, then the winch
     // [M owner] flat stainless bar 0.20 m long out to starboard on top of the masthead; the HF wire's block hangs from it
     // 0.10 m out, level with the top of the masthead, and the 0.9 m VHF whip stands at its end. x: fore-aft from the mast's centre [E]
     vhf: { x: -0.05, arm: 0.20, armWidth: 0.025, armThick: 0.005, block: 0.10, sheave: 0.022, base: 0.07, length: 0.90 },
@@ -1359,11 +1367,12 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
   G.furledGenoa = rod(G.rig, at(.022), at(.965), RG.furlerR, M(RG.genoa.uvPrint, { roughness: .8, envMapIntensity: .55 }), 14, RG.furlerR*.42);   // same blue as the UV strip on the open sail
   rod(G.rig, at(0), at(.022), .05, mat.steel, 18);
   rod(G.rig, at(.965), at(.982), .02, mat.steel);
-  { // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
+  { G.cutter = new T.Group(); G.rig.add(G.cutter);
+    // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
     const ct = cutterEnds(), a = ct.deck, b = ct.mast, l = Math.hypot(b[0] - a[0], b[1] - a[1]), on = d => [a[0] + (b[0] - a[0])*d/l, a[1] + (b[1] - a[1])*d/l, 0];
-    rod(G.rig, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
-    box(G.rig, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.rig, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
-    box(G.rig, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
+    rod(G.cutter, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.cutter, on(.05), on(.30), .010, mat.steel, 10);
+    box(G.cutter, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.cutter, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
+    box(G.cutter, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
   }
   box(G.rig, [(mx + RG.backstayTop[0])/2, RG.backstayTop[1], 0], [mx - RG.backstayTop[0] + .06, .03, .05], mat.alu);   // masthead crane
   rod(G.rig, [RG.backstayTop[0], RG.backstayTop[1], 0], [RG.backstay[0], RG.backstay[1], 0], .0045, mat.wire, 6);        // backstay
@@ -1884,6 +1893,151 @@ const GENOA = (() => {
   const blk = put(G.genoa, new T.SphereGeometry(.042, 14, 10), mat.dark); blk.scale.set(1.15, 1, .6); blk.position.set(bx, by + .05, bz);
   box(G.genoa, [bx, by + .006, bz], [.44, .012, .03], mat.alu);           // sheet track
 })();
+
+/* Cloth simulation of the genoa in a tack (extended position-based dynamics, many small steps).
+   The sail is a mesh of mass points held to its cut shape by stiff cloth threads, softer on the bias, with a little bending stiffness.
+   Wind presses on every panel from the apparent wind, less the panel's own speed; two sheets lead from the clew to the side decks, the old
+   one let go and the new one hauled in with a limited pull. Cloth and sheets are stopped by the mast, spreaders, stays, shrouds, the radome and
+   its bracket, with friction. The sail always starts to starboard here; a tack the other way is the mirror image, which tackInputs sets up.
+   Self-contained on purpose: the page runs it in a worker, and tack/compute.mjs runs it for every radar position. */
+function tackEngine(I) {
+  const nu = I.nu, nv = I.nv, W = nu + 1, N = W*(nv + 1), M = I.ropeN, NP = N + 2*M, S = I.set, h = 1/(60*S.sub), h2 = h*h;
+  const p = new Float64Array(NP*3), q = new Float64Array(NP*3), v = new Float64Array(NP*3), im = new Float64Array(NP), f = new Float64Array(NP*3), rest = Float64Array.from(I.pts);
+  const id = (i, j) => j*W + i, clew = id(nu, 0), dist = (A, a, b) => Math.hypot(A[a*3] - A[b*3], A[a*3 + 1] - A[b*3 + 1], A[a*3 + 2] - A[b*3 + 2]);
+  // start swung well out to starboard, clear of the shrouds, and let the sheet draw it in
+  const x0 = rest[0], y0 = rest[1], lx = rest[id(0, nv)*3] - x0, ly = rest[id(0, nv)*3 + 1] - y0, ll = Math.hypot(lx, ly), ax = [lx/ll, ly/ll, 0], ca = Math.cos(S.swing), sa = Math.sin(S.swing);
+  for (let k = 0; k < N; k++) { const r = [rest[k*3] - x0, rest[k*3 + 1] - y0, rest[k*3 + 2]], d = r[0]*ax[0] + r[1]*ax[1], c = [ax[1]*r[2], -ax[0]*r[2], ax[0]*r[1] - ax[1]*r[0]];
+    for (let a = 0; a < 3; a++) p[k*3 + a] = r[a]*ca + c[a]*sa + ax[a]*d*(1 - ca) + (a === 0 ? x0 : a === 1 ? y0 : 0); }
+  // masses: cloth and the air that moves with it
+  const m = new Float64Array(NP);
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = id(i, j), b = id(i + 1, j), c = id(i, j + 1), d = id(i + 1, j + 1), e1 = [0, 1, 2].map(k => rest[d*3 + k] - rest[a*3 + k]), e2 = [0, 1, 2].map(k => rest[c*3 + k] - rest[b*3 + k]);
+    const A = .5*Math.hypot(e1[1]*e2[2] - e1[2]*e2[1], e1[2]*e2[0] - e1[0]*e2[2], e1[0]*e2[1] - e1[1]*e2[0]); [a, b, c, d].forEach(k => { m[k] += A*S.cloth/4; }); }
+  for (let j = 0; j <= nv; j++) m[id(nu, j)] += S.leechTape*I.leech/nv;
+  m[clew] += .25;
+  for (let k = N; k < NP; k++) m[k] = S.rope*I.sheetLen/M;
+  for (let k = 0; k < NP; k++) im[k] = 1/m[k];
+  for (let j = 0; j <= nv; j++) im[id(0, j)] = 0;                    // the luff stays in its foil on the forestay
+  // threads
+  const ca_ = [], cb_ = [], cl_ = [], cc_ = [], cs_ = [], add = (a, b, comp, both) => { ca_.push(a); cb_.push(b); cl_.push(dist(rest, a, b)); cc_.push(comp/h2); cs_.push(both ? 1 : 0); };
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    if (i < nu) add(id(i, j), id(i + 1, j), S.stretch, 1); if (j < nv) add(id(i, j), id(i, j + 1), S.stretch, 1);
+    if (i < nu && j < nv) { add(id(i, j), id(i + 1, j + 1), S.shear, 1); add(id(i + 1, j), id(i, j + 1), S.shear, 1); }
+    if (i < nu - 1) add(id(i, j), id(i + 2, j), S.bend, 1); if (j < nv - 1) add(id(i, j), id(i, j + 2), S.bend, 1);
+  }
+  // the clew is a stiff patch of many layers: it does not curl round a shroud the way the plain cloth does
+  { const near = []; for (let k = 0; k < N; k++) if (dist(rest, clew, k) < S.patch) near.push(k); near.forEach((a, i) => near.slice(i + 1).forEach(b => add(a, b, S.patchBend, 1))); }
+  // Dacron hardly stretches, but short threads alone pass a pull on too slowly: no point may be further from the luff, the head or the clew than the cloth between allows
+  const ta = [], tb = [], tl = [], tie = (a, b, l) => { ta.push(a); tb.push(b); tl.push(l*1.004); }, along = (n, at) => { let l = 0; for (let k = 1; k <= n; k++) l += dist(rest, at(k - 1), at(k)); return l; };
+  for (let j = 0; j <= nv; j++) for (let i = 2; i <= nu; i++) tie(id(0, j), id(i, j), along(i, k => id(k, j)));
+  for (let j = 0; j < nv - 1; j++) for (const i of [nu, nu - 1, Math.round(nu*.8), Math.round(nu*.6)]) tie(id(i, nv), id(i, j), along(nv - j, k => id(i, nv - k)));
+  for (let j = 2; j < nv; j++) tie(clew, id(nu, j), along(j, k => id(nu, k)));
+  const TA = Int32Array.from(ta), TB = Int32Array.from(tb), TL = Float64Array.from(tl), NT = TA.length;
+  const CA = Int32Array.from(ca_), CB = Int32Array.from(cb_), CL = Float64Array.from(cl_), CC = Float64Array.from(cc_), NC = CA.length;
+  // the two sheets: 0 the old one (starboard), 1 the new one (port), each a chain from the clew to its block
+  const cx = p[clew*3], cy = p[clew*3 + 1], cz = p[clew*3 + 2], B = [I.block, [I.block[0], I.block[1], -I.block[2]]], chain = [N, N + M];
+  const lay = (s, way) => { const d = [0]; for (let i = 1; i < way.length; i++) d.push(d[i - 1] + Math.hypot(...way[i].map((c, a) => c - way[i - 1][a]))); const T = d[d.length - 1];
+    for (let k = 0; k < M; k++) { const D = T*(k + 1)/M; let i = 1; while (i < d.length - 1 && d[i] < D) i++; const g = (D - d[i - 1])/(d[i] - d[i - 1]); for (let a = 0; a < 3; a++) p[(chain[s] + k)*3 + a] = way[i - 1][a] + (way[i][a] - way[i - 1][a])*g; } im[chain[s] + M - 1] = 0; return T; };
+  const L = [lay(0, [[cx, cy, cz], B[0]]), lay(1, [[cx, cy, cz], ...I.lazy, B[1]]) + .6];
+  const taken = (() => { let T = S.slack, a = I.home; for (const b of [...I.lazy, B[1]]) { T += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); a = b; } return T; })();   // the crew takes up the new sheet before the tack
+  // edges that can meet a wire: along the cloth and along the sheets; up the cloth for the spreaders
+  const ea = [], eb = [], va = [], vb = []; for (let j = 0; j <= nv; j++) for (let i = 0; i < nu; i++) { ea.push(id(i, j)); eb.push(id(i + 1, j)); }
+  [0, 1].forEach(s => { ea.push(clew); eb.push(chain[s]); for (let k = 0; k < M - 1; k++) { ea.push(chain[s] + k); eb.push(chain[s] + k + 1); } });
+  for (let j = 0; j < nv; j++) for (let i = 1; i <= nu; i++) { va.push(id(i, j)); vb.push(id(i, j + 1)); }
+  const EA = Int32Array.from(ea), EB = Int32Array.from(eb), VA = Int32Array.from(va), VB = Int32Array.from(vb), sailE = nu*(nv + 1);
+  q.set(p);
+
+  /* ---------- Contacts. What pushes, how hard, and how far the cloth slides under it ---------- */
+  const KIND = ['radar', 'cutter', 'mast', 'spreader', 'shroud'], load = new Float64Array(5), soft = new Float64Array(5), slideW = new Float64Array(5), stat = KIND.map(() => ({ time: 0, peak: 0, impulse: 0, work: 0, uMin: 1, uMax: 0, yMin: 99, yMax: 0, under: 0, leech: 0, atLeech: false, isUnder: false, first: -1 }));
+  const wear = new Float64Array(N), press = new Float64Array(N);
+  const fric = (ids, ws, nn, nx, ny, nz, corr, mu, kind, C, radar) => {            // after a push of 'corr' along the normal: hold back the sliding, and book it
+    let sx = 0, sy = 0, sz = 0, inv = 0; for (let k = 0; k < nn; k++) { const a = ids[k]*3, w = ws[k]; sx += w*(p[a] - q[a]); sy += w*(p[a + 1] - q[a + 1]); sz += w*(p[a + 2] - q[a + 2]); inv += w*w*im[ids[k]]; }
+    const d = sx*nx + sy*ny + sz*nz; sx -= d*nx; sy -= d*ny; sz -= d*nz; const sl = Math.hypot(sx, sy, sz), F = C/h2; load[kind] += F;
+    if (sl > 1e-9 && inv > 0) { const g = Math.min(1, mu*corr/sl)/inv; for (let k = 0; k < nn; k++) { const a = ids[k]*3, w = ws[k]*im[ids[k]]*g; p[a] -= w*sx; p[a + 1] -= w*sy; p[a + 2] -= w*sz; } }
+    slideW[kind] += mu*F*sl; if (radar) for (let k = 0; k < nn; k++) if (ids[k] < N) { wear[ids[k]] += ws[k]*F*sl; press[ids[k]] += ws[k]*F; }
+  };
+  const ID = [0, 0, 0, 0], WT = [0, 0, 0, 0];
+  const where = (kind, a, t, y, under) => { if (a >= N) return; const s = stat[kind], u = Math.min(1, ((a%W) + t)/nu); if (u < s.uMin) s.uMin = u; if (u > s.uMax) s.uMax = u; if (y < s.yMin) s.yMin = y; if (y > s.yMax) s.yMax = y; if (u > S.leechU) s.atLeech = true; if (under) s.isUnder = true; };
+  function wires(from = 0) {          // each contact looks at which side the thread was on before the step, so nothing can jump through a wire
+    for (const w of I.wires) {
+      const kx = (w.b[0] - w.a[0])/(w.b[1] - w.a[1]), kz = (w.b[2] - w.a[2])/(w.b[1] - w.a[1]), foot = Math.min(w.a[1], w.b[1]), lo = foot < 3 ? foot - 1 : foot, hi = Math.max(w.a[1], w.b[1]), R = w.r, reach = .75;
+      for (let e = from; e < EA.length; e++) {
+        const a = EA[e], b = EB[e], A = a*3, Bq = b*3, ym = (p[A + 1] + p[Bq + 1])*.5; if (ym < lo || ym > hi) continue;
+        // both ends measured from the wire at their own height: the gap then runs straight along the thread, so the nearest point is exact on raked wires too
+        const ax = p[A] - w.a[0] - kx*(p[A + 1] - w.a[1]), az = p[A + 2] - w.a[2] - kz*(p[A + 1] - w.a[1]); if (ax > reach || ax < -reach || az > reach || az < -reach) continue;
+        const dx = p[Bq] - w.a[0] - kx*(p[Bq + 1] - w.a[1]) - ax, dz = p[Bq + 2] - w.a[2] - kz*(p[Bq + 1] - w.a[1]) - az; let t = -(ax*dx + az*dz)/(dx*dx + dz*dz + 1e-12); t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const y = p[A + 1] + t*(p[Bq + 1] - p[A + 1]); let nx = ax + t*dx, nz = az + t*dz, d = Math.hypot(nx, nz); if (d >= R + .2) continue;
+        const yq = q[A + 1] + t*(q[Bq + 1] - q[A + 1]), ox = q[A] + t*(q[Bq] - q[A]) - w.a[0] - kx*(yq - w.a[1]), oz = q[A + 2] + t*(q[Bq + 2] - q[A + 2]) - w.a[2] - kz*(yq - w.a[1]);
+        if (nx*ox + nz*oz < 0 && ox*ox + oz*oz < .09) { d = -d; } if (d >= R || (d < 1e-9 && d > -1e-9)) continue; nx /= d; nz /= d;
+        const inv = (1 - t)*(1 - t)*im[a] + t*t*im[b]; if (inv <= 0) continue; const C = (R - d)/inv;
+        p[A] += (1 - t)*im[a]*C*nx; p[A + 2] += (1 - t)*im[a]*C*nz; p[Bq] += t*im[b]*C*nx; p[Bq + 2] += t*im[b]*C*nz;
+        if (e < sailE) { ID[0] = a; ID[1] = b; WT[0] = 1 - t; WT[1] = t; fric(ID, WT, 2, nx, 0, nz, R - d, S.muRig, w.kind, C); where(w.kind, a, t, y); }
+      }
+    }
+  }
+  function bars() {                                                     // spreaders and the radar's bracket: short capsules, tested against threads both ways
+    for (const w of I.bars) {
+      const ux = w.b[0] - w.a[0], uy = w.b[1] - w.a[1], uz = w.b[2] - w.a[2], uu = ux*ux + uy*uy + uz*uz, x1 = Math.min(w.a[0], w.b[0]) - .6, x2 = Math.max(w.a[0], w.b[0]) + .6, y1 = Math.min(w.a[1], w.b[1]) - .5, y2 = Math.max(w.a[1], w.b[1]) + .5, z1 = Math.min(w.a[2], w.b[2]) - .6, z2 = Math.max(w.a[2], w.b[2]) + .6;
+      for (let set = 0; set < 2; set++) { const P = set ? VA : EA, Q = set ? VB : EB, n = set ? VA.length : sailE; for (let e = 0; e < n; e++) {
+        const a = P[e], b = Q[e], A = a*3, Bq = b*3; if (p[A + 1] < y1 || p[A + 1] > y2 || p[A] < x1 || p[A] > x2 || p[A + 2] < z1 || p[A + 2] > z2) continue;
+        const dx = p[Bq] - p[A], dy = p[Bq + 1] - p[A + 1], dz = p[Bq + 2] - p[A + 2], rx = p[A] - w.a[0], ry = p[A + 1] - w.a[1], rz = p[A + 2] - w.a[2], aa = dx*dx + dy*dy + dz*dz + 1e-12, bb = dx*ux + dy*uy + dz*uz, cc = dx*rx + dy*ry + dz*rz, ff = ux*rx + uy*ry + uz*rz, den = aa*uu - bb*bb;
+        let t = den > 1e-9 ? (bb*ff - cc*uu)/den : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; let s = (bb*t + ff)/uu; if (s < 0) { s = 0; t = -cc/aa; } else if (s > 1) { s = 1; t = (bb - cc)/aa; } t = t < 0 ? 0 : t > 1 ? 1 : t;
+        let nx = rx + t*dx - s*ux, ny = ry + t*dy - s*uy, nz = rz + t*dz - s*uz; let d = Math.hypot(nx, ny, nz); if (d >= w.r + .1) continue;
+        const ox = q[A] + t*(q[Bq] - q[A]) - w.a[0] - s*ux, oy = q[A + 1] + t*(q[Bq + 1] - q[A + 1]) - w.a[1] - s*uy, oz = q[A + 2] + t*(q[Bq + 2] - q[A + 2]) - w.a[2] - s*uz;
+        if (nx*ox + ny*oy + nz*oz < 0 && ox*ox + oy*oy + oz*oz < .04) d = -d; if (d >= w.r || (d < 1e-9 && d > -1e-9)) continue; nx /= d; ny /= d; nz /= d;
+        const inv = (1 - t)*(1 - t)*im[a] + t*t*im[b]; if (inv <= 0) continue; const C = (w.r - d)/inv, g = (1 - t)*im[a]*C, k = t*im[b]*C;
+        p[A] += g*nx; p[A + 1] += g*ny; p[A + 2] += g*nz; p[Bq] += k*nx; p[Bq + 1] += k*ny; p[Bq + 2] += k*nz;
+        ID[0] = a; ID[1] = b; WT[0] = 1 - t; WT[1] = t; fric(ID, WT, 2, nx, ny, nz, w.r - d, S.muRig, w.kind, C, w.kind === 0); where(w.kind, a, set ? 0 : t, p[A + 1], w.kind === 0);
+      } }
+    }
+  }
+  const D = I.dome, touch = (n) => {                                    // a point of the cloth, given by ID and WT, against the rounded drum of the radome
+    let x = 0, y = 0, z = 0, inv = 0; for (let k = 0; k < n; k++) { const a = ID[k]*3, w = WT[k]; x += w*p[a]; y += w*p[a + 1]; z += w*p[a + 2]; inv += w*w*im[ID[k]]; }
+    x -= D.x; y -= D.y; z -= D.z; const rho = Math.hypot(x, z), rc = .05, qx = rho - (D.r - rc), qy = Math.abs(y) - (D.h/2 - rc), out = rc + S.thick; if (qx > out || qy > out || inv <= 0) return;
+    let nr, ny, d; if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy); d = l - out; nr = qx/l; ny = qy/l; } else if (qx > qy) { d = qx - out; nr = 1; ny = 0; } else { d = qy - out; nr = 0; ny = 1; }
+    if (d >= 0) return; const nx = rho > 1e-9 ? nr*x/rho : 0, nz = rho > 1e-9 ? nr*z/rho : 0, C = -d/inv; if (y < 0) ny = -ny;
+    for (let k = 0; k < n; k++) { const a = ID[k]*3, w = WT[k]*im[ID[k]]*C; p[a] += w*nx; p[a + 1] += w*ny; p[a + 2] += w*nz; }
+    fric(ID, WT, n, nx, ny, nz, -d, S.muDome, 0, C, true); where(0, ID[0], n > 1 ? .5 : 0, y + D.y, ny < -.6);
+  };
+  function dome() {
+    if (!D) return; const R2 = (D.r + .4)**2;
+    for (let j = 0; j < nv; j++) for (let i = 1; i < nu; i++) { const a = id(i, j), A = a*3, y = p[A + 1] - D.y; if (y > .7 || y < -.7) continue; const x = p[A] - D.x, z = p[A + 2] - D.z; if (x*x + z*z > R2) continue;
+      const b = id(i + 1, j), c = id(i, j + 1), d = id(i + 1, j + 1);
+      ID[0] = a; WT[0] = 1; touch(1); if (i === nu - 1) { ID[0] = b; WT[0] = 1; touch(1); } WT[0] = WT[1] = .5; ID[0] = a; ID[1] = b; touch(2); ID[0] = a; ID[1] = c; touch(2); if (i === nu - 1) { ID[0] = b; ID[1] = d; touch(2); } WT[0] = WT[1] = WT[2] = WT[3] = .25; ID[0] = a; ID[1] = b; ID[2] = c; ID[3] = d; touch(4); }
+  }
+
+  /* ---------- One step ---------- */
+  let t = 0, pull = 0, freed = false, home = -1, passed = -1, clear = -1; const T0 = S.settle, T1 = T0 + S.turn, homeAt = [I.home[0], I.home[1], -I.home[2]];
+  const awa = () => { const k = Math.min(1, Math.max(0, (t - T0)/S.turn)), e = k*k*(3 - 2*k); return S.awa*(1 - 2*e); };       // + = the wind over the port bow, sail to starboard
+  function step() {
+    const A = awa()*Math.PI/180, lull = 1 - S.lull*(1 - Math.abs(awa())/S.awa), V = I.aws*lull, wx = -V*Math.cos(A), wz = V*Math.sin(A), damp = Math.exp(-S.damp*h);
+    f.fill(0);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = id(i, j)*3, b = a + 3, c = a + W*3, d = c + 3;
+      const e1x = p[d] - p[a], e1y = p[d + 1] - p[a + 1], e1z = p[d + 2] - p[a + 2], e2x = p[c] - p[b], e2y = p[c + 1] - p[b + 1], e2z = p[c + 2] - p[b + 2], nx = .5*(e1y*e2z - e1z*e2y), ny = .5*(e1z*e2x - e1x*e2z), nz = .5*(e1x*e2y - e1y*e2x), Ar = Math.hypot(nx, ny, nz) + 1e-9;
+      const ux = wx - (v[a] + v[b] + v[c] + v[d])*.25, uy = -(v[a + 1] + v[b + 1] + v[c + 1] + v[d + 1])*.25, uz = wz - (v[a + 2] + v[b + 2] + v[c + 2] + v[d + 2])*.25, un = (ux*nx + uy*ny + uz*nz)/Ar, sp = Math.hypot(ux, uy, uz), F = .6125*S.cp*un*sp/4;
+      for (const k of [a, b, c, d]) { f[k] += F*nx; f[k + 1] += F*ny; f[k + 2] += F*nz; } }
+    q.set(p);
+    for (let k = 0; k < NP; k++) { if (!im[k]) continue; const a = k*3, g = k < N ? 9.81*S.clothOnly/S.cloth : 9.81; for (let c = 0; c < 3; c++) { v[a + c] = (v[a + c] + h*(f[a + c]*im[k] - (c === 1 ? g : 0)))*damp; } const s = Math.hypot(v[a], v[a + 1], v[a + 2]); if (s > 22) { const r = 22/s; v[a] *= r; v[a + 1] *= r; v[a + 2] *= r; } p[a] += h*v[a]; p[a + 1] += h*v[a + 1]; p[a + 2] += h*v[a + 2]; }
+    // sheets: the old one is drawn home first, let go as the bow comes up to the wind; the new one follows, as fast as the crew can pull
+    if (t < T0) { L[0] = Math.max(I.sheetLen, L[0] - S.haul*1.5*h); L[1] = Math.max(Math.min(taken, L[1]), L[1] - 3*h); } else if (awa() < S.letGo) { freed = true; L[0] = Math.min(I.sheetLen + 9, L[0] + 5*h); }
+    if (freed) { const rate = pull < S.hand ? S.haul : pull < S.winch ? S.grind : 0; L[1] = Math.max(I.sheetLen, L[1] - rate*h); }
+    for (let k = 0; k < NC; k++) { const a = CA[k], b = CB[k], w = im[a] + im[b]; if (w === 0) continue; const A3 = a*3, B3 = b*3, dx = p[A3] - p[B3], dy = p[A3 + 1] - p[B3 + 1], dz = p[A3 + 2] - p[B3 + 2], d = Math.sqrt(dx*dx + dy*dy + dz*dz) + 1e-12, l = (d - CL[k])/(w + CC[k])/d, wa = im[a]*l, wb = im[b]*l;
+      p[A3] -= wa*dx; p[A3 + 1] -= wa*dy; p[A3 + 2] -= wa*dz; p[B3] += wb*dx; p[B3 + 1] += wb*dy; p[B3 + 2] += wb*dz; }
+    for (let k = 0; k < NT; k++) { const a = TA[k], b = TB[k], w = im[a] + im[b]; if (w === 0) continue; const A3 = a*3, B3 = b*3, dx = p[A3] - p[B3], dy = p[A3 + 1] - p[B3 + 1], dz = p[A3 + 2] - p[B3 + 2], dd = dx*dx + dy*dy + dz*dz; if (dd <= TL[k]*TL[k]) continue; const d = Math.sqrt(dd), l = (d - TL[k])/w/d, wa = im[a]*l, wb = im[b]*l;
+      p[A3] -= wa*dx; p[A3 + 1] -= wa*dy; p[A3 + 2] -= wa*dz; p[B3] += wb*dx; p[B3 + 1] += wb*dy; p[B3 + 2] += wb*dz; }
+    for (let s = 0; s < 2; s++) { const seg = L[s]/M; let first = 0; for (let it = 0; it < 3; it++) { if (it) wires(sailE); for (let k = 0; k < M; k++) { const a = k ? chain[s] + k - 1 : clew, b = chain[s] + k, w = im[a] + im[b], A3 = a*3, B3 = b*3, dx = p[A3] - p[B3], dy = p[A3 + 1] - p[B3 + 1], dz = p[A3 + 2] - p[B3 + 2], d = Math.sqrt(dx*dx + dy*dy + dz*dz); if (d <= seg || w === 0) continue;
+        const l = (d - seg)/(w + S.ropeStretch/h2)/d; if (!k) first += l*d; p[A3] -= im[a]*l*dx; p[A3 + 1] -= im[a]*l*dy; p[A3 + 2] -= im[a]*l*dz; p[B3] += im[b]*l*dx; p[B3 + 1] += im[b]*l*dy; p[B3 + 2] += im[b]*l*dz; } } if (s === 1) pull += (first/h2 - pull)*.02; }
+    load.fill(0); slideW.fill(0); for (const s of stat) s.atLeech = s.isUnder = false; press.fill(0); wires(); bars(); dome();
+    for (let k = 1; k < NP; k++) { if (!im[k]) continue; const a = k*3, z = Math.abs(p[a + 2]), fl = p[a] > 4 && p[a] < 7.6 && z < .95 ? I.roof : I.deck; if (p[a + 1] < fl) { p[a + 1] = fl; } }
+    for (let k = 0; k < NP*3; k++) v[k] = (p[k] - q[k])/h;
+    t += h; if (t <= T0) stat.forEach(s => { s.uMin = 1; s.uMax = 0; s.yMin = 99; s.yMax = 0; });
+    if (t > T0) { for (let k = 0; k < 5; k++) { soft[k] += (load[k] - soft[k])*(h/.06); const s = stat[k]; if (s.atLeech) s.leech += h; if (s.isUnder) s.under += h; if (soft[k] > 2) { s.time += h; if (s.first < 0) s.first = t - T0; } if (soft[k] > s.peak) s.peak = soft[k]; s.impulse += load[k]*h; s.work += slideW[k]; } }
+    let held = false; for (let j = 0; j < nv - 1 && !held; j++) held = p[id(nu, j)*3 + 2] > -.02; if (held) clear = -1; else if (clear < 0) clear = t - T0;   // the whole leech is over
+    const c = clew*3; if (passed < 0 && t > T0 && p[c + 2] < -.3 && p[c] < I.passX) passed = t - T0; if (home < 0 && t > T0 && Math.hypot(p[c] - homeAt[0], p[c + 1] - homeAt[1], p[c + 2] - homeAt[2]) < .55 && L[1] < I.sheetLen + .25) home = t - T0;
+  }
+  const end = T1 + S.after;
+  return { step, p, N, W, clew, wear, soft, stat, KIND, ropes: chain, M, get t() { return t; }, get time() { return t - T0; }, end, settle: T0, sub: S.sub, awa, get pull() { return pull; }, L,
+    result() { let over = 0; for (let j = 0; j < nv - 1; j++) if (p[id(nu, j)*3 + 2] < -.02) over++; const c = clew*3; return { passed, home, clear, over: over/(nv - 1), off: Math.hypot(p[c] - homeAt[0], p[c + 1] - homeAt[1], p[c + 2] - homeAt[2]), wear: Math.max(...wear), stat: Object.fromEntries(KIND.map((k, i) => [k, stat[i]])) }; } };
+}
 
 /* Solar arch designs. Each entry in SPEC.solarArches.designs is built from the same parts,
    and its measurements are taken from the finished geometry rather than from the inputs. */
@@ -3017,6 +3171,244 @@ function stressLegend(mode) {
   return `<div class="stress-legend"><span>${label}, share of what the pipe may carry</span><i></i><b><em>0 %</em><em>${num(full*50, 0)} %</em><em>${num(full*100, 0)} % +</em></b></div>`;
 }
 
+/* Made by tack/compute.mjs: do not edit. Each row is one simulated tack. */
+const TACK_RESULTS = [{"pos":"aboveLower","az":-20,"aws":10,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.24,"over":1,"off":0.54,"peak":989,"time":3.19,"work":764,"wear":515.3,"leech":0.95,"under":1.15,"uMin":0.5,"uMax":1,"cut":0,"shroud":1862},
+{"pos":"aboveLower","az":-20,"aws":5,"letGo":-6,"cutter":false,"passed":5.97,"clear":6.63,"over":1,"off":1.21,"peak":261,"time":2.93,"work":128,"wear":114.6,"leech":0,"under":0.83,"uMin":0.5,"uMax":0.86,"cut":0,"shroud":659},
+{"pos":"aboveLower","az":-20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.79,"clear":6.08,"over":1,"off":1.08,"peak":498,"time":3.05,"work":319,"wear":219.2,"leech":0.61,"under":0.42,"uMin":0.5,"uMax":0.97,"cut":0,"shroud":1194},
+{"pos":"aboveLower","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.91,"clear":6.15,"over":1,"off":0.75,"peak":388,"time":2.94,"work":215,"wear":72.7,"leech":0.85,"under":0.19,"uMin":0.52,"uMax":1,"cut":0,"shroud":864},
+{"pos":"aboveLower","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.25,"over":1,"off":1.21,"peak":537,"time":3.05,"work":336,"wear":239.9,"leech":0.72,"under":0.51,"uMin":0.5,"uMax":0.97,"cut":0,"shroud":1169},
+{"pos":"aboveLower","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.08,"clear":6.24,"over":1,"off":0.74,"peak":386,"time":2.83,"work":227,"wear":81.9,"leech":0.76,"under":0.2,"uMin":0.52,"uMax":1,"cut":0,"shroud":871},
+{"pos":"aboveLower","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.22,"clear":6.33,"over":1,"off":1.21,"peak":538,"time":2.92,"work":358,"wear":260,"leech":0.66,"under":0.92,"uMin":0.5,"uMax":0.97,"cut":0,"shroud":1060},
+{"pos":"aboveLower","az":-45,"aws":10,"letGo":-6,"cutter":false,"passed":6.13,"clear":6.26,"over":1,"off":0.53,"peak":753,"time":3.12,"work":514,"wear":422.6,"leech":0.91,"under":0.74,"uMin":0.53,"uMax":1,"cut":0,"shroud":1866},
+{"pos":"aboveLower","az":-45,"aws":5,"letGo":-6,"cutter":false,"passed":5.98,"clear":6.68,"over":1,"off":1.23,"peak":218,"time":3.04,"work":106,"wear":117.4,"leech":0,"under":0.72,"uMin":0.53,"uMax":0.86,"cut":0,"shroud":791},
+{"pos":"aboveLower","az":-45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.94,"clear":6.07,"over":1,"off":1.08,"peak":469,"time":2.91,"work":246,"wear":175.2,"leech":0.05,"under":0.39,"uMin":0.5,"uMax":0.94,"cut":0,"shroud":1156},
+{"pos":"aboveLower","az":-45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.22,"over":1,"off":1.21,"peak":460,"time":2.94,"work":258,"wear":204.9,"leech":0.43,"under":0.35,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":1161},
+{"pos":"aboveLower","az":-45,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.23,"clear":6.36,"over":1,"off":1.21,"peak":421,"time":2.89,"work":265,"wear":235.7,"leech":0.5,"under":0.52,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":1088},
+{"pos":"aboveLower","az":-90,"aws":10,"letGo":-6,"cutter":false,"passed":5.74,"clear":5.69,"over":1,"off":0.53,"peak":277,"time":2.18,"work":103,"wear":71.3,"leech":0.36,"under":0.66,"uMin":0.58,"uMax":1,"cut":0,"shroud":1121},
+{"pos":"aboveLower","az":-90,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":6.45,"over":1,"off":1.21,"peak":80,"time":2.24,"work":20,"wear":23.1,"leech":0,"under":0.04,"uMin":0.61,"uMax":0.86,"cut":0,"shroud":607},
+{"pos":"aboveLower","az":-90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.83,"clear":6.15,"over":1,"off":1.07,"peak":172,"time":2.43,"work":53,"wear":51.3,"leech":0,"under":0.11,"uMin":0.58,"uMax":0.92,"cut":0,"shroud":1068},
+{"pos":"aboveLower","az":-90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.19,"over":1,"off":0.38,"peak":162,"time":2.47,"work":55,"wear":48.7,"leech":0.01,"under":0.13,"uMin":0.58,"uMax":0.94,"cut":0,"shroud":953},
+{"pos":"aboveLower","az":-90,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.27,"clear":6.08,"over":1,"off":0.39,"peak":174,"time":2.42,"work":60,"wear":47,"leech":0.67,"under":0.41,"uMin":0.61,"uMax":0.97,"cut":0,"shroud":1005},
+{"pos":"aboveLower","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.11,"over":1,"off":0.54,"peak":1008,"time":2.79,"work":855,"wear":640.1,"leech":0.41,"under":1.17,"uMin":0.5,"uMax":1,"cut":0,"shroud":1813},
+{"pos":"aboveLower","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":6.05,"clear":6.52,"over":1,"off":1.2,"peak":283,"time":2.81,"work":135,"wear":97.2,"leech":0,"under":0.61,"uMin":0.5,"uMax":0.92,"cut":0,"shroud":632},
+{"pos":"aboveLower","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.96,"clear":6.16,"over":1,"off":1.19,"peak":571,"time":3.11,"work":362,"wear":261.4,"leech":0.77,"under":0.67,"uMin":0.5,"uMax":1,"cut":0,"shroud":1250},
+{"pos":"aboveLower","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.14,"over":1,"off":0.74,"peak":410,"time":2.46,"work":246,"wear":75.9,"leech":0.4,"under":0.23,"uMin":0.52,"uMax":1,"cut":0,"shroud":949},
+{"pos":"aboveLower","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.3,"over":1,"off":1.08,"peak":616,"time":3.13,"work":384,"wear":277.7,"leech":0.82,"under":0.74,"uMin":0.5,"uMax":1,"cut":0,"shroud":1181},
+{"pos":"aboveLower","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.08,"clear":6.19,"over":1,"off":0.74,"peak":435,"time":2.47,"work":257,"wear":82.5,"leech":0.38,"under":0.31,"uMin":0.52,"uMax":1,"cut":0,"shroud":982},
+{"pos":"aboveLower","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.22,"clear":6.28,"over":1,"off":1.08,"peak":589,"time":2.94,"work":396,"wear":300.2,"leech":0.79,"under":1.06,"uMin":0.5,"uMax":1,"cut":0,"shroud":1094},
+{"pos":"aboveLower","az":20,"aws":10,"letGo":-6,"cutter":false,"passed":6.1,"clear":5.96,"over":1,"off":0.53,"peak":1050,"time":2.89,"work":813,"wear":545.2,"leech":0.3,"under":1.1,"uMin":0.5,"uMax":1,"cut":0,"shroud":1596},
+{"pos":"aboveLower","az":20,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":6.47,"over":1,"off":1.2,"peak":294,"time":2.74,"work":132,"wear":96.5,"leech":0.57,"under":0.17,"uMin":0.5,"uMax":0.97,"cut":0,"shroud":640},
+{"pos":"aboveLower","az":20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.94,"clear":6.04,"over":1,"off":1.21,"peak":598,"time":2.99,"work":343,"wear":257,"leech":0.75,"under":0.62,"uMin":0.5,"uMax":1,"cut":0,"shroud":1185},
+{"pos":"aboveLower","az":20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.09,"over":1,"off":0.74,"peak":433,"time":2.39,"work":231,"wear":60.8,"leech":0.4,"under":0.2,"uMin":0.52,"uMax":1,"cut":0,"shroud":842},
+{"pos":"aboveLower","az":20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.17,"over":1,"off":1.08,"peak":592,"time":3.13,"work":355,"wear":249.3,"leech":0.88,"under":0.74,"uMin":0.5,"uMax":1,"cut":0,"shroud":1116},
+{"pos":"aboveLower","az":20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.07,"clear":6.22,"over":1,"off":0.74,"peak":402,"time":2.31,"work":235,"wear":58.3,"leech":0.43,"under":0.34,"uMin":0.5,"uMax":1,"cut":0,"shroud":1039},
+{"pos":"aboveLower","az":20,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.22,"clear":6.19,"over":1,"off":0.39,"peak":619,"time":3.04,"work":368,"wear":259.4,"leech":0.68,"under":1.38,"uMin":0.5,"uMax":1,"cut":0,"shroud":1090},
+{"pos":"aboveLower","az":45,"aws":10,"letGo":-6,"cutter":false,"passed":5.63,"clear":5.57,"over":1,"off":0.53,"peak":850,"time":2.83,"work":603,"wear":365.2,"leech":0.35,"under":1.14,"uMin":0.53,"uMax":1,"cut":0,"shroud":1145},
+{"pos":"aboveLower","az":45,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.44,"over":1,"off":1.2,"peak":292,"time":2.67,"work":108,"wear":67.6,"leech":0.77,"under":0.08,"uMin":0.53,"uMax":1,"cut":0,"shroud":556},
+{"pos":"aboveLower","az":45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.83,"clear":5.99,"over":1,"off":1.07,"peak":470,"time":2.91,"work":269,"wear":172.9,"leech":0.9,"under":0.41,"uMin":0.53,"uMax":1,"cut":0,"shroud":1019},
+{"pos":"aboveLower","az":45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.01,"clear":5.93,"over":1,"off":0.38,"peak":446,"time":2.51,"work":261,"wear":163.7,"leech":0.42,"under":0.49,"uMin":0.53,"uMax":1,"cut":0,"shroud":1038},
+{"pos":"aboveLower","az":45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.85,"clear":5.8,"over":1,"off":0.38,"peak":446,"time":2.53,"work":251,"wear":151.6,"leech":0.41,"under":0.76,"uMin":0.53,"uMax":1,"cut":0,"shroud":704},
+{"pos":"aboveLower","az":90,"aws":10,"letGo":-6,"cutter":false,"passed":5.67,"clear":5.61,"over":1,"off":0.53,"peak":400,"time":2.4,"work":170,"wear":125,"leech":0.41,"under":0.52,"uMin":0.58,"uMax":1,"cut":0,"shroud":1110},
+{"pos":"aboveLower","az":90,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.38,"over":1,"off":1.21,"peak":118,"time":2.15,"work":31,"wear":24.7,"leech":0.67,"under":0,"uMin":0.61,"uMax":1,"cut":0,"shroud":605},
+{"pos":"aboveLower","az":90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.05,"over":1,"off":0.38,"peak":234,"time":2.17,"work":84,"wear":58.3,"leech":0.39,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":1019},
+{"pos":"aboveLower","az":90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.05,"over":1,"off":0.38,"peak":231,"time":2.04,"work":83,"wear":57.5,"leech":0.38,"under":0,"uMin":0.61,"uMax":1,"cut":0,"shroud":1035},
+{"pos":"aboveLower","az":90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.8,"clear":5.74,"over":1,"off":0.39,"peak":229,"time":1.88,"work":78,"wear":53.7,"leech":0.43,"under":0.33,"uMin":0.61,"uMax":1,"cut":0,"shroud":639},
+{"pos":"aboveUpper","az":-20,"aws":10,"letGo":-6,"cutter":false,"passed":5.65,"clear":6.39,"over":1,"off":0.53,"peak":496,"time":3.84,"work":365,"wear":223.7,"leech":0.08,"under":1.31,"uMin":0.36,"uMax":1,"cut":0,"shroud":1075},
+{"pos":"aboveUpper","az":-20,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":6.71,"over":1,"off":1.23,"peak":167,"time":3.26,"work":75,"wear":56,"leech":0.03,"under":0.94,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":980},
+{"pos":"aboveUpper","az":-20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.87,"clear":6.31,"over":1,"off":1.12,"peak":309,"time":3.35,"work":172,"wear":119.2,"leech":0.05,"under":1.14,"uMin":0.36,"uMax":1,"cut":0,"shroud":926},
+{"pos":"aboveUpper","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.91,"clear":6.14,"over":1,"off":0.73,"peak":272,"time":3.17,"work":95,"wear":21.1,"leech":0.09,"under":0.42,"uMin":0.35,"uMax":1,"cut":0,"shroud":758},
+{"pos":"aboveUpper","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.32,"over":1,"off":1.12,"peak":317,"time":3.3,"work":170,"wear":117,"leech":0.03,"under":1.18,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":819},
+{"pos":"aboveUpper","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.77,"clear":6.13,"over":1,"off":0.28,"peak":308,"time":3.38,"work":118,"wear":20,"leech":0.31,"under":0.56,"uMin":0.35,"uMax":1,"cut":0,"shroud":628},
+{"pos":"aboveUpper","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.85,"clear":6.35,"over":1,"off":0.39,"peak":367,"time":3.41,"work":207,"wear":125.8,"leech":0.07,"under":1.23,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":668},
+{"pos":"aboveUpper","az":-45,"aws":10,"letGo":-6,"cutter":false,"passed":5.6,"clear":6.55,"over":1,"off":0.53,"peak":502,"time":3.82,"work":306,"wear":200.1,"leech":0.11,"under":1.44,"uMin":0.36,"uMax":1,"cut":0,"shroud":1070},
+{"pos":"aboveUpper","az":-45,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":9.56,"over":1,"off":1.21,"peak":133,"time":6.7,"work":87,"wear":48.5,"leech":0,"under":4.22,"uMin":0.42,"uMax":0.92,"cut":0,"shroud":1007},
+{"pos":"aboveUpper","az":-45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.89,"clear":6.66,"over":1,"off":1.08,"peak":243,"time":3.5,"work":125,"wear":100.6,"leech":0.03,"under":1.87,"uMin":0.39,"uMax":1,"cut":0,"shroud":883},
+{"pos":"aboveUpper","az":-45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.11,"clear":7.08,"over":1,"off":0.39,"peak":263,"time":3.58,"work":152,"wear":117.4,"leech":0.04,"under":1.57,"uMin":0.39,"uMax":1,"cut":0,"shroud":860},
+{"pos":"aboveUpper","az":-45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.79,"clear":6.72,"over":1,"off":0.38,"peak":302,"time":3.45,"work":153,"wear":80.1,"leech":0.1,"under":1.37,"uMin":0.39,"uMax":1,"cut":0,"shroud":654},
+{"pos":"aboveUpper","az":-90,"aws":10,"letGo":-6,"cutter":false,"passed":5.57,"clear":5.5,"over":1,"off":0.53,"peak":234,"time":2.76,"work":64,"wear":44.5,"leech":0.98,"under":0.65,"uMin":0.5,"uMax":1,"cut":0,"shroud":1078},
+{"pos":"aboveUpper","az":-90,"aws":5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.62,"over":1,"off":1.2,"peak":69,"time":2.38,"work":10,"wear":4.6,"leech":0,"under":0.6,"uMin":0.53,"uMax":0.86,"cut":0,"shroud":525},
+{"pos":"aboveUpper","az":-90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.88,"clear":6.09,"over":1,"off":1.12,"peak":143,"time":2.67,"work":32,"wear":11.3,"leech":0.45,"under":0.49,"uMin":0.5,"uMax":1,"cut":0,"shroud":924},
+{"pos":"aboveUpper","az":-90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.09,"clear":6.88,"over":1,"off":0.39,"peak":149,"time":3,"work":39,"wear":23.5,"leech":1.01,"under":0.72,"uMin":0.5,"uMax":1,"cut":0,"shroud":949},
+{"pos":"aboveUpper","az":-90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.76,"clear":5.7,"over":1,"off":0.39,"peak":168,"time":2.73,"work":38,"wear":25.5,"leech":0.47,"under":0.38,"uMin":0.5,"uMax":1,"cut":0,"shroud":664},
+{"pos":"aboveUpper","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":5.67,"clear":5.62,"over":1,"off":0.53,"peak":460,"time":3.61,"work":302,"wear":230.1,"leech":0.04,"under":1.12,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":1089},
+{"pos":"aboveUpper","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.5,"over":1,"off":1.23,"peak":177,"time":3.44,"work":77,"wear":50.7,"leech":0.07,"under":0.88,"uMin":0.36,"uMax":1,"cut":0,"shroud":752},
+{"pos":"aboveUpper","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.83,"clear":6.13,"over":1,"off":1.12,"peak":304,"time":3.57,"work":155,"wear":102.9,"leech":0.03,"under":1.01,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":1069},
+{"pos":"aboveUpper","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.89,"clear":6.11,"over":1,"off":0.73,"peak":279,"time":3.51,"work":100,"wear":20.5,"leech":0.1,"under":0.37,"uMin":0.33,"uMax":1,"cut":0,"shroud":856},
+{"pos":"aboveUpper","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.15,"over":1,"off":0.39,"peak":290,"time":3.63,"work":156,"wear":95.8,"leech":0.02,"under":0.98,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":1002},
+{"pos":"aboveUpper","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.81,"clear":5.76,"over":1,"off":0.29,"peak":273,"time":3.49,"work":96,"wear":21.1,"leech":0.09,"under":0.36,"uMin":0.35,"uMax":1,"cut":0,"shroud":629},
+{"pos":"aboveUpper","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.96,"clear":5.89,"over":1,"off":0.39,"peak":295,"time":3.67,"work":157,"wear":106.3,"leech":0.02,"under":0.83,"uMin":0.36,"uMax":0.97,"cut":0,"shroud":744},
+{"pos":"aboveUpper","az":20,"aws":10,"letGo":-6,"cutter":false,"passed":5.61,"clear":5.56,"over":1,"off":0.53,"peak":427,"time":3.94,"work":257,"wear":172.2,"leech":0.05,"under":0.72,"uMin":0.36,"uMax":1,"cut":0,"shroud":1098},
+{"pos":"aboveUpper","az":20,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.46,"over":1,"off":1.21,"peak":170,"time":3.93,"work":63,"wear":40.7,"leech":0.07,"under":0.38,"uMin":0.36,"uMax":1,"cut":0,"shroud":603},
+{"pos":"aboveUpper","az":20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.11,"over":1,"off":0.38,"peak":301,"time":3.93,"work":139,"wear":96.8,"leech":0.04,"under":0.54,"uMin":0.36,"uMax":1,"cut":0,"shroud":1149},
+{"pos":"aboveUpper","az":20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.11,"over":1,"off":0.74,"peak":248,"time":3.76,"work":86,"wear":16.5,"leech":0.12,"under":0.1,"uMin":0.37,"uMax":1,"cut":0,"shroud":856},
+{"pos":"aboveUpper","az":20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":5.91,"over":1,"off":0.38,"peak":301,"time":3.91,"work":136,"wear":91.5,"leech":0.09,"under":0.55,"uMin":0.36,"uMax":1,"cut":0,"shroud":1036},
+{"pos":"aboveUpper","az":20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.77,"clear":5.72,"over":1,"off":0.28,"peak":236,"time":3.77,"work":82,"wear":15.4,"leech":0.09,"under":0.08,"uMin":0.37,"uMax":0.98,"cut":0,"shroud":620},
+{"pos":"aboveUpper","az":20,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.79,"clear":5.73,"over":1,"off":0.39,"peak":285,"time":3.89,"work":126,"wear":74.9,"leech":0.08,"under":0.44,"uMin":0.36,"uMax":1,"cut":0,"shroud":667},
+{"pos":"aboveUpper","az":45,"aws":10,"letGo":-6,"cutter":false,"passed":5.59,"clear":5.54,"over":1,"off":0.53,"peak":332,"time":3.97,"work":179,"wear":129.8,"leech":0.2,"under":0.35,"uMin":0.42,"uMax":1,"cut":0,"shroud":1093},
+{"pos":"aboveUpper","az":45,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.39,"over":1,"off":1.2,"peak":129,"time":4.12,"work":40,"wear":24.6,"leech":0.3,"under":0.4,"uMin":0.39,"uMax":1,"cut":0,"shroud":650},
+{"pos":"aboveUpper","az":45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.87,"clear":6.04,"over":1,"off":0.38,"peak":220,"time":3.99,"work":84,"wear":49.6,"leech":0.29,"under":0.45,"uMin":0.42,"uMax":1,"cut":0,"shroud":1038},
+{"pos":"aboveUpper","az":45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.05,"clear":5.89,"over":1,"off":0.38,"peak":208,"time":3.98,"work":82,"wear":47.6,"leech":0.29,"under":0.43,"uMin":0.42,"uMax":1,"cut":0,"shroud":1032},
+{"pos":"aboveUpper","az":45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.75,"clear":5.68,"over":1,"off":0.39,"peak":207,"time":3.94,"work":78,"wear":39.5,"leech":0.29,"under":0.37,"uMin":0.42,"uMax":1,"cut":0,"shroud":683},
+{"pos":"aboveUpper","az":90,"aws":10,"letGo":-6,"cutter":false,"passed":5.61,"clear":5.56,"over":1,"off":0.53,"peak":191,"time":3.77,"work":66,"wear":57.8,"leech":0.85,"under":0.43,"uMin":0.53,"uMax":1,"cut":0,"shroud":1078},
+{"pos":"aboveUpper","az":90,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.39,"over":1,"off":1.2,"peak":67,"time":3.66,"work":13,"wear":9.4,"leech":0.85,"under":0.39,"uMin":0.53,"uMax":1,"cut":0,"shroud":650},
+{"pos":"aboveUpper","az":90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.04,"over":1,"off":0.38,"peak":116,"time":3.58,"work":33,"wear":24.8,"leech":0.64,"under":0.52,"uMin":0.53,"uMax":1,"cut":0,"shroud":1014},
+{"pos":"aboveUpper","az":90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.02,"clear":5.9,"over":1,"off":0.39,"peak":119,"time":3.55,"work":33,"wear":25.8,"leech":0.59,"under":0.45,"uMin":0.53,"uMax":1,"cut":0,"shroud":1032},
+{"pos":"aboveUpper","az":90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.77,"clear":5.71,"over":1,"off":0.39,"peak":107,"time":3.53,"work":30,"wear":22,"leech":0.57,"under":0.39,"uMin":0.53,"uMax":1,"cut":0,"shroud":663},
+{"pos":"belowLower","az":-20,"aws":10,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.18,"over":1,"off":0.53,"peak":882,"time":3.14,"work":772,"wear":611.5,"leech":0.76,"under":1.17,"uMin":0.53,"uMax":1,"cut":0,"shroud":1733},
+{"pos":"belowLower","az":-20,"aws":5,"letGo":-6,"cutter":false,"passed":5.96,"clear":6.61,"over":1,"off":1.21,"peak":268,"time":2.87,"work":129,"wear":123.1,"leech":0,"under":1.1,"uMin":0.53,"uMax":0.86,"cut":0,"shroud":662},
+{"pos":"belowLower","az":-20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.94,"clear":6.2,"over":1,"off":1.21,"peak":501,"time":3.03,"work":307,"wear":210.3,"leech":0.2,"under":0.85,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":1207},
+{"pos":"belowLower","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.85,"clear":6.15,"over":1,"off":0.74,"peak":365,"time":2.87,"work":217,"wear":57.3,"leech":0.68,"under":0.25,"uMin":0.5,"uMax":1,"cut":0,"shroud":1008},
+{"pos":"belowLower","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.17,"over":1,"off":1.18,"peak":549,"time":3.02,"work":336,"wear":211.1,"leech":0.47,"under":0.88,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":1074},
+{"pos":"belowLower","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.09,"clear":6.28,"over":1,"off":0.73,"peak":368,"time":2.93,"work":223,"wear":64.8,"leech":0.79,"under":0.12,"uMin":0.5,"uMax":1,"cut":0,"shroud":842},
+{"pos":"belowLower","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.17,"clear":6.31,"over":1,"off":0.39,"peak":559,"time":2.98,"work":361,"wear":231.9,"leech":0.66,"under":0.91,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":954},
+{"pos":"belowLower","az":-45,"aws":10,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.13,"over":1,"off":0.54,"peak":708,"time":3.06,"work":502,"wear":390.1,"leech":0.74,"under":1.06,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":1796},
+{"pos":"belowLower","az":-45,"aws":5,"letGo":-6,"cutter":false,"passed":5.97,"clear":6.64,"over":1,"off":1.23,"peak":218,"time":2.8,"work":97,"wear":114.6,"leech":0,"under":0.77,"uMin":0.53,"uMax":0.81,"cut":0,"shroud":785},
+{"pos":"belowLower","az":-45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.79,"clear":6.3,"over":1,"off":1.21,"peak":413,"time":2.96,"work":229,"wear":207.7,"leech":0,"under":0.71,"uMin":0.53,"uMax":0.92,"cut":0,"shroud":968},
+{"pos":"belowLower","az":-45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.24,"over":1,"off":0.39,"peak":449,"time":2.95,"work":247,"wear":190.3,"leech":0,"under":0.7,"uMin":0.53,"uMax":0.92,"cut":0,"shroud":1052},
+{"pos":"belowLower","az":-45,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.23,"clear":6.38,"over":1,"off":0.39,"peak":455,"time":2.93,"work":261,"wear":215.2,"leech":0,"under":0.98,"uMin":0.53,"uMax":0.94,"cut":0,"shroud":1135},
+{"pos":"belowLower","az":-90,"aws":10,"letGo":-6,"cutter":false,"passed":6.03,"clear":5.94,"over":1,"off":0.54,"peak":289,"time":2.51,"work":111,"wear":73.8,"leech":0.54,"under":0.51,"uMin":0.58,"uMax":1,"cut":0,"shroud":1444},
+{"pos":"belowLower","az":-90,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.46,"over":1,"off":1.21,"peak":85,"time":2.2,"work":18,"wear":16.8,"leech":0,"under":0.07,"uMin":0.61,"uMax":0.86,"cut":0,"shroud":609},
+{"pos":"belowLower","az":-90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.2,"over":1,"off":0.38,"peak":154,"time":2.51,"work":53,"wear":46.1,"leech":0.02,"under":0.08,"uMin":0.61,"uMax":0.94,"cut":0,"shroud":1163},
+{"pos":"belowLower","az":-90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.26,"over":1,"off":1.07,"peak":161,"time":2.55,"work":58,"wear":47.6,"leech":0.02,"under":0.16,"uMin":0.61,"uMax":0.94,"cut":0,"shroud":970},
+{"pos":"belowLower","az":-90,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.2,"clear":6.08,"over":1,"off":0.38,"peak":174,"time":2.46,"work":60,"wear":46.6,"leech":0.2,"under":0.92,"uMin":0.61,"uMax":0.97,"cut":0,"shroud":995},
+{"pos":"belowLower","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":6.09,"clear":6.14,"over":1,"off":0.53,"peak":972,"time":3.11,"work":826,"wear":567.4,"leech":0.92,"under":1.15,"uMin":0.53,"uMax":1,"cut":0,"shroud":1751},
+{"pos":"belowLower","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":5.97,"clear":6.56,"over":1,"off":1.21,"peak":273,"time":2.8,"work":132,"wear":109.1,"leech":0,"under":1.04,"uMin":0.53,"uMax":0.92,"cut":0,"shroud":656},
+{"pos":"belowLower","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.11,"over":1,"off":1.19,"peak":605,"time":3.02,"work":353,"wear":262.2,"leech":0.58,"under":0.96,"uMin":0.5,"uMax":0.97,"cut":0,"shroud":1127},
+{"pos":"belowLower","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.85,"clear":6.18,"over":1,"off":0.73,"peak":417,"time":2.92,"work":246,"wear":71.5,"leech":0.72,"under":0.41,"uMin":0.5,"uMax":1,"cut":0,"shroud":1050},
+{"pos":"belowLower","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":5.99,"clear":6.18,"over":1,"off":1.12,"peak":602,"time":3.01,"work":363,"wear":255.8,"leech":0.7,"under":0.89,"uMin":0.53,"uMax":1,"cut":0,"shroud":1058},
+{"pos":"belowLower","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.08,"clear":6.31,"over":1,"off":0.74,"peak":432,"time":2.96,"work":256,"wear":82.8,"leech":0.8,"under":0.17,"uMin":0.5,"uMax":1,"cut":0,"shroud":863},
+{"pos":"belowLower","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.19,"clear":6.29,"over":1,"off":1.12,"peak":575,"time":2.96,"work":378,"wear":248.3,"leech":0.77,"under":1.12,"uMin":0.53,"uMax":1,"cut":0,"shroud":910},
+{"pos":"belowLower","az":20,"aws":10,"letGo":-6,"cutter":false,"passed":6.05,"clear":6,"over":1,"off":0.54,"peak":933,"time":3.03,"work":761,"wear":464.7,"leech":0.46,"under":1.23,"uMin":0.5,"uMax":1,"cut":0,"shroud":1653},
+{"pos":"belowLower","az":20,"aws":5,"letGo":-6,"cutter":false,"passed":5.99,"clear":6.5,"over":1,"off":1.2,"peak":294,"time":2.75,"work":131,"wear":102.2,"leech":0,"under":0.59,"uMin":0.53,"uMax":0.94,"cut":0,"shroud":530},
+{"pos":"belowLower","az":20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.09,"over":1,"off":1.08,"peak":621,"time":2.99,"work":344,"wear":263.5,"leech":0.74,"under":0.83,"uMin":0.53,"uMax":1,"cut":0,"shroud":1110},
+{"pos":"belowLower","az":20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.15,"over":1,"off":0.73,"peak":430,"time":2.77,"work":239,"wear":64,"leech":0.74,"under":0.27,"uMin":0.5,"uMax":1,"cut":0,"shroud":999},
+{"pos":"belowLower","az":20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.01,"clear":6.11,"over":1,"off":1.19,"peak":612,"time":3.12,"work":364,"wear":261.2,"leech":0.8,"under":1.03,"uMin":0.53,"uMax":1,"cut":0,"shroud":987},
+{"pos":"belowLower","az":20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.08,"clear":6.21,"over":1,"off":0.74,"peak":411,"time":2.35,"work":224,"wear":62,"leech":0.45,"under":0.06,"uMin":0.5,"uMax":1,"cut":0,"shroud":975},
+{"pos":"belowLower","az":20,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.23,"clear":6.18,"over":1,"off":0.39,"peak":580,"time":3.07,"work":367,"wear":244.9,"leech":0.78,"under":1.26,"uMin":0.53,"uMax":1,"cut":0,"shroud":951},
+{"pos":"belowLower","az":45,"aws":10,"letGo":-6,"cutter":false,"passed":6.12,"clear":5.94,"over":1,"off":0.53,"peak":838,"time":2.9,"work":587,"wear":355.5,"leech":0.38,"under":1.21,"uMin":0.53,"uMax":1,"cut":0,"shroud":1525},
+{"pos":"belowLower","az":45,"aws":5,"letGo":-6,"cutter":false,"passed":5.99,"clear":6.4,"over":1,"off":1.21,"peak":255,"time":2.62,"work":104,"wear":59.6,"leech":0.63,"under":0.07,"uMin":0.53,"uMax":0.97,"cut":0,"shroud":607},
+{"pos":"belowLower","az":45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.12,"over":1,"off":1.08,"peak":528,"time":2.94,"work":294,"wear":218.1,"leech":0.83,"under":0.74,"uMin":0.53,"uMax":1,"cut":0,"shroud":1058},
+{"pos":"belowLower","az":45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.05,"over":1,"off":0.38,"peak":495,"time":2.75,"work":284,"wear":190.3,"leech":0.66,"under":0.88,"uMin":0.53,"uMax":1,"cut":0,"shroud":1084},
+{"pos":"belowLower","az":45,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.21,"clear":6.06,"over":1,"off":0.39,"peak":500,"time":2.64,"work":278,"wear":180.5,"leech":0.4,"under":0.92,"uMin":0.53,"uMax":1,"cut":0,"shroud":1028},
+{"pos":"belowLower","az":90,"aws":10,"letGo":-6,"cutter":false,"passed":5.66,"clear":5.61,"over":1,"off":0.53,"peak":412,"time":2.05,"work":171,"wear":134.3,"leech":0.4,"under":0.53,"uMin":0.61,"uMax":1,"cut":0,"shroud":1069},
+{"pos":"belowLower","az":90,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.41,"over":1,"off":1.21,"peak":130,"time":2.07,"work":33,"wear":24.3,"leech":0.53,"under":0,"uMin":0.61,"uMax":1,"cut":0,"shroud":599},
+{"pos":"belowLower","az":90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.08,"over":1,"off":0.39,"peak":268,"time":2.24,"work":89,"wear":58.2,"leech":0.54,"under":0,"uMin":0.61,"uMax":1,"cut":0,"shroud":1069},
+{"pos":"belowLower","az":90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.09,"over":1,"off":0.39,"peak":250,"time":2.12,"work":84,"wear":58,"leech":0.43,"under":0.01,"uMin":0.61,"uMax":1,"cut":0,"shroud":1024},
+{"pos":"belowLower","az":90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.78,"clear":5.72,"over":1,"off":0.39,"peak":246,"time":1.93,"work":79,"wear":55.1,"leech":0.42,"under":0.32,"uMin":0.61,"uMax":1,"cut":0,"shroud":635},
+{"pos":"belowUpper","az":-20,"aws":10,"letGo":-6,"cutter":false,"passed":6.08,"clear":5.91,"over":1,"off":0.53,"peak":474,"time":2.93,"work":331,"wear":220.9,"leech":0.08,"under":1.26,"uMin":0.42,"uMax":1,"cut":0,"shroud":1608},
+{"pos":"belowUpper","az":-20,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.53,"over":1,"off":1.23,"peak":147,"time":3.01,"work":70,"wear":43.7,"leech":0.22,"under":0.87,"uMin":0.39,"uMax":1,"cut":0,"shroud":778},
+{"pos":"belowUpper","az":-20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.83,"clear":6.12,"over":1,"off":1.19,"peak":277,"time":2.68,"work":157,"wear":135.4,"leech":0.09,"under":1.04,"uMin":0.39,"uMax":1,"cut":0,"shroud":1044},
+{"pos":"belowUpper","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.11,"over":1,"off":0.73,"peak":261,"time":2.42,"work":104,"wear":28.4,"leech":0.23,"under":0.25,"uMin":0.37,"uMax":1,"cut":0,"shroud":837},
+{"pos":"belowUpper","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.19,"over":1,"off":0.38,"peak":262,"time":2.79,"work":161,"wear":131.1,"leech":0.14,"under":0.87,"uMin":0.39,"uMax":1,"cut":0,"shroud":1022},
+{"pos":"belowUpper","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.82,"clear":5.75,"over":1,"off":0.28,"peak":255,"time":2.57,"work":101,"wear":27.4,"leech":0.35,"under":0.17,"uMin":0.37,"uMax":1,"cut":0,"shroud":637},
+{"pos":"belowUpper","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.93,"clear":5.87,"over":1,"off":0.39,"peak":258,"time":3,"work":155,"wear":119.5,"leech":0.31,"under":0.66,"uMin":0.39,"uMax":1,"cut":0,"shroud":701},
+{"pos":"belowUpper","az":-45,"aws":10,"letGo":-6,"cutter":false,"passed":5.64,"clear":6.14,"over":1,"off":0.53,"peak":489,"time":3.31,"work":325,"wear":244.8,"leech":0.1,"under":1.6,"uMin":0.42,"uMax":1,"cut":0,"shroud":1094},
+{"pos":"belowUpper","az":-45,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":7.12,"over":1,"off":1.23,"peak":149,"time":6.64,"work":75,"wear":60.1,"leech":3.48,"under":1.54,"uMin":0.42,"uMax":1,"cut":0,"shroud":790},
+{"pos":"belowUpper","az":-45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.47,"over":1,"off":1.19,"peak":297,"time":3.31,"work":186,"wear":143.1,"leech":0.07,"under":1.52,"uMin":0.42,"uMax":1,"cut":0,"shroud":907},
+{"pos":"belowUpper","az":-45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.06,"clear":6.38,"over":1,"off":1.08,"peak":293,"time":3.29,"work":176,"wear":129.9,"leech":0.27,"under":1.48,"uMin":0.42,"uMax":1,"cut":0,"shroud":830},
+{"pos":"belowUpper","az":-45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.87,"clear":6.69,"over":1,"off":0.38,"peak":299,"time":3.11,"work":184,"wear":133.6,"leech":0.03,"under":1.39,"uMin":0.42,"uMax":0.97,"cut":0,"shroud":686},
+{"pos":"belowUpper","az":-90,"aws":10,"letGo":-6,"cutter":false,"passed":5.56,"clear":5.49,"over":1,"off":0.53,"peak":266,"time":2.69,"work":81,"wear":54.9,"leech":0.94,"under":1,"uMin":0.53,"uMax":1,"cut":0,"shroud":1080},
+{"pos":"belowUpper","az":-90,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.64,"over":1,"off":1.2,"peak":85,"time":2.47,"work":15,"wear":9.3,"leech":0,"under":1.4,"uMin":0.53,"uMax":0.89,"cut":0,"shroud":543},
+{"pos":"belowUpper","az":-90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.88,"clear":6.06,"over":1,"off":0.39,"peak":159,"time":2.79,"work":41,"wear":21,"leech":0.7,"under":1.73,"uMin":0.53,"uMax":1,"cut":0,"shroud":966},
+{"pos":"belowUpper","az":-90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.06,"clear":5.94,"over":1,"off":0.39,"peak":162,"time":2.84,"work":49,"wear":41.6,"leech":0.7,"under":1.48,"uMin":0.53,"uMax":1,"cut":0,"shroud":919},
+{"pos":"belowUpper","az":-90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.77,"clear":5.71,"over":1,"off":0.39,"peak":204,"time":2.63,"work":47,"wear":30,"leech":0.66,"under":0.64,"uMin":0.53,"uMax":1,"cut":0,"shroud":665},
+{"pos":"belowUpper","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":5.68,"clear":5.62,"over":1,"off":0.53,"peak":446,"time":3.18,"work":318,"wear":303.3,"leech":0.03,"under":0.78,"uMin":0.42,"uMax":0.97,"cut":0,"shroud":1147},
+{"pos":"belowUpper","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.45,"over":1,"off":1.2,"peak":165,"time":3.24,"work":74,"wear":45.4,"leech":0.28,"under":0.78,"uMin":0.39,"uMax":1,"cut":0,"shroud":537},
+{"pos":"belowUpper","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.1,"over":1,"off":1.12,"peak":295,"time":3.24,"work":167,"wear":146.8,"leech":0.04,"under":0.84,"uMin":0.39,"uMax":0.97,"cut":0,"shroud":1062},
+{"pos":"belowUpper","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.89,"clear":6.09,"over":1,"off":0.74,"peak":272,"time":3.1,"work":107,"wear":22.9,"leech":0.24,"under":0.32,"uMin":0.37,"uMax":1,"cut":0,"shroud":871},
+{"pos":"belowUpper","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":6.16,"over":1,"off":0.39,"peak":268,"time":3.28,"work":160,"wear":113.4,"leech":0.05,"under":0.73,"uMin":0.39,"uMax":1,"cut":0,"shroud":1060},
+{"pos":"belowUpper","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.79,"clear":5.74,"over":1,"off":0.29,"peak":270,"time":3.05,"work":101,"wear":21.8,"leech":0.21,"under":0.36,"uMin":0.4,"uMax":1,"cut":0,"shroud":634},
+{"pos":"belowUpper","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.87,"clear":5.81,"over":1,"off":0.39,"peak":265,"time":3.29,"work":151,"wear":102.4,"leech":0.1,"under":0.61,"uMin":0.39,"uMax":1,"cut":0,"shroud":720},
+{"pos":"belowUpper","az":20,"aws":10,"letGo":-6,"cutter":false,"passed":5.65,"clear":5.6,"over":1,"off":0.53,"peak":427,"time":3.43,"work":295,"wear":230,"leech":0.05,"under":0.44,"uMin":0.39,"uMax":1,"cut":0,"shroud":1071},
+{"pos":"belowUpper","az":20,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.43,"over":1,"off":1.21,"peak":164,"time":3.6,"work":70,"wear":45.1,"leech":0.13,"under":0.56,"uMin":0.39,"uMax":1,"cut":0,"shroud":605},
+{"pos":"belowUpper","az":20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.11,"over":1,"off":1.07,"peak":263,"time":3.38,"work":157,"wear":93.8,"leech":0.08,"under":0.63,"uMin":0.39,"uMax":1,"cut":0,"shroud":1109},
+{"pos":"belowUpper","az":20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.89,"clear":6.09,"over":1,"off":0.74,"peak":247,"time":3.29,"work":97,"wear":20,"leech":0.34,"under":0.39,"uMin":0.4,"uMax":1,"cut":0,"shroud":868},
+{"pos":"belowUpper","az":20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":5.91,"over":1,"off":0.39,"peak":262,"time":3.4,"work":149,"wear":93.6,"leech":0.1,"under":0.46,"uMin":0.39,"uMax":1,"cut":0,"shroud":1055},
+{"pos":"belowUpper","az":20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.12,"clear":6.2,"over":1,"off":0.74,"peak":244,"time":3.24,"work":95,"wear":22.4,"leech":0.28,"under":0.48,"uMin":0.4,"uMax":1,"cut":0,"shroud":1018},
+{"pos":"belowUpper","az":20,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.79,"clear":5.74,"over":1,"off":0.39,"peak":268,"time":3.37,"work":142,"wear":86.4,"leech":0.12,"under":0.44,"uMin":0.39,"uMax":1,"cut":0,"shroud":671},
+{"pos":"belowUpper","az":45,"aws":10,"letGo":-6,"cutter":false,"passed":5.6,"clear":5.55,"over":1,"off":0.53,"peak":390,"time":3.65,"work":216,"wear":138,"leech":0.26,"under":0.42,"uMin":0.42,"uMax":1,"cut":0,"shroud":1082},
+{"pos":"belowUpper","az":45,"aws":5,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.4,"over":1,"off":1.21,"peak":145,"time":3.78,"work":48,"wear":27,"leech":0.31,"under":0.34,"uMin":0.42,"uMax":1,"cut":0,"shroud":604},
+{"pos":"belowUpper","az":45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.87,"clear":6.06,"over":1,"off":0.39,"peak":230,"time":3.63,"work":102,"wear":56.7,"leech":0.39,"under":0.34,"uMin":0.42,"uMax":1,"cut":0,"shroud":1061},
+{"pos":"belowUpper","az":45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":5.89,"over":1,"off":0.38,"peak":230,"time":3.63,"work":100,"wear":56.3,"leech":0.38,"under":0.41,"uMin":0.42,"uMax":1,"cut":0,"shroud":1027},
+{"pos":"belowUpper","az":45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.76,"clear":5.69,"over":1,"off":0.39,"peak":235,"time":3.64,"work":100,"wear":52.7,"leech":0.33,"under":0.32,"uMin":0.42,"uMax":1,"cut":0,"shroud":643},
+{"pos":"belowUpper","az":90,"aws":10,"letGo":-6,"cutter":false,"passed":5.61,"clear":5.56,"over":1,"off":0.53,"peak":226,"time":3.54,"work":77,"wear":54.6,"leech":0.71,"under":0.36,"uMin":0.53,"uMax":1,"cut":0,"shroud":1086},
+{"pos":"belowUpper","az":90,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.39,"over":1,"off":1.2,"peak":74,"time":2.71,"work":18,"wear":12,"leech":0.61,"under":0.18,"uMin":0.56,"uMax":1,"cut":0,"shroud":644},
+{"pos":"belowUpper","az":90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.87,"clear":6.07,"over":1,"off":0.38,"peak":148,"time":3.34,"work":44,"wear":31.3,"leech":0.47,"under":0.48,"uMin":0.53,"uMax":1,"cut":0,"shroud":1050},
+{"pos":"belowUpper","az":90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.01,"clear":5.97,"over":1,"off":0.39,"peak":138,"time":3.32,"work":42,"wear":29.6,"leech":0.48,"under":0.39,"uMin":0.53,"uMax":1,"cut":0,"shroud":1023},
+{"pos":"belowUpper","az":90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.77,"clear":5.72,"over":1,"off":0.39,"peak":133,"time":3.3,"work":39,"wear":27.5,"leech":0.47,"under":0.32,"uMin":0.53,"uMax":1,"cut":0,"shroud":658},
+{"pos":"middle","az":-20,"aws":10,"letGo":-6,"cutter":false,"passed":6.12,"clear":6.42,"over":1,"off":0.53,"peak":740,"time":2.97,"work":463,"wear":201.3,"leech":0.07,"under":0.01,"uMin":0.47,"uMax":1,"cut":0,"shroud":1939},
+{"pos":"middle","az":-20,"aws":5,"letGo":-6,"cutter":false,"passed":5.97,"clear":6.45,"over":1,"off":1.23,"peak":238,"time":2.94,"work":104,"wear":32.2,"leech":0.36,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":750},
+{"pos":"middle","az":-20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.2,"over":1,"off":1.21,"peak":457,"time":3.12,"work":237,"wear":84.9,"leech":0.66,"under":0.09,"uMin":0.47,"uMax":1,"cut":0,"shroud":1159},
+{"pos":"middle","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.91,"clear":6.18,"over":1,"off":0.74,"peak":405,"time":2.46,"work":213,"wear":55.5,"leech":0.17,"under":0.02,"uMin":0.46,"uMax":1,"cut":0,"shroud":865},
+{"pos":"middle","az":-20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6,"clear":6.34,"over":1,"off":1.21,"peak":478,"time":3.2,"work":245,"wear":91.6,"leech":0.68,"under":0.36,"uMin":0.47,"uMax":1,"cut":0,"shroud":1141},
+{"pos":"middle","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.09,"clear":6.31,"over":1,"off":0.89,"peak":375,"time":2.32,"work":203,"wear":52.2,"leech":0.17,"under":0.02,"uMin":0.46,"uMax":1,"cut":0,"shroud":1455},
+{"pos":"middle","az":-20,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.19,"clear":6.47,"over":1,"off":1.19,"peak":446,"time":2.96,"work":238,"wear":89.8,"leech":0.36,"under":0.04,"uMin":0.47,"uMax":1,"cut":0,"shroud":1169},
+{"pos":"middle","az":-45,"aws":10,"letGo":-6,"cutter":false,"passed":6.13,"clear":6.26,"over":1,"off":0.54,"peak":614,"time":2.74,"work":337,"wear":137.7,"leech":0.35,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1940},
+{"pos":"middle","az":-45,"aws":5,"letGo":-6,"cutter":false,"passed":5.99,"clear":7.33,"over":1,"off":1.23,"peak":206,"time":4.66,"work":101,"wear":41.8,"leech":0.96,"under":0.02,"uMin":0.47,"uMax":0.97,"cut":0,"shroud":794},
+{"pos":"middle","az":-45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.24,"over":1,"off":1.18,"peak":383,"time":3.07,"work":188,"wear":66.5,"leech":0.43,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1093},
+{"pos":"middle","az":-45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6,"clear":6.38,"over":1,"off":1.21,"peak":385,"time":3.12,"work":188,"wear":70,"leech":0.57,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1091},
+{"pos":"middle","az":-45,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.18,"clear":6.5,"over":1,"off":1.18,"peak":380,"time":3.06,"work":184,"wear":71.1,"leech":0.7,"under":0.01,"uMin":0.47,"uMax":1,"cut":0,"shroud":1023},
+{"pos":"middle","az":-90,"aws":10,"letGo":-6,"cutter":false,"passed":5.7,"clear":5.64,"over":1,"off":0.53,"peak":257,"time":2.28,"work":78,"wear":29.3,"leech":0.57,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":1062},
+{"pos":"middle","az":-90,"aws":5,"letGo":-6,"cutter":false,"passed":6.01,"clear":6.53,"over":1,"off":1.24,"peak":89,"time":6.05,"work":24,"wear":15.1,"leech":0,"under":0,"uMin":0.58,"uMax":0.92,"cut":0,"shroud":804},
+{"pos":"middle","az":-90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.08,"over":1,"off":1.07,"peak":175,"time":2.4,"work":46,"wear":19.1,"leech":0.52,"under":0,"uMin":0.58,"uMax":0.97,"cut":0,"shroud":968},
+{"pos":"middle","az":-90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.09,"over":1,"off":0.39,"peak":171,"time":2.5,"work":46,"wear":18.7,"leech":0.72,"under":0,"uMin":0.58,"uMax":0.97,"cut":0,"shroud":915},
+{"pos":"middle","az":-90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.91,"clear":5.84,"over":1,"off":0.38,"peak":171,"time":2.21,"work":48,"wear":18.5,"leech":0.52,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":693},
+{"pos":"middle","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":6.07,"clear":6.14,"over":1,"off":0.53,"peak":736,"time":2.95,"work":476,"wear":191.1,"leech":0.04,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1787},
+{"pos":"middle","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":5.97,"clear":6.44,"over":1,"off":1.2,"peak":265,"time":3.02,"work":104,"wear":36,"leech":0.71,"under":0.07,"uMin":0.47,"uMax":1,"cut":0,"shroud":652},
+{"pos":"middle","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.12,"over":1,"off":1.21,"peak":480,"time":2.68,"work":244,"wear":88.8,"leech":0.21,"under":0.1,"uMin":0.47,"uMax":1,"cut":0,"shroud":1137},
+{"pos":"middle","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.91,"clear":6.19,"over":1,"off":0.8,"peak":402,"time":2.33,"work":212,"wear":59.4,"leech":0.15,"under":0.14,"uMin":0.46,"uMax":1,"cut":0,"shroud":1924},
+{"pos":"middle","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":5.99,"clear":6.28,"over":1,"off":1.21,"peak":488,"time":2.69,"work":253,"wear":103.7,"leech":0.1,"under":0.05,"uMin":0.47,"uMax":1,"cut":0,"shroud":1064},
+{"pos":"middle","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":6.08,"clear":6.31,"over":1,"off":0.74,"peak":385,"time":2.28,"work":208,"wear":63.1,"leech":0.13,"under":0.06,"uMin":0.44,"uMax":0.98,"cut":0,"shroud":920},
+{"pos":"middle","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":6.23,"clear":6.41,"over":1,"off":1.12,"peak":458,"time":2.68,"work":243,"wear":91.5,"leech":0.09,"under":0.02,"uMin":0.47,"uMax":1,"cut":0,"shroud":1104},
+{"pos":"middle","az":20,"aws":10,"letGo":-6,"cutter":false,"passed":5.68,"clear":5.62,"over":1,"off":0.53,"peak":696,"time":2.89,"work":427,"wear":169.9,"leech":0.06,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1192},
+{"pos":"middle","az":20,"aws":5,"letGo":-6,"cutter":false,"passed":6,"clear":6.38,"over":1,"off":1.2,"peak":241,"time":2.67,"work":95,"wear":29.2,"leech":0.6,"under":0.08,"uMin":0.47,"uMax":1,"cut":0,"shroud":579},
+{"pos":"middle","az":20,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.82,"clear":6.11,"over":1,"off":1.12,"peak":447,"time":2.43,"work":228,"wear":79.2,"leech":0.04,"under":0,"uMin":0.47,"uMax":0.97,"cut":0,"shroud":1109},
+{"pos":"middle","az":20,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.89,"clear":6.08,"over":1,"off":0.73,"peak":346,"time":2.66,"work":172,"wear":52.7,"leech":0.15,"under":0.02,"uMin":0.46,"uMax":1,"cut":0,"shroud":925},
+{"pos":"middle","az":20,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.09,"over":1,"off":0.38,"peak":426,"time":2.49,"work":221,"wear":75.3,"leech":0.14,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":1057},
+{"pos":"middle","az":20,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.8,"clear":5.76,"over":1,"off":0.28,"peak":328,"time":2.67,"work":163,"wear":45.2,"leech":0.29,"under":0.01,"uMin":0.46,"uMax":1,"cut":0,"shroud":707},
+{"pos":"middle","az":20,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.84,"clear":5.79,"over":1,"off":0.38,"peak":434,"time":2.53,"work":210,"wear":73.5,"leech":0.18,"under":0,"uMin":0.47,"uMax":1,"cut":0,"shroud":731},
+{"pos":"middle","az":45,"aws":10,"letGo":-6,"cutter":false,"passed":5.59,"clear":5.54,"over":1,"off":0.53,"peak":603,"time":3.05,"work":313,"wear":117,"leech":0.34,"under":0,"uMin":0.53,"uMax":1,"cut":0,"shroud":1110},
+{"pos":"middle","az":45,"aws":5,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.39,"over":1,"off":1.2,"peak":232,"time":2.89,"work":76,"wear":25.9,"leech":0.52,"under":0.09,"uMin":0.53,"uMax":1,"cut":0,"shroud":653},
+{"pos":"middle","az":45,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":5.99,"over":1,"off":0.38,"peak":361,"time":3.01,"work":167,"wear":55.5,"leech":0.36,"under":0.01,"uMin":0.53,"uMax":1,"cut":0,"shroud":999},
+{"pos":"middle","az":45,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.04,"clear":5.88,"over":1,"off":0.38,"peak":362,"time":3.04,"work":160,"wear":55.3,"leech":0.4,"under":0,"uMin":0.53,"uMax":1,"cut":0,"shroud":1033},
+{"pos":"middle","az":45,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.74,"clear":5.68,"over":1,"off":0.38,"peak":370,"time":3.06,"work":158,"wear":53.8,"leech":0.4,"under":0,"uMin":0.53,"uMax":1,"cut":0,"shroud":637},
+{"pos":"middle","az":90,"aws":10,"letGo":-6,"cutter":false,"passed":5.64,"clear":5.59,"over":1,"off":0.53,"peak":321,"time":2.85,"work":110,"wear":40.7,"leech":0.29,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":1094},
+{"pos":"middle","az":90,"aws":5,"letGo":-6,"cutter":false,"passed":6.02,"clear":6.35,"over":1,"off":1.2,"peak":95,"time":2,"work":24,"wear":9.6,"leech":0.37,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":643},
+{"pos":"middle","az":90,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.86,"clear":6.03,"over":1,"off":0.38,"peak":192,"time":2.2,"work":57,"wear":21.7,"leech":0.31,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":1015},
+{"pos":"middle","az":90,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.01,"clear":5.96,"over":1,"off":0.39,"peak":188,"time":2.23,"work":56,"wear":20.9,"leech":0.33,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":1042},
+{"pos":"middle","az":90,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.74,"clear":5.68,"over":1,"off":0.39,"peak":196,"time":2.19,"work":53,"wear":20.6,"leech":0.34,"under":0,"uMin":0.58,"uMax":1,"cut":0,"shroud":617},
+{"pos":"none","az":0,"aws":10,"letGo":-6,"cutter":false,"passed":5.61,"clear":5.56,"over":1,"off":0.53,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":1086},
+{"pos":"none","az":0,"aws":10,"letGo":-6,"cutter":true,"passed":-1,"clear":-1,"over":0.46,"off":5.39,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2852,"shroud":1106},
+{"pos":"none","az":0,"aws":5,"letGo":-6,"cutter":false,"passed":6.03,"clear":6.41,"over":1,"off":1.21,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":587},
+{"pos":"none","az":0,"aws":5,"letGo":-6,"cutter":true,"muRig":0.06,"passed":-1,"clear":-1,"over":0.95,"off":5.42,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2128,"shroud":333},
+{"pos":"none","az":0,"aws":5,"letGo":-6,"cutter":true,"passed":-1,"clear":-1,"over":0.93,"off":5.44,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2053,"shroud":351},
+{"pos":"none","az":0,"aws":7.5,"letGo":-3,"cutter":false,"passed":5.85,"clear":6.06,"over":1,"off":1.07,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":1056},
+{"pos":"none","az":0,"aws":7.5,"letGo":-3,"cutter":true,"passed":-1,"clear":-1,"over":0.07,"off":5.41,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2392,"shroud":648},
+{"pos":"none","az":0,"aws":7.5,"letGo":-6,"cutter":false,"fine":1,"passed":5.9,"clear":6.08,"over":1,"off":0.74,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":910},
+{"pos":"none","az":0,"aws":7.5,"letGo":-6,"cutter":false,"passed":6.01,"clear":5.94,"over":1,"off":0.39,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":1037},
+{"pos":"none","az":0,"aws":7.5,"letGo":-6,"cutter":true,"muRig":0.06,"passed":-1,"clear":-1,"over":0.61,"off":5.41,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2422,"shroud":616},
+{"pos":"none","az":0,"aws":7.5,"letGo":-6,"cutter":true,"passed":-1,"clear":-1,"over":0.07,"off":5.41,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2387,"shroud":639},
+{"pos":"none","az":0,"aws":7.5,"letGo":-9,"cutter":false,"fine":1,"passed":5.78,"clear":5.73,"over":1,"off":0.28,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":613},
+{"pos":"none","az":0,"aws":7.5,"letGo":-9,"cutter":false,"passed":5.78,"clear":5.73,"over":1,"off":0.39,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":0,"shroud":652},
+{"pos":"none","az":0,"aws":7.5,"letGo":-9,"cutter":true,"passed":-1,"clear":-1,"over":0.07,"off":5.41,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2386,"shroud":689},
+{"pos":"none","az":0,"aws":7.5,"letGo":6,"cutter":true,"passed":-1,"clear":-1,"over":0.1,"off":5.41,"peak":0,"time":0,"work":0,"wear":0,"leech":0,"under":0,"uMin":1,"uMax":0,"cut":2385,"shroud":611}];
+
+/* What the tack simulation needs to know about the boat: the sail as cut, the rig it can meet, the sheets' blocks, and the radar. */
+const TK = RG.genoa.tack;
+function tackInputs({ radar, cutter = true, from = 1, aws = 7.5 }) {     // radar: { x, y, z } of the radome's centre, or null; from: the side the sail starts on, 1 = starboard
+  const { nu, nv, ropeN } = TK, pts = [], thin = .022, K = { radar: 0, cutter: 1, mast: 2, spreader: 3, shroud: 4 }, mx = RG.mastX, foot = roofY(mx, 0);
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pts.push(...GENOA.pt(i/nu, j/nv));
+  const wires = RIG_WIRES.filter(w => w.name.includes('shroud') || (cutter && w.name === 'cutter stay')).map(w => ({ a: w.a, b: w.b, r: thin + w.r, kind: w.name === 'cutter stay' ? K.cutter : K.shroud }));
+  [.035, -.035].forEach(d => wires.push({ a: [mx + d, foot, 0], b: [mx + d, RG.mastTop, 0], r: RG.mastSize[1]/2 + .012, kind: K.mast }));                // the oval mast as two round ones
+  const bars = RG.spreaders.flatMap(([y, l]) => [1, -1].map(s => ({ a: [mx, y, s*.06], b: [mx, y, s*(l + .01)], r: RG.spreaderBlade.tipChord/2 + .012, kind: K.spreader })));
+  const D = RG.radar, z = radar ? radar.z*from : 0; let dome = null;
+  if (radar) { dome = { x: radar.x, y: radar.y, z, r: D.diameter/2, h: D.height }; const y = radar.y - D.height/2 - .05; bars.push({ a: [mx + (radar.x - mx)*.3, y, z*.3], b: [mx + (radar.x - mx)*.95, y, z*.95], r: .075, kind: K.radar }); }
+  const c = GENOA.pt(1, 0), bx = GENOA.clew[0] - .72, bz = halfB(bx) - .11, block = [bx, deckY(bx, bz) + .08, bz], C = cutterEnds(), fx = cutter ? lerp(C.deck[0], C.mast[0], (2.1 - C.deck[1])/(C.mast[1] - C.deck[1])) + .3 : mx + .5, sz = halfB(mx) - .02;
+  return { nu, nv, ropeN, pts, wires, bars, dome, block, home: c, sheetLen: Math.hypot(c[0] - bx, c[1] - block[1], c[2] - bz) - .18, leech: Math.hypot(...GENOA.pt(1, 1).map((q, i) => q - c[i])),
+    lazy: [[mx - .7, 2.1, sz + .14], [mx + .95, 2.0, sz + .02], [Math.max(fx, mx + .95), 2.0, .3], [Math.max(fx, mx + .95), 2.0, -.3], [mx + .95, 1.9, -sz - .02], [mx - .7, 1.75, -sz - .14]],   // the new sheet leads outside the shrouds and round the front
+    deck: deckY(8, .5) + .03, roof: HO.roof + .06, passX: fx, aws, set: TK.set };
+}
+
 /* Radar beam, from the Lowrance Broadband 3G installation guide: the vertical beam reaches 25° above and below
    horizontal, and half the power lies within 12.5° of horizontal (-3 dB width 25°); horizontal beam width 5.2°.
    Shown as two translucent cones around the radome, shaded where the mast and spreaders stand in the beam,
@@ -3112,6 +3504,7 @@ function buildRadarBeam() {
   css.textContent = `#radarPanel{position:fixed;left:16px;top:96px;width:340px;max-height:calc(100dvh - 250px);overflow:auto;max-width:calc(100vw - 32px)}#radarPanel[hidden]{display:none}
   @media (max-width:760px){#radarPanel{top:auto;bottom:calc(112px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:45dvh}}
   .tack-table{width:100%;border-collapse:collapse;font-size:12px;margin:2px 0 4px}.tack-table th{text-align:left;font-weight:600;color:var(--ink2);padding:3px 2px;vertical-align:bottom}.tack-table td{padding:4px 2px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+  #tackPlay{scroll-margin-top:70px}.tack-sim h2{margin:14px 2px 0;font-size:13px}#tackGraph{display:block;width:100%;height:56px;margin-top:10px;background:rgba(20,39,95,.06);border-radius:6px}#tgArea{fill:#b8452c}#tgNow{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}#tackSeek{width:100%;margin:6px 0 2px}.tack-ctl{display:flex;align-items:center;gap:14px;font-size:13px}.tack-ctl button{padding:7px 14px;border:0;border-radius:8px;background:rgba(20,39,95,.08);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}#tackNow{display:grid;grid-template-columns:1fr auto;gap:3px 8px;margin:8px 2px 0;font-size:13px}#tackNow dt{color:var(--ink2)}#tackNow dd{margin:0;font-variant-numeric:tabular-nums}.tack-grid{table-layout:fixed}.tack-grid td,.tack-grid th{text-align:center;padding:4px 1px}.tack-grid th:first-child,.tack-grid td:first-child{text-align:left;width:31%}.tack-grid .bad{color:#a4331f;font-weight:600}.tack-grid .me{outline:2px solid var(--ink);outline-offset:-2px;border-radius:5px}
   .radar-key{display:flex;gap:12px;margin:8px 2px 0;font-size:12px;color:var(--ink2)}.radar-key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}`;
   document.head.append(css);
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'radarPanel'; panel.open = true; panel.hidden = true;
@@ -3119,8 +3512,17 @@ function buildRadarBeam() {
     <fieldset class="pick" id="radarPick" style="grid-template-columns:1fr"><legend>Radar height on the mast</legend></fieldset>
     <fieldset class="seg"><legend>Side of the mast the radar is mounted on</legend><div id="radarAz" class="chips"></div></fieldset>
     <div class="radar-key"><span><i style="background:${RB.fullColour}"></i>Full beam ±${RB.full}°</span><span><i style="background:${RB.mainColour}"></i>Half power ±${RB.main}°</span><span>Gaps: blocked by the rig</span></div>
-    <div class="sea-run"><button id="tackPlay">Play a tack</button></div>
-    <div class="stats" id="azStats"></div><div class="stats" id="radarStats"></div><div class="stats" id="tackStats"></div>
+    <div class="tack-sim"><h2>Simulate a tack</h2>
+      <fieldset class="seg"><legend>The genoa crosses</legend><div id="tkFrom"><label><input type="radio" name="tkFrom" value="1" checked>Starboard to port</label><label><input type="radio" name="tkFrom" value="-1">Port to starboard</label></div></fieldset>
+      <fieldset class="seg"><legend>Apparent wind</legend><div id="tkWind">${TK.lazyWinds.map(w => `<label><input type="radio" name="tkWind" value="${w}"${w === 7.5 ? ' checked' : ''}>${Math.round(w*1.944)} knots</label>`).join('')}</div></fieldset>
+      <fieldset class="seg"><legend>Cutter stay</legend><div id="tkCut"><label><input type="radio" name="tkCut" value="0" checked>Taken off</label><label><input type="radio" name="tkCut" value="1">Rigged</label></div></fieldset>
+      <div class="sea-run"><button id="tackPlay">Simulate a tack</button></div>
+      <div id="tackLive" hidden>
+        <svg id="tackGraph" viewBox="0 0 300 56" preserveAspectRatio="none" role="img" aria-label="Force of the sail on the radar through the tack"><path id="tgArea"/><line id="tgNow" y1="0" y2="56"/></svg>
+        <input id="tackSeek" type="range" min="0" value="0" aria-label="Time in the tack">
+        <div class="tack-ctl"><button id="tackPause">Pause</button><label><input type="checkbox" id="tackSlow"> Slow motion</label><label><input type="checkbox" id="tackClear"> See-through</label></div>
+        <dl id="tackNow"></dl><p class="fine" id="tackEnd" aria-live="polite"></p></div></div>
+    <div class="stats" id="tackStats"></div><div class="stats" id="azStats"></div><div class="stats" id="radarStats"></div>
     <p class="fine">Beam from the Lowrance Broadband 3G installation guide. Shadows are found by tracing the beam past the mast, spreaders and rigging, with the sails down. The mount stands square on the oval mast in every direction; the radar turns with it, so its heading has to be corrected by the same angle in the display's settings. Ranges use the standard radar horizon, 2.21 × √height in nautical miles.</p></div>`;
   document.body.append(panel);
   RB.positions.forEach(p => {
@@ -3133,14 +3535,14 @@ function buildRadarBeam() {
   });
   const f1 = v => v.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), f0 = v => Math.round(v).toLocaleString('en-GB');
   const side = (a, b) => { const m = ((a + b)/2)%360; return m < 22.5 || m > 337.5 ? 'ahead' : m < 157.5 ? (m < 67.5 ? 'starboard bow' : m < 112.5 ? 'starboard beam' : 'starboard quarter') : m < 202.5 ? 'astern' : m < 247.5 ? 'port quarter' : m < 292.5 ? 'port beam' : 'port bow'; };
+  // every height and direction from the precomputed tacks: how hard the sail works the radome, and whether it hangs up on it
+  const sides = [...new Set(RB.bearings.map(b => Math.abs(b[0])))].sort((a, b) => a - b);
   const tackTable = () => {
-    const rows = RB.positions.map(p => {
-      const r = tackReport(radarCentre(p.id)), me = p.id === radarState.pos ? ' style="font-weight:700"' : '';
-      return `<tr${me}><td>${p.name.replace(' (now)', ', now')}</td><td>${r.touches ? `${f1(r.speed)} m/s` : '—'}</td><td>${r.touches ? `${f0(r.wrapDeg)}°` : '—'}</td><td>${r.touches ? `${f0(r.partMin*100)}–${f0(r.partMax*100)} %${r.leech ? ', leech' : ''}` : 'Clear'}</td><td>${r.touches ? `${f0(r.share*100)} %` : '—'}</td></tr>`;
-    }).join('');
-    panel.querySelector('#tackStats').innerHTML = `<h2>Genoa against the radome in a tack</h2>
-      <table class="tack-table"><thead><tr><th>Radar height</th><th>Cloth speed</th><th>Bend</th><th>Part of sail, from luff</th><th>Time touching</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="fine">A ${TK.time}-second tack with the ${Math.round(RG.genoa.overlap*100)} % genoa. Lower cloth speed and less bend are gentler; the leech, with its UV strip and leech line, is the roughest part to drag across.</p>`;
+    const bare = tackSummary('none', 0), cut = tackSummary('none', 0, true), grid = (f, title, why) => `<h2>${title}</h2><table class="tack-table tack-grid"><thead><tr><th>Radar height</th>${sides.map(a => `<th>${a ? `${a}°` : 'Ahead'}</th>`).join('')}</tr></thead><tbody>${RB.positions.map(p => `<tr><td>${p.name.replace(' (now)', '')}</td>${sides.map(a => { const [t, bad] = f(tackSummary(p.id, a)); return `<td class="${bad ? 'bad' : ''}${p.id === radarState.pos && a === Math.abs(radarState.az) ? ' me' : ''}">${t}</td>`; }).join('')}</tr>`).join('')}</tbody></table><p class="fine">${why}</p>`;
+    panel.querySelector('#tackStats').innerHTML = grid(q => [f0(q.work), false], 'Chafe in a tack, joules', 'Rubbing work of the sail on the radome and its bracket, middle value of the simulated tacks. Less is better for the sail and the radar.')
+      + grid(q => [f0(q.peak), false], 'Hardest push on the radar, newtons', '10 N is the weight of 1 kg. Middle value of the tacks.')
+      + grid(q => [q.hung ? `${q.hung}/${q.n}` : 'none', q.hung > 0], 'Tacks where the sail hung up', `Without a radar the sail ${bare.hung ? `hung up in ${bare.hung} of ${bare.n} tacks` : 'never hung up'}. With the cutter stay rigged, even with no radar, it hung up in ${cut.hung} of ${cut.n}.`)
+      + `<p class="fine">Tacks both ways in ${TK.lazyWinds.map(w => Math.round(w*1.944)).join(', ')} knots of apparent wind and with the old sheet let go a little earlier or later. Left and right count the same, as the boat tacks both ways. Cloth weight, friction and crew speed are typical values, not measured on board: trust the order of the positions more than the exact numbers. A finer simulation of the ahead and 20° positions gave the same order, with up to a third less chafe.</p>`;
   };
   const cm = d => d <= 0 ? 'touches' : d < 1 ? `${f0(d*100)} cm` : `${f1(d)} m`, bad = (t, on) => on ? `<b style="color:#a4331f">${t}</b>` : t;
   const mainsail = (c, az) => az && c.main < 90 ? `to ${f0(c.main)}°` : 'Clear';
@@ -3150,8 +3552,8 @@ function buildRadarBeam() {
     const run = ++azRun, box = panel.querySelector('#azStats'), pos = radarState.pos;
     box.innerHTML = `<h2>The directions compared, at this height</h2>
       <table class="tack-table"><thead><tr><th>Radar</th><th>Blind sector</th><th>Nearest wire</th><th>Genoa in a tack</th><th>Mainsail out</th></tr></thead><tbody>${RB.bearings.map(([v, name]) => {
-        const c = radarCentre(pos, v), k = radarClearance(c), t = tackReport(c);
-        return `<tr${v === radarState.az ? ' style="font-weight:700"' : ''}><td>${name}</td><td data-az="${v}">…</td><td>${bad(`${cm(k.wire.d)}, ${k.wire.name}`, k.wire.d < RB.tight)}</td><td>${t.touches ? `rubs, ${f0(t.wrapDeg)}° bend` : 'Clear'}</td><td>${mainsail(k, v)}</td></tr>`; }).join('')}</tbody></table>
+        const c = radarCentre(pos, v), k = radarClearance(c), t = tackSummary(pos, Math.abs(v));
+        return `<tr${v === radarState.az ? ' style="font-weight:700"' : ''}><td>${name}</td><td data-az="${v}">…</td><td>${bad(`${cm(k.wire.d)}, ${k.wire.name}`, k.wire.d < RB.tight)}</td><td>${t.touches ? `rubs, ${f0(t.work)} J` : 'Clear'}</td><td>${mainsail(k, v)}</td></tr>`; }).join('')}</tbody></table>
       <p class="fine">Blind sector: the widest one, in degrees clockwise from the bow (90° is starboard, 180° astern, 270° port). Mainsail out: how far the sail can be let out on the radar's side before it lies against the radome.</p>`;
     const next = i => {
       if (run !== azRun || i >= RB.bearings.length || panel.hidden) return;
@@ -3163,7 +3565,7 @@ function buildRadarBeam() {
   }
   function update() {
     placeRadar(radarState.pos, radarState.az);
-    if (tackAnim.playing) tackAnim.start(radarCentre(radarState.pos));
+    if (tackAnim.on) runTack();
     const r = buildRadarBeam(), hz = t => 2.21*(Math.sqrt(r.hw) + Math.sqrt(t)), row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
     panel.querySelector('#radarCurrent').textContent = `${f1(r.hw)} m above water`;
     panel.querySelector(`#radarPick input[value="${radarState.pos}"]`).checked = true; panel.querySelector(`#radarAz input[value="${radarState.az}"]`).checked = true;
@@ -3178,91 +3580,39 @@ function buildRadarBeam() {
       <h2>Shadows from the rig</h2><dl>${row('Beam power lost all round', `${f1(lost*100)} %`)}${sec || row('Shadow sectors', 'None')}</dl>`;
     tackTable(); azTable(); A.renderer.shadowMap.needsUpdate = true; A.wake();
   }
-  panel.querySelector('#tackPlay').addEventListener('click', e => {
-    if (tackAnim.playing) { tackAnim.stop(); e.target.textContent = 'Play a tack'; } else { tackAnim.start(radarCentre(radarState.pos)); e.target.textContent = 'Stop the tack'; }
-    A.renderer.shadowMap.needsUpdate = true; A.wake();
+  const $ = q => panel.querySelector(q), pick = n => +$(`input[name="${n}"]:checked`).value, knots = v => f0(v*1.944);
+  const wake = () => { A.renderer.shadowMap.needsUpdate = true; A.wake(); };
+  function onTack(q) {                                     // called for each new simulated frame and each drawn one
+    $('#tackLive').hidden = !tackAnim.on; $('#tackPlay').textContent = tackAnim.on ? 'Stop and clear' : 'Simulate a tack'; G.radarBeam.visible = !tackAnim.on && !panel.hidden; if (!tackAnim.on) return wake();
+    const n = q.ended ? q.frames : q.total, x = i => 300*i/Math.max(1, n - 1), top = Math.max(300, ...q.info.map(v => v.radar)); $('#tackSeek').max = n - 1; $('#tackSeek').value = Math.max(0, q.at);
+    if (q.frames > 1) $('#tgArea').setAttribute('d', `M0 56${q.info.map((v, i) => `L${x(i).toFixed(1)} ${(56 - 52*v.radar/top).toFixed(1)}`).join('')}L${x(q.frames - 1).toFixed(1)} 56Z`); $('#tgNow').setAttribute('x1', x(q.at)); $('#tgNow').setAttribute('x2', x(q.at));
+    $('#tackPause').textContent = q.playing ? 'Pause' : 'Play'; const v = q.now; if (!v) return;
+    const deg = Math.round(Math.abs(v.awa)), side = (v.awa > 0) === (q.opt.from > 0) ? 'port' : 'starboard';
+    $('#tackNow').innerHTML = `<dt>Time from the helm going down</dt><dd>${f1(Math.max(0, v.time))} s</dd><dt>Wind over the bow</dt><dd>${deg < 2 ? 'dead ahead' : `${deg}° to ${side}`}</dd><dt>Pull on the new sheet</dt><dd>${f0(v.pull)} N</dd><dt>Sail against the radar</dt><dd>${f0(v.radar)} N</dd>${q.opt.cutter ? `<dt>Sail and sheet against the cutter stay</dt><dd>${f0(v.cutter)} N</dd>` : ''}`;
+    const R = q.result, m = R && R.stat.radar; $('#tackEnd').textContent = !q.ended ? 'Working it out as it plays…' : !R ? 'The simulation stopped with an error.' : `${R.over < .98 ? `The sail hangs up: ${f0(R.over*100)} % of the leech gets across.` : `The clew passes the mast after ${f1(R.passed)} s and the whole leech is over after ${f1(R.clear)} s.`} The sail lies against the radar for ${f1(m.time)} s, hardest push ${f0(m.peak)} N, chafe ${f0(m.work)} J. Red on the sail shows where it rubs on the radar.`;
+  }
+  function runTack() { const c = radarCentre(radarState.pos); tackAnim.speed = $('#tackSlow').checked ? .3 : 1; tackAnim.start({ radar: { x: c.x, y: c.y, z: c.z }, cutter: pick('tkCut') === 1, from: pick('tkFrom'), aws: pick('tkWind') }, onTack); wake(); }
+  $('#tackPlay').addEventListener('click', () => {
+    if (tackAnim.on) return tackAnim.stop();
+    const near = Math.min(innerWidth, innerHeight) < 600; A.setView('hero', true); Object.assign(A.view, { tx: near ? 2 : .4, ty: near ? 4 : 6.6, tz: near ? 0 : .9, th: 1.0, ph: 1.5, r: near ? 40 : 31 }); runTack(); $('#tackPlay').scrollIntoView({ block: 'start' });
   });
+  ['tkFrom', 'tkWind', 'tkCut'].forEach(n => $('#' + n).addEventListener('change', () => { if (tackAnim.on) runTack(); }));
+  $('#tackPause').addEventListener('click', () => { tackAnim.toggle(); wake(); }); $('#tackSeek').addEventListener('input', e => { tackAnim.seek(+e.target.value); wake(); });
+  $('#tackClear').addEventListener('change', e => { tackAnim.clear = e.target.checked; wake(); });
+  $('#tackSlow').addEventListener('change', e => { tackAnim.speed = e.target.checked ? .3 : 1; });
   let hooked = false;
   let A = null;
   window.radarBeamLayer = on => {
     A = window.alizee; G.radarBeam.visible = on; panel.hidden = !on;
-    if (!hooked) { A.hooks.push(dt => tackAnim.tick(dt)); hooked = true; }
-    if (!on && tackAnim.playing) { tackAnim.stop(); panel.querySelector('#tackPlay').textContent = 'Play a tack'; }
+    if (!hooked) { A.hooks.push(dt => { const moved = tackAnim.tick(dt); if (moved) A.renderer.shadowMap.needsUpdate = true; return moved; }); hooked = true; }
+    if (!on && tackAnim.on) tackAnim.stop();
     if (on) update(); else { placeRadar(RB.positions.find(p => p.current).id, 0); disposeTree(G.radarBeam); G.radarBeam.clear(); }   // nothing of the beam stays in memory
   };
 })();
 
-/* The genoa tacking past the mast and radome. Each horizontal slice of the sail swings about the forestay from
-   one side to the other; where it meets the radome or the mast it wraps around them and slides across.
-   This gives an animation and, for each radar height, how hard the sail works the radome during a tack. */
-const TK = RG.genoa.tack;
+/* The genoa tacking past the mast and radome: the cloth simulation of js/44-tack-engine.js, run in a worker while the page draws it.
+   The sail always starts to starboard in the engine; a tack the other way is mirrored on the way in (tackInputs) and on the way out (draw). */
 G.tackSail = new T.Group(); G.tackSail.visible = false; G.rig.add(G.tackSail);
-
-let tackSlicesMemo = null;                                // sail slices, made the first time the radar panel needs them
-const tackSlices = () => tackSlicesMemo || (tackSlicesMemo = (() => {
-  const n = TK.slices;
-  return Array.from({ length: n + 1 }, (_, j) => {
-    const v = j/n, P = GENOA.pt(0, v), Q = GENOA.pt(1, v), c = GENOA.chord(v)*TK.clothFactor;
-    return { v, P, Q, c, theta0: Math.atan2(Math.abs(Q[2]) + .15, c) };          // sheeted angle off the centreline
-  });
-})());
-
-/* Obstacles in plan at height y: circles [x, radius, name, z]. */
-function tackObstacles(y, radar) {
-  const out = [];
-  if (y >= radar.plate && y <= radar.plate + SPEC.rig.radar.height) out.push([radar.x, SPEC.rig.radar.diameter/2, 'radar', radar.z]);
-  if (y < RG.mastTop) out.push([RG.mastX, RG.mastSize[0]/2, 'mast', 0]);
-  return out;
-}
-
-/* Path of one slice of cloth in plan, from the luff at angle theta (+ = starboard), wrapping round obstacles.
-   Returns points [x, z, s] along the cloth and any contacts { name, wrap (rad), at (m from the luff) }. */
-function clothPath(P, c, theta, y, radar) {
-  const pts = [[P[0], 0, 0]], contacts = [], obs = tackObstacles(y, radar);
-  // mast and radome are joined by the mount, so the cloth passes them as one body: on its starboard side until the sail has swung past its middle
-  const edge = obs.flatMap(([cx, r, , cz]) => { const D = Math.hypot(P[0] - cx, cz), m = Math.atan2(cz, P[0] - cx), w = Math.asin(Math.min(1, r/D)); return [m - w, m + w]; });
-  const side = !obs.length || theta >= (Math.min(...edge) + Math.max(...edge))/2 ? 1 : -1;
-  let x = P[0], z = 0, s = 0, h = Math.PI - theta;                                // heading angle in the (x, z) plane; π = straight aft
-  const step = (len, hh) => { const L = Math.min(len, c - s); x += Math.cos(hh)*L; z += Math.sin(hh)*L; s += L; pts.push([x, z, s]); };
-  while (obs.length && s < c) {
-    let best = null;                                                               // the one that turns the cloth most from its straight line comes first
-    obs.forEach(([cx, r, name, cz], i) => {
-      const wx = cx - x, wz = cz - z, D = Math.hypot(wx, wz); if (D <= r + 1e-3) return;
-      if (wx*Math.cos(h) + wz*Math.sin(h) <= 0 || side*(wx*Math.sin(h) - wz*Math.cos(h)) <= -r) return;   // behind, or the straight cloth passes clear of it
-      let ht = Math.atan2(wz, wx) - side*Math.asin(r/D); while (ht - h > Math.PI) ht -= 2*Math.PI; while (h - ht > Math.PI) ht += 2*Math.PI;
-      if (!best || Math.abs(ht - h) > best.wrap) best = { i, r, name, D, ht, wrap: Math.abs(ht - h) };
-    });
-    if (!best) break;
-    obs.splice(best.i, 1); const { r, name, D, ht, wrap } = best;
-    step(Math.sqrt(D*D - r*r), ht); if (s >= c) break;
-    contacts.push({ name, wrap, at: s });
-    const k = Math.max(2, Math.ceil(wrap/.12)); for (let i = 1; i <= k; i++) step(r*wrap/k, ht + (h - ht)*i/k);
-  }
-  if (s < c) step(c - s, h);
-  return { pts, contacts };
-}
-
-/* How a radar height fares over one tack. */
-function tackReport(radar) {
-  const T0 = TK.time, steps = 80; let touch = 0, total = 0, speed = 0, wrap = 0, partMin = 1, partMax = 0, leech = false;
-  tackSlices().forEach(sl => {
-    const yC = sl.P[1] + (sl.Q[1] - sl.P[1])*.5;
-    if (yC < radar.plate - .6 || yC > radar.plate + .9) return;
-    for (let i = 0; i <= steps; i++) {
-      const f = i/steps, th = sl.theta0*Math.cos(Math.PI*f), w = sl.theta0*Math.PI/T0*Math.sin(Math.PI*f);
-      const yAt = s => lerp(sl.P[1], sl.Q[1], s/sl.c);
-      // re-test against the radome with the cloth's height where it would reach it
-      const dR = sl.P[0] - radar.x, yR = yAt(dR);
-      const p2 = clothPath(sl.P, sl.c, th, yR, radar), hit = p2.contacts.find(q => q.name === 'radar');
-      total++;
-      if (!hit) continue;
-      touch++; speed = Math.max(speed, w*hit.at); wrap = Math.max(wrap, hit.wrap);
-      partMin = Math.min(partMin, hit.at/sl.c); partMax = Math.max(partMax, hit.at/sl.c);
-      if (sl.c - hit.at < TK.leechNear) leech = true;
-    }
-  });
-  return { touches: touch > 0, share: total ? touch/total : 0, speed, wrapDeg: wrap*180/Math.PI, partMin, partMax, leech };
-}
 
 /* What stands near the radome: the nearest wire, the sheeted genoa on each side, and how far the mainsail can be let out on the radome's side
    before it lies against it (90 or more: it never does). Distances in metres from the radome's skin; 0 = they touch. */
@@ -3275,34 +3625,66 @@ function radarClearance(c) {
   return { wire, genoa: { stbd: genoa[0], port: genoa[1] }, main };
 }
 
-/* ---------- Animation ---------- */
+/* What the precomputed tacks (js/47-tack-results.js) say about one radar position, tacking both ways. 'none' is the bare rig. */
+function tackSummary(pos, az, cutter = false) {
+  const rows = TACK_RESULTS.filter(r => r.pos === pos && r.cutter === cutter && !r.muRig && !r.fine && (pos === 'none' || r.az === az || r.az === -az)), med = k => { const v = rows.map(r => r[k]).sort((a, b) => a - b), n = v.length; return n ? (v[(n - 1) >> 1] + v[n >> 1])/2 : 0; };
+  const hung = r => r.over < .98;
+  return { n: rows.length, hung: rows.filter(hung).length, time: med('time'), peak: med('peak'), peakMax: Math.max(0, ...rows.map(r => r.peak)), work: med('work'), wear: med('wear'), leech: rows.filter(r => r.leech > .1).length, touches: rows.some(r => r.time > .05) };
+}
+
+/* ---------- Running and drawing a tack ---------- */
 const tackAnim = (() => {
-  const nu = 30; let geo = null, pos = null, mesh = null, t = 0, radar = null, playing = false;
-  const make = () => {                                  // the sail mesh exists only while a tack is playing
-    const nv = tackSlices().length; geo = new T.BufferGeometry(); pos = new Float32Array(nv*(nu + 1)*3); const idx = [];
-    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu; i++) { const a = j*(nu + 1) + i, b = a + nu + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setIndex(idx);
-    mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ color: C('#eeeee8'), roughness: .8, side: T.DoubleSide })); mesh.castShadow = true; G.tackSail.add(mesh);
+  const FPS = 30, UP = 3, { nu, nv, ropeN } = TK, W = nu + 1, N = W*(nv + 1), stride = N*3 + 6*ropeN + N;             // a frame: sail points, two sheets, and how much each point has been rubbed
+  let worker = null, frames = [], info = [], ended = false, result = null, t = 0, playing = false, on = false, mesh = null, ropes = [], opt = null, note = () => {}, speed = 1, clear = false;
+  const workerFn = function (engine) {
+    onmessage = e => { const E = engine(e.data.I), fps = e.data.fps, N = E.N, M = 2*E.M; let next = E.settle - .3;
+      while (E.t < E.end) { E.step(); if (E.t < next) continue; next += 1/fps; const f = new Float32Array(N*4 + M*3); for (let k = 0; k < (N + M)*3; k++) f[k] = E.p[k]; for (let k = 0; k < N; k++) f[(N + M)*3 + k] = E.wear[k];
+        postMessage({ f, time: E.time, awa: E.awa(), pull: E.pull, radar: E.time > 0 ? E.soft[0] : 0, cutter: E.soft[1] }, [f.buffer]); }
+      postMessage({ result: E.result() }); };
   };
-  const frame = () => {
-    const ph = (t % (2*TK.time + 2*TK.pause))/TK.time, q0 = clamp(ph, 0, 1), q1 = clamp(ph - 1 - TK.pause/TK.time, 0, 1), back = ph > 1 + TK.pause/TK.time;   // over, pause, and back
-    tackSlices().forEach((sl, j) => {
-      const th = back ? -sl.theta0*Math.cos(Math.PI*q1) : sl.theta0*Math.cos(Math.PI*q0);
-      const dR = sl.P[0] - radar.x, yR = lerp(sl.P[1], sl.Q[1], clamp(dR/sl.c, 0, 1));
-      const path = clothPath(sl.P, sl.c, th, yR, radar).pts;
-      for (let i = 0; i <= nu; i++) {
-        const s = sl.c*i/nu; let k = 1; while (k < path.length - 1 && path[k][2] < s) k++;
-        const a = path[k - 1], b = path[k], q = b[2] > a[2] ? (s - a[2])/(b[2] - a[2]) : 0, o = (j*(nu + 1) + i)*3;
-        pos[o] = lerp(a[0], b[0], q); pos[o + 1] = lerp(sl.P[1], sl.Q[1], i/nu) - RG.genoa.footRound*Math.sin(Math.PI*i/nu)*Math.pow(1 - sl.v, 8); pos[o + 2] = lerp(a[1], b[1], q);
-      }
-    });
-    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
-  };
+  const NU = nu*UP, NV = nv*UP;
+  const look = () => { if (!mesh) return; const m = mesh.material; m.transparent = clear; m.opacity = clear ? .45 : 1; m.depthWrite = !clear; m.needsUpdate = true; };
+  function make() {                                      // a finer sheet drawn smoothly through the simulated points
+    const geo = new T.BufferGeometry(), n = (NU + 1)*(NV + 1), idx = [], uv = new Float32Array(n*2);
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const k = j*(NU + 1) + i; uv[k*2] = i/NU; uv[k*2 + 1] = j/NV; if (i < NU && j < NV) idx.push(k, k + NU + 1, k + 1, k + NU + 1, k + NU + 2, k + 1); }
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n*3), 3)); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(n*3).fill(1), 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const cloth = G.genoa.children.find(m => m.isMesh && m.material.map).material;
+    mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ map: cloth.map, roughness: .8, envMapIntensity: .55, side: T.DoubleSide, vertexColors: true })); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; G.tackSail.add(mesh); look();
+    ropes = [0, 1].map(() => { const g = new T.BufferGeometry(), r = new T.Mesh(g, new T.MeshStandardMaterial({ color: C('#f2f2ee'), roughness: .7 })); r.frustumCulled = false; G.tackSail.add(r); return r; });
+  }
+  const cr = f => { const f2 = f*f, f3 = f2*f; return [(-f3 + 2*f2 - f)/2, (3*f3 - 5*f2 + 2)/2, (-3*f3 + 4*f2 + f)/2, (f3 - f2)/2]; }, CR = Array.from({ length: UP }, (_, i) => cr(i/UP));
+  function draw(at) {
+    const F = frames[at]; if (!F) return; const pos = mesh.geometry.attributes.position.array, col = mesh.geometry.attributes.color.array, s = opt.from, wearAt = (N + 2*ropeN)*3;
+    // first along each row, then up the columns; ends are mirrored outwards so the edges keep their slope
+    const tmp = draw.tmp || (draw.tmp = new Float32Array((nv + 1)*(NU + 1)*4)), val = (j, i, c) => { const q = m => c < 3 ? F[(j*W + m)*3 + c] : F[wearAt + j*W + m]; return i < 0 ? 2*q(0) - q(1) : i > nu ? 2*q(nu) - q(nu - 1) : q(i); };
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= NU; i++) { const b = Math.min(nu - 1, Math.floor(i/UP)), w = i === NU ? null : CR[i - b*UP]; for (let c = 0; c < 4; c++) tmp[(j*(NU + 1) + i)*4 + c] = w ? w[0]*val(j, b - 1, c) + w[1]*val(j, b, c) + w[2]*val(j, b + 1, c) + w[3]*val(j, b + 2, c) : val(j, nu, c); }
+    const up = (j, i, c) => { const q = m => tmp[(m*(NU + 1) + i)*4 + c]; return j < 0 ? 2*q(0) - q(1) : j > nv ? 2*q(nv) - q(nv - 1) : q(j); };
+    for (let j = 0; j <= NV; j++) { const b = Math.min(nv - 1, Math.floor(j/UP)), w = j === NV ? null : CR[j - b*UP]; for (let i = 0; i <= NU; i++) { const k = (j*(NU + 1) + i)*3, v = c => w ? w[0]*up(b - 1, i, c) + w[1]*up(b, i, c) + w[2]*up(b + 1, i, c) + w[3]*up(b + 2, i, c) : up(nv, i, c);
+      pos[k] = v(0); pos[k + 1] = v(1); pos[k + 2] = s*v(2); const r = clamp(v(3)/TK.wearShown, 0, 1); col[k] = 1; col[k + 1] = 1 - .8*r; col[k + 2] = 1 - .88*r; } }
+    mesh.geometry.attributes.position.needsUpdate = mesh.geometry.attributes.color.needsUpdate = true; mesh.geometry.computeVertexNormals();
+    const pt = k => new V3(F[k*3], F[k*3 + 1], s*F[k*3 + 2]), clew = pt(nu);
+    ropes.forEach((r, i) => { r.geometry.dispose(); r.geometry = new T.TubeGeometry(new T.CatmullRomCurve3([clew, ...Array.from({ length: ropeN }, (_, k) => pt(N + i*ropeN + k))], false, 'centripetal'), 90, .009, 6); });
+  }
+  const report = () => note({ frames: frames.length, at: Math.min(frames.length - 1, Math.floor(t*FPS)), now: info[Math.min(info.length - 1, Math.floor(t*FPS))], info, total: Math.round((TK.set.turn + TK.set.after + .3)*FPS), ended, result, playing, opt });
+  function stop() {
+    if (worker) { worker.terminate(); worker = null; } if (!on) return; on = playing = false; frames = []; info = []; result = null; draw.tmp = null;
+    G.tackSail.visible = false; if (mesh) { mesh.material.map = null; disposeTree(G.tackSail); G.tackSail.clear(); mesh = null; ropes = []; }
+    const shown = document.querySelector('[data-layer="genoa"]').getAttribute('aria-pressed') === 'true'; G.genoa.visible = shown; G.furledGenoa.visible = !shown; G.cutter.visible = true; report();
+  }
   return {
-    start(r) { if (!mesh) make(); radar = r; playing = true; t = 0; G.tackSail.visible = true; G.genoa.visible = false; G.furledGenoa.visible = false; frame(); },
-    stop() { playing = false; G.tackSail.visible = false; if (mesh) { G.tackSail.remove(mesh); disposeTree(mesh); mesh = geo = pos = null; } const on = document.querySelector('[data-layer="genoa"]').getAttribute('aria-pressed') === 'true'; G.genoa.visible = on; G.furledGenoa.visible = !on; },
-    tick(dt) { if (!playing) return false; t += dt; frame(); return true; },
-    get playing() { return playing; },
+    start(o, onNote) {
+      stop(); note = onNote; opt = o; frames = []; info = []; ended = false; result = null; t = 0; on = playing = true; make(); mesh.visible = false; G.tackSail.visible = true; G.genoa.visible = false; G.furledGenoa.visible = false; G.cutter.visible = o.cutter;
+      const url = URL.createObjectURL(new Blob([`(${workerFn.toString()})(${tackEngine.toString()});`], { type: 'text/javascript' })); worker = new Worker(url); URL.revokeObjectURL(url);
+      worker.onmessage = e => { const d = e.data; if (d.f) { frames.push(d.f); info.push({ time: d.time, awa: d.awa, pull: d.pull, radar: d.radar, cutter: d.cutter }); if (frames.length === 1) { mesh.visible = true; draw(0); } } else { result = d.result; ended = true; worker.terminate(); worker = null; } report(); };
+      worker.onerror = () => { ended = true; report(); };
+      worker.postMessage({ I: tackInputs(o), fps: FPS }); report();
+    },
+    stop,
+    seek(f) { t = f/FPS; playing = false; draw(clamp(Math.floor(t*FPS), 0, frames.length - 1)); report(); },
+    toggle() { if (!playing && ended && Math.floor(t*FPS) >= frames.length - 1) t = 0; playing = !playing; report(); },
+    set speed(v) { speed = v; }, set clear(v) { clear = v; look(); },
+    tick(dt) { if (!on || !playing || !frames.length) return false; const was = Math.floor(t*FPS), end = (frames.length - 1)/FPS; t = Math.min(end, t + dt*speed); if (t >= end && ended) playing = false; const f = Math.floor(t*FPS); if (f !== was || !playing) { draw(f); report(); } return true; },
+    get on() { return on; }, get playing() { return playing; },
   };
 })();
 

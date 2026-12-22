@@ -217,7 +217,15 @@ const SPEC = {
     mainsail: { headBelowTop: 0.20, clewInset: 0.14, headWidth: 0.16, roach: 0.22, camber: 0.05, battens: [0.23, 0.44, 0.64, 0.83], logoV: 0.69 }, // [P] owner's photo
     // 140 % roller genoa [M owner]: LP (clew square to the luff) = 1.40 x J (forestay foot to the mast). Trim and shape are [P]
     genoa: { overlap: 1.40, tackF: 0.05, headF: 0.965, clewY: 2.35, clewZ: 1.72, headWidth: 0.13, hollow: 0.10, footRound: 0.05, camber: 0.085, uvWidth: 0.34, uvPrint: '#0b1845', twist: 6,
-      tack: { time: 4, pause: 1.2, slices: 160, clothFactor: 1.04, leechNear: 0.5 } },   // [E] a tack: the sail crosses in about 4 s; cloth slightly longer than the chord
+      // Cloth simulation of a tack (js/44-tack-engine.js). Cloth weights kg/m2, compliances m/N, friction and crew figures are [E], typical for a cruising dacron genoa.
+      tack: { nu: 18, nv: 42, ropeN: 26, wearShown: 12, lazyWinds: [5, 7.5, 10],     // mesh; apparent wind speeds the positions are compared in, m/s (10, 15 and 19 knots)
+        set: { sub: 20, settle: 2.5, turn: 6, after: 4.5, swing: .30,  // steps per 1/60 s; seconds to settle, to turn through the wind, and to sheet home; first swing out, rad
+          awa: 34, lull: .25,                                       // apparent wind angle on each tack, and how much the wind drops as the boat slows head to wind
+          cloth: .55, clothOnly: .31, leechTape: .06, rope: .16,    // cloth with the air it carries, cloth alone, leech tape and sheet per metre
+          stretch: 2e-6, shear: 4e-5, bend: 1e-3, ropeStretch: 2e-5, damp: .35, cp: 2.4, thick: .012,
+          patch: 1.05, patchBend: 2e-5,                             // clew patch: its radius, m, and how little it bends
+          muDome: .25, muRig: .18, leechU: .92,
+          letGo: -6, slack: .3, haul: 2.6, grind: .5, hand: 350, winch: 1300 } } },   // old sheet let go at this wind angle; hand hauling m/s up to 'hand' newtons, then the winch
     // [M owner] flat stainless bar 0.20 m long out to starboard on top of the masthead; the HF wire's block hangs from it
     // 0.10 m out, level with the top of the masthead, and the 0.9 m VHF whip stands at its end. x: fore-aft from the mast's centre [E]
     vhf: { x: -0.05, arm: 0.20, armWidth: 0.025, armThick: 0.005, block: 0.10, sheave: 0.022, base: 0.07, length: 0.90 },

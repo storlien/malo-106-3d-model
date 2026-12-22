@@ -1,0 +1,7 @@
+import fs from 'node:fs'; import { loadBoat } from './lib.mjs';
+const [out, pos, az, cutter, aws, over] = process.argv.slice(2), B = loadBoat(), RB = B.SPEC.rig.radarBeam, s = B.RADAR.seat(+az), pl = RB.positions.find(q => q.id === pos)?.plate ?? B.RADAR.y0;
+const I = B.tackInputs({ radar: pos === 'none' ? null : { x: s.x, y: pl + .14, z: s.z }, cutter: cutter !== '0', aws: +aws }); I.set = { ...I.set, ...JSON.parse(over || '{}') };
+if (I.set.nu) { const r = B.TK; r.nu = I.set.nu; r.nv = I.set.nv; Object.assign(I, B.tackInputs({ radar: I.dome && { x: I.dome.x, y: I.dome.y, z: I.dome.z }, cutter: cutter !== '0', aws: +aws }), { set: I.set }); }
+const t0 = Date.now(), E = B.tackEngine(I), F = []; let n = 0; while (E.t < E.end) { E.step(); if (E.t > E.settle && E.t >= E.settle + n*.75) { n++; F.push([E.time, E.awa(), ...Array.from(E.p, x => +x.toFixed(3))]); } }
+const R = E.result(), q = R.stat; console.log(out.split('/').pop().padEnd(12), 'passed', R.passed.toFixed(1), 'home', R.home.toFixed(1), 'clear', R.clear.toFixed(1), 'over', R.over.toFixed(2), 'clew0', F[0].slice(2 + E.clew*3, 5 + E.clew*3).join(' '), '| radar peak', q.radar.peak.toFixed(0), 'time', q.radar.time.toFixed(1), 'work', q.radar.work.toFixed(0), 'leech', q.radar.leech.toFixed(1), '| cutter', q.cutter.peak.toFixed(0), '|', ((Date.now() - t0)/1000).toFixed(0) + 's');
+fs.writeFileSync(out, JSON.stringify({ W: E.W, N: E.N, I: { wires: I.wires, bars: I.bars, dome: I.dome }, F, R: E.result() }));

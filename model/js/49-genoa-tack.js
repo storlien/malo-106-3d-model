@@ -1,74 +1,6 @@
-/* The genoa tacking past the mast and radome. Each horizontal slice of the sail swings about the forestay from
-   one side to the other; where it meets the radome or the mast it wraps around them and slides across.
-   This gives an animation and, for each radar height, how hard the sail works the radome during a tack. */
-const TK = RG.genoa.tack;
+/* The genoa tacking past the mast and radome: the cloth simulation of js/44-tack-engine.js, run in a worker while the page draws it.
+   The sail always starts to starboard in the engine; a tack the other way is mirrored on the way in (tackInputs) and on the way out (draw). */
 G.tackSail = new T.Group(); G.tackSail.visible = false; G.rig.add(G.tackSail);
-
-let tackSlicesMemo = null;                                // sail slices, made the first time the radar panel needs them
-const tackSlices = () => tackSlicesMemo || (tackSlicesMemo = (() => {
-  const n = TK.slices;
-  return Array.from({ length: n + 1 }, (_, j) => {
-    const v = j/n, P = GENOA.pt(0, v), Q = GENOA.pt(1, v), c = GENOA.chord(v)*TK.clothFactor;
-    return { v, P, Q, c, theta0: Math.atan2(Math.abs(Q[2]) + .15, c) };          // sheeted angle off the centreline
-  });
-})());
-
-/* Obstacles in plan at height y: circles [x, radius, name, z]. */
-function tackObstacles(y, radar) {
-  const out = [];
-  if (y >= radar.plate && y <= radar.plate + SPEC.rig.radar.height) out.push([radar.x, SPEC.rig.radar.diameter/2, 'radar', radar.z]);
-  if (y < RG.mastTop) out.push([RG.mastX, RG.mastSize[0]/2, 'mast', 0]);
-  return out;
-}
-
-/* Path of one slice of cloth in plan, from the luff at angle theta (+ = starboard), wrapping round obstacles.
-   Returns points [x, z, s] along the cloth and any contacts { name, wrap (rad), at (m from the luff) }. */
-function clothPath(P, c, theta, y, radar) {
-  const pts = [[P[0], 0, 0]], contacts = [], obs = tackObstacles(y, radar);
-  // mast and radome are joined by the mount, so the cloth passes them as one body: on its starboard side until the sail has swung past its middle
-  const edge = obs.flatMap(([cx, r, , cz]) => { const D = Math.hypot(P[0] - cx, cz), m = Math.atan2(cz, P[0] - cx), w = Math.asin(Math.min(1, r/D)); return [m - w, m + w]; });
-  const side = !obs.length || theta >= (Math.min(...edge) + Math.max(...edge))/2 ? 1 : -1;
-  let x = P[0], z = 0, s = 0, h = Math.PI - theta;                                // heading angle in the (x, z) plane; π = straight aft
-  const step = (len, hh) => { const L = Math.min(len, c - s); x += Math.cos(hh)*L; z += Math.sin(hh)*L; s += L; pts.push([x, z, s]); };
-  while (obs.length && s < c) {
-    let best = null;                                                               // the one that turns the cloth most from its straight line comes first
-    obs.forEach(([cx, r, name, cz], i) => {
-      const wx = cx - x, wz = cz - z, D = Math.hypot(wx, wz); if (D <= r + 1e-3) return;
-      if (wx*Math.cos(h) + wz*Math.sin(h) <= 0 || side*(wx*Math.sin(h) - wz*Math.cos(h)) <= -r) return;   // behind, or the straight cloth passes clear of it
-      let ht = Math.atan2(wz, wx) - side*Math.asin(r/D); while (ht - h > Math.PI) ht -= 2*Math.PI; while (h - ht > Math.PI) ht += 2*Math.PI;
-      if (!best || Math.abs(ht - h) > best.wrap) best = { i, r, name, D, ht, wrap: Math.abs(ht - h) };
-    });
-    if (!best) break;
-    obs.splice(best.i, 1); const { r, name, D, ht, wrap } = best;
-    step(Math.sqrt(D*D - r*r), ht); if (s >= c) break;
-    contacts.push({ name, wrap, at: s });
-    const k = Math.max(2, Math.ceil(wrap/.12)); for (let i = 1; i <= k; i++) step(r*wrap/k, ht + (h - ht)*i/k);
-  }
-  if (s < c) step(c - s, h);
-  return { pts, contacts };
-}
-
-/* How a radar height fares over one tack. */
-function tackReport(radar) {
-  const T0 = TK.time, steps = 80; let touch = 0, total = 0, speed = 0, wrap = 0, partMin = 1, partMax = 0, leech = false;
-  tackSlices().forEach(sl => {
-    const yC = sl.P[1] + (sl.Q[1] - sl.P[1])*.5;
-    if (yC < radar.plate - .6 || yC > radar.plate + .9) return;
-    for (let i = 0; i <= steps; i++) {
-      const f = i/steps, th = sl.theta0*Math.cos(Math.PI*f), w = sl.theta0*Math.PI/T0*Math.sin(Math.PI*f);
-      const yAt = s => lerp(sl.P[1], sl.Q[1], s/sl.c);
-      // re-test against the radome with the cloth's height where it would reach it
-      const dR = sl.P[0] - radar.x, yR = yAt(dR);
-      const p2 = clothPath(sl.P, sl.c, th, yR, radar), hit = p2.contacts.find(q => q.name === 'radar');
-      total++;
-      if (!hit) continue;
-      touch++; speed = Math.max(speed, w*hit.at); wrap = Math.max(wrap, hit.wrap);
-      partMin = Math.min(partMin, hit.at/sl.c); partMax = Math.max(partMax, hit.at/sl.c);
-      if (sl.c - hit.at < TK.leechNear) leech = true;
-    }
-  });
-  return { touches: touch > 0, share: total ? touch/total : 0, speed, wrapDeg: wrap*180/Math.PI, partMin, partMax, leech };
-}
 
 /* What stands near the radome: the nearest wire, the sheeted genoa on each side, and how far the mainsail can be let out on the radome's side
    before it lies against it (90 or more: it never does). Distances in metres from the radome's skin; 0 = they touch. */
@@ -81,33 +13,65 @@ function radarClearance(c) {
   return { wire, genoa: { stbd: genoa[0], port: genoa[1] }, main };
 }
 
-/* ---------- Animation ---------- */
+/* What the precomputed tacks (js/47-tack-results.js) say about one radar position, tacking both ways. 'none' is the bare rig. */
+function tackSummary(pos, az, cutter = false) {
+  const rows = TACK_RESULTS.filter(r => r.pos === pos && r.cutter === cutter && !r.muRig && !r.fine && (pos === 'none' || r.az === az || r.az === -az)), med = k => { const v = rows.map(r => r[k]).sort((a, b) => a - b), n = v.length; return n ? (v[(n - 1) >> 1] + v[n >> 1])/2 : 0; };
+  const hung = r => r.over < .98;
+  return { n: rows.length, hung: rows.filter(hung).length, time: med('time'), peak: med('peak'), peakMax: Math.max(0, ...rows.map(r => r.peak)), work: med('work'), wear: med('wear'), leech: rows.filter(r => r.leech > .1).length, touches: rows.some(r => r.time > .05) };
+}
+
+/* ---------- Running and drawing a tack ---------- */
 const tackAnim = (() => {
-  const nu = 30; let geo = null, pos = null, mesh = null, t = 0, radar = null, playing = false;
-  const make = () => {                                  // the sail mesh exists only while a tack is playing
-    const nv = tackSlices().length; geo = new T.BufferGeometry(); pos = new Float32Array(nv*(nu + 1)*3); const idx = [];
-    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu; i++) { const a = j*(nu + 1) + i, b = a + nu + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setIndex(idx);
-    mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ color: C('#eeeee8'), roughness: .8, side: T.DoubleSide })); mesh.castShadow = true; G.tackSail.add(mesh);
+  const FPS = 30, UP = 3, { nu, nv, ropeN } = TK, W = nu + 1, N = W*(nv + 1), stride = N*3 + 6*ropeN + N;             // a frame: sail points, two sheets, and how much each point has been rubbed
+  let worker = null, frames = [], info = [], ended = false, result = null, t = 0, playing = false, on = false, mesh = null, ropes = [], opt = null, note = () => {}, speed = 1, clear = false;
+  const workerFn = function (engine) {
+    onmessage = e => { const E = engine(e.data.I), fps = e.data.fps, N = E.N, M = 2*E.M; let next = E.settle - .3;
+      while (E.t < E.end) { E.step(); if (E.t < next) continue; next += 1/fps; const f = new Float32Array(N*4 + M*3); for (let k = 0; k < (N + M)*3; k++) f[k] = E.p[k]; for (let k = 0; k < N; k++) f[(N + M)*3 + k] = E.wear[k];
+        postMessage({ f, time: E.time, awa: E.awa(), pull: E.pull, radar: E.time > 0 ? E.soft[0] : 0, cutter: E.soft[1] }, [f.buffer]); }
+      postMessage({ result: E.result() }); };
   };
-  const frame = () => {
-    const ph = (t % (2*TK.time + 2*TK.pause))/TK.time, q0 = clamp(ph, 0, 1), q1 = clamp(ph - 1 - TK.pause/TK.time, 0, 1), back = ph > 1 + TK.pause/TK.time;   // over, pause, and back
-    tackSlices().forEach((sl, j) => {
-      const th = back ? -sl.theta0*Math.cos(Math.PI*q1) : sl.theta0*Math.cos(Math.PI*q0);
-      const dR = sl.P[0] - radar.x, yR = lerp(sl.P[1], sl.Q[1], clamp(dR/sl.c, 0, 1));
-      const path = clothPath(sl.P, sl.c, th, yR, radar).pts;
-      for (let i = 0; i <= nu; i++) {
-        const s = sl.c*i/nu; let k = 1; while (k < path.length - 1 && path[k][2] < s) k++;
-        const a = path[k - 1], b = path[k], q = b[2] > a[2] ? (s - a[2])/(b[2] - a[2]) : 0, o = (j*(nu + 1) + i)*3;
-        pos[o] = lerp(a[0], b[0], q); pos[o + 1] = lerp(sl.P[1], sl.Q[1], i/nu) - RG.genoa.footRound*Math.sin(Math.PI*i/nu)*Math.pow(1 - sl.v, 8); pos[o + 2] = lerp(a[1], b[1], q);
-      }
-    });
-    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
-  };
+  const NU = nu*UP, NV = nv*UP;
+  const look = () => { if (!mesh) return; const m = mesh.material; m.transparent = clear; m.opacity = clear ? .45 : 1; m.depthWrite = !clear; m.needsUpdate = true; };
+  function make() {                                      // a finer sheet drawn smoothly through the simulated points
+    const geo = new T.BufferGeometry(), n = (NU + 1)*(NV + 1), idx = [], uv = new Float32Array(n*2);
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const k = j*(NU + 1) + i; uv[k*2] = i/NU; uv[k*2 + 1] = j/NV; if (i < NU && j < NV) idx.push(k, k + NU + 1, k + 1, k + NU + 1, k + NU + 2, k + 1); }
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n*3), 3)); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(n*3).fill(1), 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const cloth = G.genoa.children.find(m => m.isMesh && m.material.map).material;
+    mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ map: cloth.map, roughness: .8, envMapIntensity: .55, side: T.DoubleSide, vertexColors: true })); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; G.tackSail.add(mesh); look();
+    ropes = [0, 1].map(() => { const g = new T.BufferGeometry(), r = new T.Mesh(g, new T.MeshStandardMaterial({ color: C('#f2f2ee'), roughness: .7 })); r.frustumCulled = false; G.tackSail.add(r); return r; });
+  }
+  const cr = f => { const f2 = f*f, f3 = f2*f; return [(-f3 + 2*f2 - f)/2, (3*f3 - 5*f2 + 2)/2, (-3*f3 + 4*f2 + f)/2, (f3 - f2)/2]; }, CR = Array.from({ length: UP }, (_, i) => cr(i/UP));
+  function draw(at) {
+    const F = frames[at]; if (!F) return; const pos = mesh.geometry.attributes.position.array, col = mesh.geometry.attributes.color.array, s = opt.from, wearAt = (N + 2*ropeN)*3;
+    // first along each row, then up the columns; ends are mirrored outwards so the edges keep their slope
+    const tmp = draw.tmp || (draw.tmp = new Float32Array((nv + 1)*(NU + 1)*4)), val = (j, i, c) => { const q = m => c < 3 ? F[(j*W + m)*3 + c] : F[wearAt + j*W + m]; return i < 0 ? 2*q(0) - q(1) : i > nu ? 2*q(nu) - q(nu - 1) : q(i); };
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= NU; i++) { const b = Math.min(nu - 1, Math.floor(i/UP)), w = i === NU ? null : CR[i - b*UP]; for (let c = 0; c < 4; c++) tmp[(j*(NU + 1) + i)*4 + c] = w ? w[0]*val(j, b - 1, c) + w[1]*val(j, b, c) + w[2]*val(j, b + 1, c) + w[3]*val(j, b + 2, c) : val(j, nu, c); }
+    const up = (j, i, c) => { const q = m => tmp[(m*(NU + 1) + i)*4 + c]; return j < 0 ? 2*q(0) - q(1) : j > nv ? 2*q(nv) - q(nv - 1) : q(j); };
+    for (let j = 0; j <= NV; j++) { const b = Math.min(nv - 1, Math.floor(j/UP)), w = j === NV ? null : CR[j - b*UP]; for (let i = 0; i <= NU; i++) { const k = (j*(NU + 1) + i)*3, v = c => w ? w[0]*up(b - 1, i, c) + w[1]*up(b, i, c) + w[2]*up(b + 1, i, c) + w[3]*up(b + 2, i, c) : up(nv, i, c);
+      pos[k] = v(0); pos[k + 1] = v(1); pos[k + 2] = s*v(2); const r = clamp(v(3)/TK.wearShown, 0, 1); col[k] = 1; col[k + 1] = 1 - .8*r; col[k + 2] = 1 - .88*r; } }
+    mesh.geometry.attributes.position.needsUpdate = mesh.geometry.attributes.color.needsUpdate = true; mesh.geometry.computeVertexNormals();
+    const pt = k => new V3(F[k*3], F[k*3 + 1], s*F[k*3 + 2]), clew = pt(nu);
+    ropes.forEach((r, i) => { r.geometry.dispose(); r.geometry = new T.TubeGeometry(new T.CatmullRomCurve3([clew, ...Array.from({ length: ropeN }, (_, k) => pt(N + i*ropeN + k))], false, 'centripetal'), 90, .009, 6); });
+  }
+  const report = () => note({ frames: frames.length, at: Math.min(frames.length - 1, Math.floor(t*FPS)), now: info[Math.min(info.length - 1, Math.floor(t*FPS))], info, total: Math.round((TK.set.turn + TK.set.after + .3)*FPS), ended, result, playing, opt });
+  function stop() {
+    if (worker) { worker.terminate(); worker = null; } if (!on) return; on = playing = false; frames = []; info = []; result = null; draw.tmp = null;
+    G.tackSail.visible = false; if (mesh) { mesh.material.map = null; disposeTree(G.tackSail); G.tackSail.clear(); mesh = null; ropes = []; }
+    const shown = document.querySelector('[data-layer="genoa"]').getAttribute('aria-pressed') === 'true'; G.genoa.visible = shown; G.furledGenoa.visible = !shown; G.cutter.visible = true; report();
+  }
   return {
-    start(r) { if (!mesh) make(); radar = r; playing = true; t = 0; G.tackSail.visible = true; G.genoa.visible = false; G.furledGenoa.visible = false; frame(); },
-    stop() { playing = false; G.tackSail.visible = false; if (mesh) { G.tackSail.remove(mesh); disposeTree(mesh); mesh = geo = pos = null; } const on = document.querySelector('[data-layer="genoa"]').getAttribute('aria-pressed') === 'true'; G.genoa.visible = on; G.furledGenoa.visible = !on; },
-    tick(dt) { if (!playing) return false; t += dt; frame(); return true; },
-    get playing() { return playing; },
+    start(o, onNote) {
+      stop(); note = onNote; opt = o; frames = []; info = []; ended = false; result = null; t = 0; on = playing = true; make(); mesh.visible = false; G.tackSail.visible = true; G.genoa.visible = false; G.furledGenoa.visible = false; G.cutter.visible = o.cutter;
+      const url = URL.createObjectURL(new Blob([`(${workerFn.toString()})(${tackEngine.toString()});`], { type: 'text/javascript' })); worker = new Worker(url); URL.revokeObjectURL(url);
+      worker.onmessage = e => { const d = e.data; if (d.f) { frames.push(d.f); info.push({ time: d.time, awa: d.awa, pull: d.pull, radar: d.radar, cutter: d.cutter }); if (frames.length === 1) { mesh.visible = true; draw(0); } } else { result = d.result; ended = true; worker.terminate(); worker = null; } report(); };
+      worker.onerror = () => { ended = true; report(); };
+      worker.postMessage({ I: tackInputs(o), fps: FPS }); report();
+    },
+    stop,
+    seek(f) { t = f/FPS; playing = false; draw(clamp(Math.floor(t*FPS), 0, frames.length - 1)); report(); },
+    toggle() { if (!playing && ended && Math.floor(t*FPS) >= frames.length - 1) t = 0; playing = !playing; report(); },
+    set speed(v) { speed = v; }, set clear(v) { clear = v; look(); },
+    tick(dt) { if (!on || !playing || !frames.length) return false; const was = Math.floor(t*FPS), end = (frames.length - 1)/FPS; t = Math.min(end, t + dt*speed); if (t >= end && ended) playing = false; const f = Math.floor(t*FPS); if (f !== was || !playing) { draw(f); report(); } return true; },
+    get on() { return on; }, get playing() { return playing; },
   };
 })();

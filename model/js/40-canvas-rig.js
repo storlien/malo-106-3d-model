@@ -142,11 +142,12 @@ function chainplate(x, s) { const z = s*(halfB(x) - RG.chainplateInset); return 
   G.furledGenoa = rod(G.rig, at(.022), at(.965), RG.furlerR, M(RG.genoa.uvPrint, { roughness: .8, envMapIntensity: .55 }), 14, RG.furlerR*.42);   // same blue as the UV strip on the open sail
   rod(G.rig, at(0), at(.022), .05, mat.steel, 18);
   rod(G.rig, at(.965), at(.982), .02, mat.steel);
-  { // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
+  { G.cutter = new T.Group(); G.rig.add(G.cutter);
+    // cutter stay: from a tang on the front of the mast to an eye plate on the deck, with its turnbuckle at the foot
     const ct = cutterEnds(), a = ct.deck, b = ct.mast, l = Math.hypot(b[0] - a[0], b[1] - a[1]), on = d => [a[0] + (b[0] - a[0])*d/l, a[1] + (b[1] - a[1])*d/l, 0];
-    rod(G.rig, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.rig, on(.05), on(.30), .010, mat.steel, 10);
-    box(G.rig, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.rig, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
-    box(G.rig, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
+    rod(G.cutter, on(.04), b, .0042, mat.wire, 6); RIG_WIRES.push({ a, b, r: .0042, name: 'cutter stay' }); rod(G.cutter, on(.05), on(.30), .010, mat.steel, 10);
+    box(G.cutter, [a[0], a[1] - .024, 0], [.11, .008, .06], mat.steel); box(G.cutter, [a[0], a[1] + .005, 0], [.035, .06, .01], mat.steel);   // eye plate
+    box(G.cutter, [b[0] - .012, b[1], 0], [.04, .09, .012], mat.steel);                                                                   // tang
   }
   box(G.rig, [(mx + RG.backstayTop[0])/2, RG.backstayTop[1], 0], [mx - RG.backstayTop[0] + .06, .03, .05], mat.alu);   // masthead crane
   rod(G.rig, [RG.backstayTop[0], RG.backstayTop[1], 0], [RG.backstay[0], RG.backstay[1], 0], .0045, mat.wire, 6);        // backstay
