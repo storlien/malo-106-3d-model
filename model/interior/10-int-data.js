@@ -7,7 +7,7 @@
    (e.g. [saloon-port.jpg]) means the value was read off that photo in photos/interior/, scaled by known sizes around it. */
 const INT = {
   sole: -0.38,            // [E] saloon sole, which gives about 1.8 m headroom under the coachroof ("full standing height" [B])
-  foreSole: -0.12,        // [E] forward cabin sole, a step up
+  foreSole: -0.38,        // [M owner] the forward cabin sole is level with the saloon's, no step
   aftSole: -0.38,         // [B] head and aft-cabin floors are level with the saloon sole
   lining: 0.022,          // hull lining thickness
 
@@ -19,12 +19,12 @@ const INT = {
   lockers: { bottom: 0.57, top: 1.00, depth: 0.30 },      // [P] lockers and bookshelves above the settee backs, up under the side deck (heights in the boat frame)
 
   forwardBulkhead: 6.30, doorHalf: 0.30, wardrobe: { aft: 6.30, fwd: 6.737, inner: 0.54 },   // [B] hanging lockers each side of the door
-  vBerth: { aft: 6.737, aftHull: 6.91, fwd: 8.86, height: 0.52, floorFwd: 7.296, floorHalf: 0.54, noseHalf: 0.20 },   // [B][P] the fronts close in from floorHalf to the chest of drawers (forepeak.jpg), the aft edge slants forward to aftHull at the hull; above the forward-cabin sole
+  vBerth: { aft: 6.737, aftHull: 6.91, fwd: 8.86, height: 0.78, floorFwd: 7.296, floorHalf: 0.54, noseHalf: 0.20 },   // [B][P] the fronts close in from floorHalf to the chest of drawers (forepeak.jpg), the aft edge slants forward to aftHull at the hull; above the forward-cabin sole
 
   galley: { aft: 2.94, fwd: 3.93, inner: -0.80, legAft: 3.55, legInner: -0.10, height: 0.90 },   // port, L-shaped: outboard counter, and a forward leg reaching in to the steps [B][P]
   stove: { x: 3.22, z: -0.80 },                           // [B][P] gimballed cooker with oven in the outboard counter, facing the centreline
   sink: { x: 3.73, z: -0.42, half: [0.16, 0.22] },        // [B][P] in the forward leg
-  nav: { aft: 2.94, fwd: 4.04, inner: 0.85, innerFwd: 0.64, seatFwd: 3.46, table: 0.78, drawersAft: 3.75 },   // starboard, the navigator faces forward [B]; the table runs on to the partition behind the settee, four drawers under its forward end facing the walkway, open leg space aft of them [P saloon-starboard.jpg][B photo]
+  nav: { aft: 2.94, fwd: 4.04, inner: 0.85, innerFwd: 0.64, seatFwd: 3.46, seat: 0.43, table: 0.78, wallOff: 0.15, drawersAft: 3.75 },   // starboard, the navigator faces forward [B]; the table runs on to the partition behind the settee, four drawers under its forward end facing the walkway, open leg space aft of them [P saloon-starboard.jpg][B photo]
   // Aft end, from the owner's marked-up brochure plan (2026-11-24): ladder on the centreline between the head and the aft cabin,
   // each with an angled door in its forward inboard corner
   steps: { topX: 2.32, botX: 2.76, z: 0.0, half: 0.26, treads: 4 },   // [B] companionway ladder, rising aft
@@ -58,5 +58,5 @@ const INT = {
   bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.56, 1.30], lamps: [[-1.02, 1.12], [0.70, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
   galleyLook: { recess: [2.99, 3.45], worktop: 0.04, sliding: [2.97, 3.53], slidingTop: 1.30 },     // [galley.jpg] cooker recess (x), worktop thickness, sliding-door locker (x) and the top of its doors, under the light
   headLook: { vanity: 0.80, toiletBase: 0.13, ledge: 1.00, mirror: 0.125 },     // [heads.jpg] white moulded top, raised toilet base, ledge under the mahogany band
-  foreLook: { chest: 0.40, lockerBottom: 0.80, lockerTop: 1.04, infill: 8.30 }, // [forepeak.jpg] chest of four drawers, lockers both sides, grey infill forward
+  foreLook: { chest: 0.40, lockerBottom: 1.10, lockerTop: 1.40 }, // [forepeak.jpg] chest of four drawers, lockers both sides with a flat top below the deck. The owner puts that top about 1.60 m above the sole, but the model's side deck is 1.49 m up, so it stops 9 cm under the deck [E]
 };

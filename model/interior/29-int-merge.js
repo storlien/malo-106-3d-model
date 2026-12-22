@@ -5,7 +5,7 @@
    place of the sky. */
 (function mergeInterior() {
   boat.updateMatrixWorld(true);
-  const homes = [G.ceiling, G.ladder, IG].filter(Boolean), home = o => { for (let p = o.parent; p; p = p.parent) if (homes.includes(p)) return p; return null; };
+  const homes = [G.ceiling, G.ladder, G.headDoor, IG].filter(Boolean), home = o => { for (let p = o.parent; p; p = p.parent) if (homes.includes(p)) return p; return null; };
   const buckets = new Map();
   IG.traverse(o => {
     if (!o.isMesh || o.userData.keep || !o.visible) return;

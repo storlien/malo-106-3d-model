@@ -1,7 +1,7 @@
 /* ===== Interior, part 2e: hanging lockers and the forward cabin =====
-   Through the door, a hanging locker each side, then the forward cabin a step up (forepeak.jpg): a small carpeted floor between
+   Through the door, a hanging locker each side, then the forward cabin on the same level (forepeak.jpg): a small carpeted floor between
    the two wings of the V-berth, a chest of four drawers facing aft at its forward end, rounded mahogany edges along the berth
-   fronts, two mattresses in starred sheets with striped duvets, a grey tufted infill in the bow against the curved mahogany
+   fronts, two mattresses in starred sheets running right forward to the curved mahogany
    bulkhead of the chain locker, and lockers both sides under the side decks. Overhead, the inside of the raked trunk front and
    the foredeck lining with its battens come with the shell (20). */
 (function forward() {
@@ -28,17 +28,14 @@
     const d = iput(meterUV(new T.BoxGeometry(...(s > 0 ? [.2, .02, .006] : [.07, .07, .008]))), s > 0 ? intMat.dark : intMat.white, on(.55, by - .22)); d.position.z = .002;   // a vent slot to starboard, a socket to port
   });
   wall([V.floorFwd, -nh], [V.floorFwd, nh], fs, by);
-  { let y = fs + .03; [.115, .105, .1, .095].forEach(h => { drawer([V.floorFwd, y + h/2, 0], 2*nh - .06, h, facing(-1, 0)); y += h + .012; }); }
+  { let y = footAt(V.floorFwd - .02, nh - .03, fs, by) + .02; [.155, .145, .14, .13].forEach(h => { drawer([V.floorFwd, y + h/2, 0], 2*nh - .06, h, facing(-1, 0)); y += h + .012; }); }
   { const y = by - .016, k = .002, u = [nf[1]*k, nf[0]*k];
     rail([[V.aft + .01, y, -fh + .006], [V.floorFwd - u[0], y, -nh - u[1]], [V.floorFwd, y, -nh + k], [V.floorFwd, y, nh - k], [V.floorFwd - u[0], y, nh + u[1]], [V.aft + .01, y, fh - .006]], rrProf(.046, .046, .018)); }
   // the carpet on the floor
-  { const a = V.aft + .05, b = V.floorFwd - .04, za = lerp(fh, nh, .05/(V.floorFwd - V.aft)) - .06, sh = new T.Shape([[a, -za], [b, -nh + .02], [b, nh - .02], [a, za]].map(q => new T.Vector2(...q)));
-    iput(new T.ShapeGeometry(sh).rotateX(Math.PI/2), intMat.rug).position.y = fs + .004; }
+  { const a = V.aft + .07, b = V.floorFwd - .04, za = x => lerp(fh, nh, (x - V.aft)/(V.floorFwd - V.aft)) - .05;
+    igrid(span(a, b, 10).map(x => span(-za(x), za(x), 20).map(z => [x, foreFloor(x, z) + .01, z])), intMat.rug, UV.xz); }
 
-  /* ---------- Mattresses, duvets and the infill ---------- */
-  const duvetTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#9aa6b0'; g.fillRect(0, 0, w, h); g.fillStyle = '#e6eaee'; [4, 22, 26, 44].forEach(y => g.fillRect(0, y, w, y % 22 ? 2 : 5)); }, [.6, .09]);
-  const duvetMat = new T.MeshStandardMaterial({ map: duvetTex, roughness: .95, side: T.DoubleSide, envMapIntensity: .3 });
-  const infillMat = new T.MeshStandardMaterial({ map: fabricTex, color: C('#e6dcb4'), roughness: .95, side: T.DoubleSide, envMapIntensity: .3 });
+  /* ---------- Mattresses ---------- */
   // a flat cushion from a plan outline [x, z], t thick with its top at y, the edges rounded by r
   const pad = (pts, y, t, r, m) => {
     const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, z)));
@@ -48,17 +45,10 @@
   };
   const mt = .12, r = .028, top = by + mt, hz = (x, y) => hin(x, y) - .008;
   [1, -1].forEach(s => {
-    const o = .012 + r, xn = V.floorFwd + .006 + r, x0 = V.aft + o + .012, front = x => lerp(fh, nh, (x - V.aft)/(V.floorFwd - V.aft)) + o/nf[1];   // edges set in from the fronts by the clearance and the rounding
-    const hull = span(FL.infill - .01 - r, V.aftHull + o + .01, 14).map(x => [x, s*(hz(x, by + .06) - r)]);
-    pad([[x0, s*front(x0)], [xn, s*front(xn)], [xn, s*(.006 + r)], [FL.infill - .01 - r, s*(.006 + r)], ...hull], top, mt, r, intMat.sheet);
-    // the duvet, folded, lies over the forward half of each wing, along the hull (forepeak.jpg)
-    const xc = s > 0 ? 7.8 : 7.88, a = Math.atan2(hz(xc - .35, top + .08) - hz(xc + .35, top + .08), .7), zc = hz(xc, top + .08) - .3;
-    cushion([xc, top + .036, s*zc], [.8, .09, .48], s*a, { mat: duvetMat, tufted: false, crown: .04, r: .045, piping: false });
+    const o = .012 + r, xe = V.fwd - .09, xn = V.floorFwd + .006 + r, x0 = V.aft + o + .012, front = x => lerp(fh, nh, (x - V.aft)/(V.floorFwd - V.aft)) + o/nf[1];   // edges set in from the fronts by the clearance and the rounding
+    const hull = span(xe - r, V.aftHull + o + .01, 14).map(x => [x, s*(hz(x, by + .06) - r)]);
+    pad([[x0, s*front(x0)], [xn, s*front(xn)], [xn, s*(.006 + r)], [xe - r, s*(.006 + r)], ...hull], top, mt, r, intMat.sheet);
   });
-  pad([[FL.infill + r, -(hz(FL.infill, by + .06) - r)], [FL.infill + r, hz(FL.infill, by + .06) - r], ...span(FL.infill + r, V.fwd - .06 - r, 6).map(x => [x, hz(x, by + .06) - r]).slice(1),
-    ...span(V.fwd - .06 - r, FL.infill + r, 6).map(x => [x, -(hz(x, by + .06) - r)])], top + .012, mt + .012, r, infillMat);
-  const bg = cached('button', () => new T.SphereGeometry(.0095, 8, 5).scale(1, .45, 1));
-  [[8.42, -.22], [8.42, 0], [8.42, .22], [8.6, -.12], [8.6, .12]].forEach(([x, z]) => iput(bg, intMat.button).position.set(x, top + .011, z));
 
   /* ---------- The chain-locker bulkhead: curved in plan, veneered, the grain upright ---------- */
   igrid(span(-1, 1, 16).map(t => { const x = V.fwd - .07 + .07*(1 - t*t); return span(0, 1, 6).map(f => { const y0 = by + .03, z = t*hz(x, y0 + .4), y = lerp(y0, ceil(x, z), f); return [x, y, t*hz(x, y)]; }); }), intMat.wood, UV.zy);

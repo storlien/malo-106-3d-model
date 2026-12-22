@@ -226,7 +226,7 @@ function rrProf(w, h, r, n = 3, cy = 0) {
 }
 const PROF = { rail: rrProf(.05, .034, .014), cap: rrProf(.034, .03, .012), batten: rrProf(.028, .01, .0035, 2), nosing: rrProf(.04, .04, .016), beam: rrProf(.05, .055, .01, 2) };
 /* Sweep a profile along a path; "up" stays vertical unless free. UVs in metres, the grain along the path. */
-function railGeo(path, prof, free = false) {
+function railGeo(path, prof, free = false, open = false) {
   const n = path.length, P = prof.concat([prof[0]]), m = P.length, pos = [], uv = [], idx = [], up0 = new V3(0, 1, 0);
   let len = 0;
   for (let i = 0; i < n; i++) {
@@ -239,6 +239,14 @@ function railGeo(path, prof, free = false) {
     P.forEach((q, j) => { if (j) per += Math.hypot(q[0] - P[j - 1][0], q[1] - P[j - 1][1]); pos.push(p[0] + out.x*q[0] + up.x*q[1], p[1] + out.y*q[0] + up.y*q[1], p[2] + out.z*q[0] + up.z*q[1]); uv.push(per, len); });
   }
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { const a = i*m + j, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
+  // flat ends, so a rail that stops in the open is not a hollow tube
+  const A = path[0], Z = path[n - 1];
+  if (!open && Math.hypot(A[0] - Z[0], A[1] - Z[1], A[2] - Z[2]) > 1e-4) [0, n - 1].forEach(i => {
+    const o = pos.length/3; let cx = 0, cy = 0, cz = 0;
+    for (let j = 0; j < m - 1; j++) { const k = 3*(i*m + j); pos.push(pos[k], pos[k + 1], pos[k + 2]); uv.push(P[j][0], P[j][1]); cx += pos[k]; cy += pos[k + 1]; cz += pos[k + 2]; }
+    pos.push(cx/(m - 1), cy/(m - 1), cz/(m - 1)); uv.push(0, 0);
+    for (let j = 0; j < m - 1; j++) { const a = o + j, b = o + (j + 1) % (m - 1); if (i) idx.push(o + m - 1, b, a); else idx.push(o + m - 1, a, b); }
+  });
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
@@ -295,7 +303,7 @@ function cushion(c, size, ry = 0, o = {}) {
   const { geo, buttons, seam } = rboxGeo(sx, sy, sz, o.r || Math.min(L.radius, sy/2 - .004), { buttons: btn, tuft: o.tuft ?? L.tuft, crown: o.crown ?? L.crown, sigma: .034, step: .02, skip: ['-y'] });
   const g = new T.Group(); g.position.set(...c); g.rotation.order = 'YXZ'; g.rotation.y = ry; g.rotation.x = o.tilt || 0; (o.parent || IG).add(g);
   const m = o.mat || intMat.cushion, body = iput(geo, m, g); body.userData.keepNormals = true;
-  if (o.piping !== false) iput(new T.TubeGeometry(new T.CatmullRomCurve3(seam.map(p => new V3(...p)), true, 'catmullrom', .5), 64, .0045, 5, true), m, g).userData.keepNormals = true;
+  if (o.piping !== false) iput(railGeo([...seam, seam[0]], span(0, 2*Math.PI, 6).slice(0, -1).map(a => [.0045*Math.cos(a), .0045*Math.sin(a)])), m, g).userData.keepNormals = true;
   const bg = cached('button', () => new T.SphereGeometry(.0095, 8, 5).scale(1, .45, 1));
   buttons.forEach(p => { iput(bg, intMat.button, g).position.set(...p); });
   return g;
@@ -418,6 +426,9 @@ function readingLight(c, nx, nz) {
   return g;
 }
 
+/* Height of the forward cabin floor: the sole, or the hull lining where that comes up through it. */
+const foreFloor = (x, z) => footAt(x, z, INT.foreSole, INT.foreSole + .5) + .006;
+
 /* ---------- Shell: sole, lining, ceiling, trunk sides, port lights and hatches ---------- */
 (function shell() {
   const sole = SOLE;
@@ -426,11 +437,9 @@ function readingLight(c, nx, nz) {
   const bay = INT.steps.botX - .06;                              // aft of the ladder foot the engine bay is open between the two cabin walls
   igrid([bay, ...xs.filter(x => x > bay + .001)].map(x => { const h = hin(x, sole + .01); return [[x, sole, -h], [x, sole, 0], [x, sole, h]]; }), intMat.sole, soleUV);
   [[INT.aftCabin.wall, -1], [INT.head.inner, 1]].forEach(([w, s]) => igrid(span(INT.head.aft, bay, 8).map(x => [[x, sole, w], [x, sole, s*hin(x, sole + .01)]]), intMat.sole, soleUV));
-  // forward cabin floor, a step up, with the step's mahogany riser
-  const v = INT.vBerth, fh = v.floorHalf;
-  igrid([v.aft - .03, v.aft, v.floorFwd].map(x => { const h = x > v.aft ? v.noseHalf : fh; return [[x, INT.foreSole, -h], [x, INT.foreSole, h]]; }), intMat.sole, soleUV);
-  ibox([v.aft - .04, INT.foreSole - .02, 0], [.04, .04, fh*2], intMat.trim);
-  igrid(span(sole, INT.foreSole - .04, 6).map(y => { const h = Math.min(fh, hin(v.aft - .06, y)); return [[v.aft - .06, y, -h], [v.aft - .06, y, h]]; }), intMat.trim, UV.zy);   // scribed to the hull
+  // the passage and the forward cabin floor, level with the saloon; at its edges the boards ride up on the hull where it closes in
+  const v = INT.vBerth, W = INT.wardrobe, half = x => x < v.aft ? W.inner : lerp(v.floorHalf, v.noseHalf, clamp((x - v.aft)/(v.floorFwd - v.aft), 0, 1));
+  igrid([...span(W.aft + .02, v.aft, 10), ...span(v.aft, v.floorFwd, 14).slice(1)].map(x => span(-half(x), half(x), 28).map(z => [x, foreFloor(x, z), z])), intMat.sole, soleUV);
   // lift-out floor boards in the saloon sole: thin dark joints and flush brass rings (saloon-port.jpg)
   const joint = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), p = iput(new T.PlaneGeometry(l, .004), intMat.dark); p.rotation.set(-Math.PI/2, 0, -Math.atan2(b[1] - a[1], b[0] - a[0])); p.position.set((a[0] + b[0])/2, sole + .0012, (a[1] + b[1])/2); };
   [[[4.45, -.06], [5.95, -.06]], [[4.45, .56], [5.95, .56]], [[4.45, -.06], [4.45, .56]], [[5.95, -.06], [5.95, .56]], [[5.2, -.06], [5.2, .56]], [[3.05, -.06], [3.95, -.06]], [[3.05, .56], [3.95, .56]], [[3.05, -.06], [3.05, .56]], [[3.95, -.06], [3.95, .56]]].forEach(([a, b]) => joint(a, b));
@@ -439,7 +448,7 @@ function readingLight(c, nx, nz) {
   // hull lining from the sole up to the deck, both sides, the veneer running fore and aft
   const lx = span(.45, 8.86, 90);
   const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);
-  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .01, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood, UV.yx));
+  [1, -1].forEach(s => igrid(lx.map(x => { const a = Math.max(keelY(x) + .01, sole - .05), b = linTop(x); return span(0, 1, 30).map(t => { const y = lerp(a, b, t*t); return [x, y, s*hin(x, y)]; }); }), intMat.wood, UV.yx));
 
   // ceiling: coachroof, its raked front, side decks, and the cockpit seats and sole over the aft cabins
   const R0 = frontAt(0), cx = [...span(.45, 8.86, 180), ...span(R0.xt - .25, HO.fwd + .05, 40), ...[CP.fwd, footAft, sideAft].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);
@@ -470,7 +479,7 @@ function readingLight(c, nx, nz) {
 
   // inside of the trunk sides, veneered, with the port lights
   // each panel line runs from the trunk's foot at xb up to where that line meets the roof, aft at toTopX(xb), as the moulding does
-  const tx = span(CP.fwd + .02, HO.fwd - HO.frontCorner, 60);
+  const tx = span(CP.fwd - .06, HO.fwd - HO.frontCorner, 62);     // from just behind the step in the ceiling, so its raked aft edge leaves no gap
   [1, -1].forEach(s => igrid(tx.map(x => { const h = houseHalf(x); return [[x, deckLevel(x, h) - .05, s*(h - .03)], [toTopX(x), HO.roof - .045, s*(h*tumbleAt(x) - .03)]]; }), intMat.wood, UV.xy, G.ceiling));   // overhead: the cut views leave them out
   // port lights: a frame, the bright glass, and white curtains gathered on rods above and below (saloon-wide.jpg, heads.jpg)
   const [ww, wh] = HO.windowSize;

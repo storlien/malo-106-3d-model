@@ -74,11 +74,24 @@
     for (let k = 0, i = 0; k <= n; k++) { const d = L[L.length - 1]*k/n; while (i < L.length - 2 && L[i + 1] < d) i++; const f = (d - L[i])/Math.max(1e-9, L[i + 1] - L[i]); res.push([lerp(out[i][0], out[i + 1][0], f), lerp(out[i][1], out[i + 1][1], f)]); }
     return res;
   };
+  const CAP = .03;                                    // how far the rounded end reaches past the path
   const sweptBack = plan => {
     const ct = Math.cos(Bk.tilt), st = Math.sin(Bk.tilt), H = Bk.height, T2 = Bk.thick/2, lean = (q0, q1) => [q0*ct - q1*st, q0*st + q1*ct];   // the top leans back, towards the coaming
     const prof = rrProf(Bk.thick, H, .04, 4, H/2).map(([a, b]) => lean(a, b));
     const path = plan.map(([x, z]) => [x, seatTop, z]);
-    const body = iput(railGeo(path, prof), intMat.cushion); body.userData.keepNormals = true;
+    const body = iput(railGeo(path, prof, false, true), intMat.cushion); body.userData.keepNormals = true;
+    // the ends are closed with a rounded, upholstered face
+    const raw = rrProf(Bk.thick, H, .04, 4, H/2), m = raw.length, er = CAP;
+    [0, path.length - 1].forEach(i => {
+      const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]), tx = (b[0] - a[0])/l, tz = (b[2] - a[2])/l, sg = i ? 1 : -1, pos = [], uv = [], idx = [], K = 6;
+      for (let k = 0; k <= K + 1; k++) {
+        const g = Math.min(k, K)/K*Math.PI/2, ins = er*(1 - Math.cos(g)), al = sg*er*Math.sin(g), f = k > K ? 0 : 1;
+        raw.forEach(([u, w]) => { const [q0, q1] = lean(f*u*(1 - 2*ins/Bk.thick), H/2 + f*(w - H/2)*(1 - 2*ins/H)); pos.push(path[i][0] - tz*q0 + tx*al, path[i][1] + q1, path[i][2] + tx*q0 + tz*al); uv.push(q0, q1); });
+      }
+      for (let k = 0; k <= K; k++) for (let j = 0; j < m; j++) { const p = k*m + j, q = k*m + (j + 1) % m, r = p + m, s = q + m; if (i) idx.push(p, r, q, q, r, s); else idx.push(p, q, r, q, s, r); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      iput(g, intMat.cushion).userData.keepNormals = true;
+    });
     // piping along the front top and bottom edges
     const pipe = (q0, q1) => { const c = lean(q0, q1); return span(0, 2*Math.PI, 7).map(a => [c[0] + .0045*Math.cos(a), c[1] + .0045*Math.sin(a)]); };
     [[T2 - .012, H - .012], [T2 - .012, .014]].forEach(([a, b]) => { iput(railGeo(path, pipe(a, b)), intMat.cushion).userData.keepNormals = true; });
@@ -92,7 +105,7 @@
   };
   { // port: from the aft leg's inner end along the galley partition, round into the hull, along it, round the forward corner, along the bulkhead
     const xP = partX + .006 + off, xF = fb - .02 - off, hull = span(xP, xF, 40).map(x => [x, hullAt(x, -1)]);
-    sweptBack(roundPath([[xP, legIn - .02], ...hull, [xF, fwdIn - .02]], { 1: .2, [hull.length]: Rp }));
+    sweptBack(roundPath([[xP, legIn - .012 - CAP], ...hull, [xF, fwdIn - .012 - CAP]], { 1: .2, [hull.length]: Rp }));
   }
 
   /* ---------- The table: rounded corners, a thick rounded edge, the leaf hanging on the aisle side, one pedestal ---------- */
@@ -109,11 +122,14 @@
   const Rf = CU.setteeFwd, Ra = CU.setteeAft, sx0 = St.aft, cxf = fb - .02 - Rf, czf = faceZ(cxf) - Rf, cxa = sx0 + Ra, cza = faceZ(cxa) - Ra, endZ = St.inner + .03;
   hullBlock(sx0, fb, SOLE, base, St.inner, 1, intMat.wood);
   [4.36, 4.80, 5.24, 5.68].forEach(x => drawer([x, SOLE + .175, St.inner], .38, .16, facing(0, -1)));
-  const stbdPath = [[fb - .02, railY, dh + .045], ...arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), ...line(cxa, cxf, 1, railY).reverse().slice(1, -1), ...arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY, 12), [sx0, railY, endZ]];
+  const endF = St.inner - .022;                                       // the end board at the settee's forward corner
+  const stbdPath = [[fb - .02, railY, endF], ...arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), ...line(cxa, cxf, 1, railY).reverse().slice(1, -1), ...arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY, 12), [sx0, railY, endZ]];
   coaming(stbdPath, true);
   fan([fb - .005, faceZ(fb) - .005], arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), railY - .01);
   igrid(arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY - .01, 12).map(p => [p, [p[0], p[1], hin(p[0], p[1]) - .01]]), intMat.wood, UV.xz);   // the shelf behind the curved aft end
   rblock([sx0, (SOLE + railY)/2 + .01, endZ], [.06, railY - SOLE + .02, .06], .022, intMat.trim);   // rounded end post at the aisle (saloon-starboard.jpg)
+  { const w = off + .075, x = fb - w/2, y0 = footAt(fb - .005, endF + .011, SOLE, base), y1 = railY + .012;      // it closes the end of the seat back, from the rail down (saloon-starboard.jpg)
+    rblock([x, (y0 + y1)/2, endF], [w, y1 - y0, .022], .008, intMat.trim); }
   const sm = (sx0 + fb)/2;
   clipCorner(seat(sx0 + .01, sm, St.inner - .012, reach(sx0, sm)), cxa, cza, Ra - .01, -1, 1);
   clipCorner(seat(sm, fb - .02, St.inner - .012, reach(sm, fb - .02)), cxf, czf, Rf - .01, 1, 1);
@@ -121,7 +137,7 @@
     // the corners keep to the coaming's own arcs, so the back stays inside the curved rail
     const xF = fb - .02 - off, xA = sx0 + off, turn = (cx, cz, R, a0, a1) => arc(cx, cz, R - off, a0, a1, 0, 12).map(([x, , z]) => [x, z]);
     const near = x => 1 - clamp(Math.min(cxf - x, x - cxa)/.35, 0, 1), hull = span(cxf, cxa, 30).slice(1, -1).map(x => [x, lerp(hullAt(x, 1), faceZ(x) - off, near(x))]);
-    sweptBack(roundPath([[xF, St.inner - .02], ...turn(cxf, czf, Rf, 0, Math.PI/2), ...hull, ...turn(cxa, cza, Ra, Math.PI/2, Math.PI), [xA, St.inner + .06]], {}));
+    sweptBack(roundPath([[xF, endF + .013 + CAP], ...turn(cxf, czf, Rf, 0, Math.PI/2), ...hull, ...turn(cxa, cza, Ra, Math.PI/2, Math.PI), [xA, St.inner + .05 + CAP]], {}));
   }
 
   /* ---------- Lockers and bookshelves above both seats ---------- */

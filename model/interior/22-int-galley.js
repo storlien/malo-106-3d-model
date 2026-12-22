@@ -93,29 +93,35 @@
 (function midships() {
   const s0 = INT.sole;
   // navigation station (brochure photo, saloon-starboard.jpg): a bench facing forward with a buttoned cushion in a raised mahogany
-  // edge, the electrical panel on the hull above it, and the chart table running forward to the partition behind the settee. Under
+  // edge, the electrical panel on a flat wall that stands clear of the hull, and the chart table running forward to the partition behind the settee. Under
   // the table, four drawers in a stack face the walkway; aft of them the space is open for the navigator's legs
-  const N = INT.nav, z0 = N.inner, tt = s0 + N.table, sx0 = INT.head.door[1][0] + .006, sb = s0 + .33;
+  const N = INT.nav, z0 = N.inner, tt = s0 + N.table, sx0 = INT.head.door[1][0] + .006, sb = s0 + N.seat;
   hullBlock(sx0, N.seatFwd, s0, sb, z0, 1, intMat.wood);
   { const zc = Math.min(...span(sx0, N.seatFwd, 6).map(x => hin(x, sb + .02))) - .02, za = z0 + .035, xf = N.seatFwd - .035;
     cushion([(sx0 + xf)/2, sb + .05, (za + zc)/2], [zc - za, .10, xf - sx0 - .006], Math.PI/2);
     const r = .05, x1 = N.seatFwd - .014, z1 = z0 + .014, corner = span(0, 1, 6).map(t => { const a = t*Math.PI/2; return [x1 - r + r*Math.sin(a), sb + .025, z1 + r - r*Math.cos(a)]; });
     rail([[sx0, sb + .025, z1], ...corner, [x1, sb + .025, hin(x1, sb + .02) - .01]], rrProf(.028, .07, .011)); }
-  // the panel lies on the hull, turned and leaned with it
-  { const px = (sx0 + N.seatFwd)/2 + .02, py = s0 + 1.06, e = .15, dx = (hin(px + e, py) - hin(px - e, py))/(2*e), dy = (hin(px, py + .13) - hin(px, py - .13))/.26;
-    const g = new T.Group(); g.position.set(px, py, hin(px, py) - .02); g.rotation.order = 'YXZ'; g.rotation.y = Math.PI - Math.atan(dx); g.rotation.x = -Math.atan(dy); IG.add(g);
+  // the flat wall outboard, upright from the seat to the ledge under the port lights, set back from the lockers beside it and about
+  // 15 cm in from the hull; the electrical panel is mounted on it. The ledge runs on aft from the saloon
+  const wA = hin(sx0, s0 + 1.06) - N.wallOff, wB = hin(N.fwd, s0 + 1.06) - N.wallOff, wz = x => lerp(wA, wB, (x - sx0)/(N.fwd - sx0));
+  const lxs = span(sx0, N.fwd + .024, 20), face = x => Math.min(hin(x, INT.lockers.bottom) - INT.lockers.depth, houseHalf(x) + .01), lt = Math.min(...lxs.map(x => deckLevel(x, houseHalf(x)))) - .07;
+  wall([sx0, wA], [N.fwd, wB], sb, lt + .01);
+  igrid(lxs.map(x => [[x, lt + .01, face(x) - .05], [x, lt + .01, hin(x, lt + .01)]]), intMat.wood, UV.xz);
+  rail(lxs.map(x => [x, lt + .004, face(x) - .05]), PROF.nosing);
+  wall([N.fwd + .012, face(N.fwd)], [N.fwd + .012, wB + .02], s0 + INT.rail - .02, lt + .01);                       // the end of the saloon lockers
+  { const px = (sx0 + N.seatFwd)/2 + .02, py = s0 + 1.06, l = Math.hypot(N.fwd - sx0, wB - wA);
+    const g = holder([px, py, wz(px) - .014], facing((wB - wA)/l, -(N.fwd - sx0)/l));
     const put = (w, h, d, x, y, z, m) => { const b = iput(meterUV(new T.BoxGeometry(w, h, d)), m, g); b.position.set(x, y, z); return b; };
     put(.34, .30, .03, 0, 0, 0, intMat.trim); put(.28, .24, .006, 0, 0, .017, intMat.panel);
     [-.08, 0, .08].forEach(x => { iput(new T.CircleGeometry(.024, 20), intMat.white, g).position.set(x, .07, .0212); });               // fuel, water and volt meters
     [0, 1, 2].forEach(r => span(-.105, .105, 5).forEach(x => put(.016, .024, .008, x, -.005 - r*.042, .022, intMat.grey))); }           // the switches
-  // the table top, in two parts: a fixed strip against the partition and the lid aft of it
   // the table top, in two parts: a fixed strip against the partition and the lid aft of it. Its inboard edge runs out at an angle,
   // reaching furthest into the saloon at the partition (brochure plan)
   const tx0 = N.seatFwd - .02, cx = N.drawersAft, under = tt - .03, seam = N.fwd - .11, ov = .02, zi = x => lerp(z0, N.innerFwd, clamp((x - tx0)/(N.fwd - tx0), 0, 1));
-  const edge = x => zi(x) - ov, slab = (x0, x1) => [tt, under].forEach(y => igrid(span(x0, x1, 6).map(x => [[x, y, edge(x)], [x, y, hin(x, y)]]), intMat.wood, UV.xz));
+  const edge = x => zi(x) - ov, slab = (x0, x1) => [tt, under].forEach(y => igrid(span(x0, x1, 6).map(x => [[x, y, edge(x)], [x, y, wz(x)]]), intMat.wood, UV.xz));
   slab(tx0, seam - .002); slab(seam + .002, N.fwd);
   const lip = rrProf(.02, .042, .008);
-  rail([[tx0, tt - .013, hin(tx0, tt) - .01], [tx0, tt - .013, edge(tx0)], [seam - .002, tt - .013, edge(seam)]], lip); rail([[seam + .002, tt - .013, edge(seam)], [N.fwd, tt - .013, edge(N.fwd)]], lip);
+  rail([[tx0, tt - .013, wz(tx0) - .002], [tx0, tt - .013, edge(tx0)], [seam - .002, tt - .013, edge(seam)]], lip); rail([[seam + .002, tt - .013, edge(seam)], [N.fwd, tt - .013, edge(N.fwd)]], lip);
   // the partition at the settee's aft end, which the table meets
   wall([N.fwd, INT.settee.inner - .02], [N.fwd, hin(N.fwd, s0 + INT.rail)], s0, s0 + INT.rail - .012);
   // the drawers, in a cabinet under the forward end

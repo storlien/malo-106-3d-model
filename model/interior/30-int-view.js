@@ -15,8 +15,8 @@
     ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .1, Math.PI/2, 1.42)],
     ['galley', 'Galley', eye(2.98, s0 + 1.3, .2, -.68, .86)],                                  // galley.jpg
     ['nav', 'Navigation', eye(3.5, s0 + 1.45, -.2, -2.98, 1.05)],
-    ['head', 'Head', eye(2.71, s0 + 1.365, .50, 2.20, .83)],                                      // heads.jpg
-    ['forward', 'Forward cabin', eye(7.0, INT.foreSole + 1.12, .06, -Math.PI/2, 1.0)],        // forepeak.jpg
+    ['head', 'Head', Object.assign(eye(2.96, s0 + 1.3, .40, 2.2, 1.18), { noHeadDoor: true })],                                      // heads.jpg
+    ['forward', 'Forward cabin', eye(6.62, INT.foreSole + 1.45, .04, -Math.PI/2, .92)],        // forepeak.jpg
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
     ['aftCabin', 'Aft cabin and galley', { tx: 2.6 + off.x, ty: -.1 + off.y, tz: -.5, th: -.6, ph: .5, r: 5.5, ortho: false, fov: 40, near: .1, rMin: 1, phMax: 1.72, cut: true }],
     ['aftBerth', 'Aft cabin, from the door', eye(2.32, s0 + 1.10, -.58, Math.PI/2, 1.22)],
@@ -46,7 +46,7 @@
     place = id; const p = PLACES.find(q => q[0] === id), v = p[2], cut = id === 'cutaway' || id === 'plan' || !!v.cut;
     exterior().forEach((g, i) => { g.visible = cut ? false : saved.vis[i]; });
     G.ceiling.visible = !cut;
-    Object.assign(A.view, v); delete A.view.inside; delete A.view.cut; delete A.view.noLadder; if (G.ladder) G.ladder.visible = !v.noLadder;
+    Object.assign(A.view, v); delete A.view.inside; delete A.view.cut; delete A.view.noLadder; delete A.view.noHeadDoor; if (G.ladder) G.ladder.visible = !v.noLadder; if (G.headDoor) G.headDoor.visible = !v.noHeadDoor;
     lighting(!cut);
     panel.querySelector('#intCurrent').textContent = p[1];
     const el = panel.querySelector(`input[value="${id}"]`); if (el) el.checked = true;
@@ -66,7 +66,7 @@
     A.water.visible = saved.water; A.ground.visible = saved.ground; G.interior.visible = false; if (G.ladder) G.ladder.visible = true; if (G.companionShade) G.companionShade.visible = true;
     exterior().forEach((g, i) => { g.visible = saved.vis[i]; });
     lighting(false); G.interior.userData.envRT.dispose();
-    disposeTree(G.interior); boat.remove(G.interior); G.interior = G.ceiling = G.ladder = null;
+    disposeTree(G.interior); boat.remove(G.interior); G.interior = G.ceiling = G.ladder = G.headDoor = null;
     panel.hidden = true; document.getElementById('archPanel').hidden = false;
     A.setView('hero', true); A.renderer.shadowMap.needsUpdate = true; A.wake();
   }
