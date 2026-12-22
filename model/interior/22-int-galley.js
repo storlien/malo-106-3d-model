@@ -92,13 +92,33 @@
 /* ---------- Navigation station and companionway steps ---------- */
 (function midships() {
   const s0 = INT.sole;
-  // navigation station: seat facing forward, chart table, and the Malö electrical panel on the hull side
-  const N = INT.nav;
-  hullBlock(N.aft, N.seatFwd, s0, s0 + .33, N.inner, 1, intMat.wood); hullBlock(N.aft, N.seatFwd, s0 + .33, s0 + .43, N.inner, 1, intMat.cushion, 'top');
-  hullBlock(N.seatFwd + .05, N.fwd, s0, s0 + N.table, N.inner, 1, intMat.wood);
-  const px = (N.seatFwd + N.fwd)/2 + .1, py = s0 + N.table + .42, pz = hin(px, py) - .02;
-  ibox([px, py, pz], [.34, .3, .012], intMat.trim); ibox([px, py - .01, pz - .008], [.28, .2, .006], intMat.panel);
-  for (let i = 0; i < 3; i++) { const g = iput(new T.CircleGeometry(.022, 18), intMat.white); g.position.set(px + .03 + i*.05, py - .03, pz - .012); g.rotation.y = Math.PI; }
+  // navigation station (brochure photo, saloon-starboard.jpg): a bench facing forward with a buttoned cushion in a raised mahogany
+  // edge, the electrical panel on the hull above it, and the chart table running forward to the partition behind the settee. Under
+  // the table, four drawers in a stack face the walkway; aft of them the space is open for the navigator's legs
+  const N = INT.nav, z0 = N.inner, tt = s0 + N.table, sx0 = INT.head.door[1][0] + .006, sb = s0 + .33;
+  hullBlock(sx0, N.seatFwd, s0, sb, z0, 1, intMat.wood);
+  { const zc = Math.min(...span(sx0, N.seatFwd, 6).map(x => hin(x, sb + .02))) - .02, za = z0 + .035, xf = N.seatFwd - .035;
+    cushion([(sx0 + xf)/2, sb + .05, (za + zc)/2], [zc - za, .10, xf - sx0 - .006], Math.PI/2);
+    const r = .05, x1 = N.seatFwd - .014, z1 = z0 + .014, corner = span(0, 1, 6).map(t => { const a = t*Math.PI/2; return [x1 - r + r*Math.sin(a), sb + .025, z1 + r - r*Math.cos(a)]; });
+    rail([[sx0, sb + .025, z1], ...corner, [x1, sb + .025, hin(x1, sb + .02) - .01]], rrProf(.028, .07, .011)); }
+  // the panel lies on the hull, turned and leaned with it
+  { const px = (sx0 + N.seatFwd)/2 + .02, py = s0 + 1.06, e = .15, dx = (hin(px + e, py) - hin(px - e, py))/(2*e), dy = (hin(px, py + .13) - hin(px, py - .13))/.26;
+    const g = new T.Group(); g.position.set(px, py, hin(px, py) - .02); g.rotation.order = 'YXZ'; g.rotation.y = Math.PI - Math.atan(dx); g.rotation.x = -Math.atan(dy); IG.add(g);
+    const put = (w, h, d, x, y, z, m) => { const b = iput(meterUV(new T.BoxGeometry(w, h, d)), m, g); b.position.set(x, y, z); return b; };
+    put(.34, .30, .03, 0, 0, 0, intMat.trim); put(.28, .24, .006, 0, 0, .017, intMat.panel);
+    [-.08, 0, .08].forEach(x => { iput(new T.CircleGeometry(.024, 20), intMat.white, g).position.set(x, .07, .0212); });               // fuel, water and volt meters
+    [0, 1, 2].forEach(r => span(-.105, .105, 5).forEach(x => put(.016, .024, .008, x, -.005 - r*.042, .022, intMat.grey))); }           // the switches
+  // the table top, in two parts: a fixed strip against the partition and the lid aft of it
+  const tx0 = N.seatFwd - .02, cx = N.drawersAft, under = tt - .03, seam = N.fwd - .13, ov = .02;
+  hullBlock(tx0, seam - .002, under, tt, z0 - ov, 1, intMat.wood); hullBlock(seam + .002, N.fwd, under, tt, z0 - ov, 1, intMat.wood);
+  igrid([tx0, N.fwd].map(x => [[x, under, z0 - ov], [x, under, hin(x, under)]]), intMat.wood, UV.xz);                                  // its underside, over the legs
+  rail([[tx0, tt - .013, hin(tx0, tt) - .01], [tx0, tt - .013, z0 - ov], [seam - .002, tt - .013, z0 - ov]], rrProf(.02, .042, .008));   // rounded lip on the lid
+  // the partition at the settee's aft end, which the table meets
+  wall([N.fwd, INT.settee.inner + .03], [N.fwd, hin(N.fwd, s0 + INT.rail)], s0, s0 + INT.rail - .012);
+  // the drawers
+  hullBlock(cx, N.fwd, s0, under, z0, 1, intMat.wood);
+  { const y0 = footAt(cx, z0, s0, under) + .02, hd = (under - .012 - y0)/4;
+    for (let i = 0; i < 4; i++) drawer([(cx + N.fwd)/2, y0 + hd*(i + .5), z0], N.fwd - cx - .05, hd - .012, facing(0, -1), { holeY: 0 }); }
 
   // companionway steps from the cockpit down to the sole, in their own group so they can be lifted out
   const S = INT.steps, n = S.treads, before = IG.children.length;
@@ -109,7 +129,7 @@
   for (let i = 0; i < n; i++) {
     const x = tx(i), y = ty(i), xf = x + .05, xa = i < n - 1 ? tx(i + 1) + .05 : wx + .01;
     ibox([(xf + xa)/2, (s0 + y - .015)/2, (zl + zr)/2], [xf - xa, y - .015 - s0, zr - zl], intMat.wood);
-    ibox([x, y, (zl + zr)/2], [.13, .03, zr - zl + .01], intMat.trim);
+    ibox([x, y, (zl + zr)/2], [.13, .03, zr - zl], intMat.trim);
   }
   ibox([wx, (s0 + CP.threshold)/2, (wl + wr)/2], [.02, CP.threshold - s0, wr - wl], intMat.wood);
   for (let k = 0; k < 2; k++) front([wx + .012, s0 + .25 + k*.5, (wl + wr)/2], .46, .4, [1, 0]);

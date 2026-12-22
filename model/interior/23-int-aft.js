@@ -2,31 +2,33 @@
    The head (heads.jpg): a white moulded vanity top with an oval basin over a mahogany cabinet with two raised-panel doors,
    along the hull; the manual toilet on a raised white base against the aft wall; cloud-and-gull laminate on the walls below a
    mahogany ledge, and above it a mahogany band with a stadium-shaped locker opening and a round bronze mirror; a fluorescent
-   light under the ledge, a toilet-roll holder and a white moulded floor. Angled doors close the head and the aft cabin. */
+   light under the ledge, a toilet-roll holder and a white moulded floor. Identical angled doors close the head and the aft cabin. */
 (function aft() {
   const H = INT.head, HL = INT.headLook, A = INT.aftCabin, fy = INT.aftSole, ceil = (x, z) => intCeil(x, Math.abs(z)) - .002;
-  // an angled cabin door in its frame, with the wall above it to the deckhead; n is the side it opens to
-  const cabinDoor = (a, b, n, open) => {
+  // an angled cabin door, closed in its frame, with the wall above it to the deckhead; n is the side it opens to
+  const cabinDoor = (a, b, n) => {
     const w = Math.hypot(b[0] - a[0], b[1] - a[1]), c = [(a[0] + b[0])/2, (a[1] + b[1])/2], top = fy + 1.70, h = top - fy - .02;
-    if (!open) {   // the leaf stops where the hull closes in at the floor; a panel scribed to the hull fills the rest of the opening
+    {              // the leaf stops where the hull closes in at the floor; a panel scribed to the hull fills the rest of the opening
       let t = 1; while (t > .5 && Math.abs(lerp(a[1], b[1], t)) > hin(lerp(a[0], b[0], t), fy + .02) - .02) t -= .01;
       const e = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)], we = w*t;
       door([(a[0] + e[0])/2, fy + .02 + h/2, (a[1] + e[1])/2], we - .02, h, facing(...n), { panels: 2, hole: false, handle: .14, hinge: 'right' });
       if (t < 1) wall(e, b, fy, top);
-    }
-    else {        // swung in against the wall beside it, the mirror on its inside showing (heads.jpg)
-      const [hx, hz, dx, dz, nx, nz] = open, l = w - .02, g = door([hx + dx*l/2, fy + .02 + h/2, hz + dz*l/2], l, h, facing(nx, nz), { panels: 2, hole: false, hinge: 'left' });
-      const m = iput(new T.PlaneGeometry(l - .14, h - .5), intMat.mirror, g); m.position.set(0, .12, -.002); m.rotation.y = Math.PI;
+      // the frame: a jamb each side and a head, over the joints between the leaf and the walls
+      const f = holder([(a[0] + e[0])/2, fy, (a[1] + e[1])/2], facing(...n));
+      [1, -1].forEach(k => rblock([k*we/2, (top - fy)/2 + .02, .004], [.05, top - fy + .04, .05], .01, intMat.trim, 'y', f));
+      rblock([0, top - fy + .015, .004], [we + .05, .05, .05], .01, intMat.trim, 'x', f);
     }
     wall(a, b, top, ceil);
   };
   /* ---------- Head ---------- */
   const [dIn, dOut] = H.door, yl = fy + HL.ledge, vy = fy + HL.vanity, vz = dOut[1], va = H.floorAft, vf = H.fwd - .02;
   wall([H.aft, H.inner], [dIn[0], H.inner], fy, ceil);                                                // beside the ladder
-  wall([dOut[0], dOut[1]], [dOut[0], hin(dOut[0], .95)], fy, ceil);                                   // forward, to the hull
-  cabinDoor(dIn, dOut, [.96, -.28], [dIn[0] - .01, H.inner + .026, -1, 0, 0, -1]);   // the head door stands open, swung in along the wall beside the ladder
-  // aft wall: laminate from the toilet base up to the ledge, mahogany above, scribed to the hull at every height
+  cabinDoor(dIn, dOut, [.96, -.28]);                                                                 // the head door, closed, the same as the aft cabin's
   const yAt = (x, z) => { let lo = fy, hi = vy + .5; if (hin(x, lo) >= z) return lo; for (let k = 0; k < 22; k++) { const m = (lo + hi)/2; if (hin(x, m) >= z) hi = m; else lo = m; } return hi; };   // lowest height where the hull is z out
+  // forward wall, from the door frame out to the hull, scribed to the hull at every height
+  { const x = dOut[0], zs = span(dOut[1], hin(x, .95) - .004, 16);
+    igrid(zs.map(z => span(yAt(x, z + .004), ceil(x, z), 4).map(y => [x, y, z])), intMat.wood, UV.zy); }
+  // aft wall: laminate from the toilet base up to the ledge, mahogany above, scribed to the hull at every height
   const az = span(H.inner + .004, hin(H.aft, yl) - .004, 16), ab = z => Math.max(fy + HL.toiletBase, yAt(H.aft, z + .004));
   igrid(az.map(z => span(ab(z), yl, 4).map(y => [H.aft + .002, y, z])), intMat.laminate, UV.zy);
   igrid(span(H.inner + .004, hin(H.aft, .95) - .004, 16).map(z => span(Math.max(yl, yAt(H.aft, z + .004)), ceil(H.aft, z), 3).map(y => [H.aft + .002, y, z])), intMat.wood, UV.zy);
@@ -136,7 +138,7 @@ function aftBerth() {
   wallTo(aft, zi, out(aft, top + .2));
   igrid(span(zi, out(aft), 8).map(a => [[aft, fy, -a], [aft, base, -Math.min(a, out(aft, fy + .05))]]), intMat.wood);
   grille([aft + .003, base + .38, -(zi + .38)], [1, 0]);
-  [xe, cl].forEach(x => igrid(span(zo, out(x), 8).map(a => [[x, fy, -a], [x, intCeil(x, a) - .002, -Math.min(a, out(x, intCeil(x, a) - .02))]]), intMat.wood));
+  [xe, cl].forEach(x => igrid(span(zo, out(x), 16).map(a => [[x, footAt(x, a, fy, base + .6), -a], [x, intCeil(x, a) - .002, -Math.min(a, out(x, intCeil(x, a) - .02))]]), intMat.wood));
   igrid(span(fy, intCeil(xe, zo) - .002, 6).map(y => [[xe, y, -zo], [cl, y, -zo]]), intMat.wood);
   front([(xe + cl)/2, fy + .95, -zo + .002], .2, 1.2, [0, 1]);
   // overhead: mahogany faces where the ceiling steps, along the bench and its curved forward end, and under the side deck
