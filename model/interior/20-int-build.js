@@ -428,17 +428,18 @@ function readingLight(c, nx, nz) {
   [[INT.aftCabin.wall, -1], [INT.head.inner, 1]].forEach(([w, s]) => igrid(span(INT.head.aft, bay, 8).map(x => [[x, sole, w], [x, sole, s*hin(x, sole + .01)]]), intMat.sole, soleUV));
   // forward cabin floor, a step up, with the step's mahogany riser
   const v = INT.vBerth, fh = v.floorHalf;
-  igrid(span(v.aft - .03, v.floorFwd, 4).map(x => [[x, INT.foreSole, -fh], [x, INT.foreSole, fh]]), intMat.sole, soleUV);
-  ibox([v.aft - .04, (sole + INT.foreSole)/2, 0], [.04, INT.foreSole - sole, fh*2], intMat.trim);
+  igrid([v.aft - .03, v.aft, v.floorFwd].map(x => { const h = x > v.aft ? v.noseHalf : fh; return [[x, INT.foreSole, -h], [x, INT.foreSole, h]]; }), intMat.sole, soleUV);
+  ibox([v.aft - .04, INT.foreSole - .02, 0], [.04, .04, fh*2], intMat.trim);
+  igrid(span(sole, INT.foreSole - .04, 6).map(y => { const h = Math.min(fh, hin(v.aft - .06, y)); return [[v.aft - .06, y, -h], [v.aft - .06, y, h]]; }), intMat.trim, UV.zy);   // scribed to the hull
   // lift-out floor boards in the saloon sole: thin dark joints and flush brass rings (saloon-port.jpg)
   const joint = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), p = iput(new T.PlaneGeometry(l, .004), intMat.dark); p.rotation.set(-Math.PI/2, 0, -Math.atan2(b[1] - a[1], b[0] - a[0])); p.position.set((a[0] + b[0])/2, sole + .0012, (a[1] + b[1])/2); };
-  [[[4.45, -.06], [5.95, -.06]], [[4.45, .56], [5.95, .56]], [[4.45, -.06], [4.45, .56]], [[5.95, -.06], [5.95, .56]], [[5.2, -.06], [5.2, .56]], [[3.05, -.06], [3.95, -.06]], [[3.05, .64], [3.95, .64]], [[3.05, -.06], [3.05, .64]], [[3.95, -.06], [3.95, .64]]].forEach(([a, b]) => joint(a, b));
+  [[[4.45, -.06], [5.95, -.06]], [[4.45, .56], [5.95, .56]], [[4.45, -.06], [4.45, .56]], [[5.95, -.06], [5.95, .56]], [[5.2, -.06], [5.2, .56]], [[3.05, -.06], [3.95, -.06]], [[3.05, .56], [3.95, .56]], [[3.05, -.06], [3.05, .56]], [[3.95, -.06], [3.95, .56]]].forEach(([a, b]) => joint(a, b));
   [[4.6, .25], [5.8, .25], [3.2, .29]].forEach(([x, z]) => { const r = iput(cached('ring', () => new T.RingGeometry(.012, .018, 18).rotateX(-Math.PI/2)), intMat.brass); r.position.set(x, sole + .0015, z); });
 
   // hull lining from the sole up to the deck, both sides, the veneer running fore and aft
   const lx = span(.45, 8.86, 90);
   const linTop = x => Math.max(sheerY(x) - .03, deckLevel(x, hin(x, sheerY(x) - .04)) - .045);
-  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .12, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood, UV.yx));
+  [1, -1].forEach(s => igrid(lx.map(x => span(Math.max(keelY(x) + .01, sole - .05), linTop(x), 8).map(y => [x, y, s*hin(x, y)])), intMat.wood, UV.yx));
 
   // ceiling: coachroof, its raked front, side decks, and the cockpit seats and sole over the aft cabins
   const R0 = frontAt(0), cx = [...span(.45, 8.86, 180), ...span(R0.xt - .25, HO.fwd + .05, 40), ...[CP.fwd, footAft, sideAft].flatMap(e => [e - .0015, e + .0015])].sort((p, q) => p - q);
@@ -462,7 +463,7 @@ function readingLight(c, nx, nz) {
   const runs = (pts, ok) => { let run = []; const flush = () => { if (run.length > 2) rail(run, PROF.batten, intMat.trim, G.ceiling); run = []; }; pts.forEach(p => { if (ok(p)) run.push(p); else flush(); }); flush(); };
   [-.95, -.67, -.39, -.13, .13, .39, .67, .95].forEach(k => {
     runs(span(CP.fwd + .08, R0.xt, 140).map(x => { const z = k*(roofHalf(x) - .08); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
-      ([x, , z]) => { const f = frontAt(Math.abs(z)); return clearOf(x, z) && (!f || x < f.xt - .03) && !(x > INT.forwardBulkhead - .03 && x < INT.wardrobe.fwd + .03 && Math.abs(z) > INT.doorHalf); });
+      ([x, , z]) => { const f = frontAt(Math.abs(z)); return clearOf(x, z) && (!f || x < f.xt - .03) && !(x > INT.forwardBulkhead - .03 && x < INT.wardrobe.fwd + .03 && Math.abs(z) > INT.wardrobe.inner); });
     if (Math.abs(k) < .7) runs(span(HO.fwd, INT.vBerth.fwd - .02, 40).map(x => { const z = k*1.35*(hin(x, sheerY(x) - .05) - .18); return [x, intCeil(x, Math.abs(z)) - .007, z]; }),
       ([x, , z]) => { const f = frontAt(Math.abs(z)); return (!f || x > f.xb + .03) && Math.abs(z) < hin(x, sheerY(x) - .05) - .12; });
   });

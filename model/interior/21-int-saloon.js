@@ -22,7 +22,7 @@
   const fan = (corner, pts, y) => igrid(pts.map(p => [[corner[0], y, corner[1]], [p[0], y, p[2]]]), intMat.wood, UV.xz);   // flat top behind a curved corner
 
   /* ---------- Port: U-dinette ---------- */
-  const legIn = -D.legInner, fwdIn = -INT.fwdLegInner, aftLegEnd = D.aft + .52, fwdLegStart = D.fwd - .52;
+  const legIn = -D.legInner, fwdIn = -INT.fwdLegInner, aftLegEnd = D.aft + .60, fwdLegStart = D.fwd - .52;
   hullBlock(D.aft, fb, SOLE, base, D.inner, -1, intMat.wood);                                  // the long seat base, its front to the table
   rblock([(partX + aftLegEnd)/2, (SOLE + base)/2, (legIn - D.inner)/2], [aftLegEnd - partX, base - SOLE, D.inner + legIn], .012, intMat.wood, 'x');
   rblock([(fwdLegStart + fb)/2, (SOLE + base)/2, (fwdIn - D.inner)/2], [fb - fwdLegStart, base - SOLE, D.inner + fwdIn], .012, intMat.wood, 'x');
@@ -37,14 +37,25 @@
   [partX, partX - .1].forEach(x => igrid(span(SOLE, partY, 8).map(y => [[x, y, pz0], [x, y, pOut(y)]]), intMat.wood, UV.zy));
   rail(span(pz0, -(faceZ(partX) - .015), 14).map(z => [partX - .05, partY, z]), rrProf(.13, .036, .016));
   // cushions: the two legs and the long seat, button-tufted with piped edges (saloon-port.jpg)
-  const seat = (x0, x1, z0, z1, o) => cushion([(x0 + x1)/2, base + D.cushion/2, (z0 + z1)/2], [x1 - x0, D.cushion, Math.abs(z1 - z0)], 0, o);
+  // z1 is as far out as a straight cushion can go; its outboard edge is then drawn out along the curve of the hull, so no gap opens at the back
+  const seat = (x0, x1, z0, z1, o) => {
+    const c = cushion([(x0 + x1)/2, base + D.cushion/2, (z0 + z1)/2], [x1 - x0, D.cushion, Math.abs(z1 - z0)], 0, o), sg = Math.sign(z1), a = Math.abs(z1), half = (Math.abs(z0) + a)/2;
+    c.children.forEach(m => {
+      const out = (x, z) => { const t = clamp((Math.abs(z) - half)/(a - half), 0, 1); return z + sg*t*Math.max(0, boardZ(clamp(x, x0, x1), seatTop + .02) - .006 - a); };
+      if (!m.isMesh || m.geometry.userData.shared) { m.position.z = out(m.position.x + c.position.x, m.position.z + c.position.z) - c.position.z; return; }
+      const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i++) P.setZ(i, out(P.getX(i) + c.position.x, P.getZ(i) + c.position.z) - c.position.z);
+      P.needsUpdate = true;
+    });
+    return c;
+  };
   seat(partX + .006, aftLegEnd, legIn - .004, -reach(partX, aftLegEnd));
   seat(aftLegEnd, (aftLegEnd + fwdLegStart)/2, -D.inner + .012, -reach(aftLegEnd, (aftLegEnd + fwdLegStart)/2));
   seat((aftLegEnd + fwdLegStart)/2, fwdLegStart, -D.inner + .012, -reach((aftLegEnd + fwdLegStart)/2, fwdLegStart));
   clipCorner(seat(fwdLegStart, fb - .02, fwdIn - .004, -reach(fwdLegStart, fb - .02)), cxp, czp, Rp - .008, 1, -1);
   /* Backrests: one continuous upholstered back per seat, leaning back against the coaming and curving smoothly round every corner
      (saloon-port.jpg, saloon-wide.jpg, saloon-starboard.jpg): swept along a plan path, button-tufted, piped along its front edges. */
-  const Bk = INT.backrest, th2 = Bk.thick/2 + .012, hullAt = (x, s) => s*(boardZ(x, seatTop + .2) - th2);
+  const Bk = INT.backrest, th2 = Bk.thick/2 + .012, off = Bk.thick/2*Math.cos(Bk.tilt) + Bk.height*Math.sin(Bk.tilt) + .006,   // off: path to a flat bulkhead, so the leaning top stays clear of it
+    hullAt = (x, s) => s*(boardZ(x, seatTop + .2) - th2);
   const roundPath = (pts, corners) => {               // pts: plan polyline [x, z]; corners: {index: radius}, cut back and bridged by a curve
     let out = [pts[0]];
     for (let i = 1; i < pts.length; i++) {
@@ -80,7 +91,7 @@
     }
   };
   { // port: from the aft leg's inner end along the galley partition, round into the hull, along it, round the forward corner, along the bulkhead
-    const xP = partX + .02 + th2, xF = fb - .02 - th2, hull = span(xP, xF, 40).map(x => [x, hullAt(x, -1)]);
+    const xP = partX + .006 + off, xF = fb - .02 - off, hull = span(xP, xF, 40).map(x => [x, hullAt(x, -1)]);
     sweptBack(roundPath([[xP, legIn - .02], ...hull, [xF, fwdIn - .02]], { 1: .2, [hull.length]: Rp }));
   }
 
@@ -97,7 +108,7 @@
   /* ---------- Starboard: the settee, curved round at both ends, drawers in its base ---------- */
   const Rf = CU.setteeFwd, Ra = CU.setteeAft, sx0 = St.aft, cxf = fb - .02 - Rf, czf = faceZ(cxf) - Rf, cxa = sx0 + Ra, cza = faceZ(cxa) - Ra, endZ = St.inner + .03;
   hullBlock(sx0, fb, SOLE, base, St.inner, 1, intMat.wood);
-  [4.56, 4.98, 5.40].forEach(x => drawer([x, SOLE + .175, St.inner], .38, .16, facing(0, -1)));
+  [4.36, 4.80, 5.24, 5.68].forEach(x => drawer([x, SOLE + .175, St.inner], .38, .16, facing(0, -1)));
   const stbdPath = [[fb - .02, railY, dh + .045], ...arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), ...line(cxa, cxf, 1, railY).reverse().slice(1, -1), ...arc(cxa, cza, Ra, Math.PI/2, Math.PI, railY, 12), [sx0, railY, endZ]];
   coaming(stbdPath, true);
   fan([fb - .005, faceZ(fb) - .005], arc(cxf, czf, Rf, 0, Math.PI/2, railY, 8), railY - .01);
@@ -107,8 +118,10 @@
   clipCorner(seat(sx0 + .01, sm, St.inner - .012, reach(sx0, sm)), cxa, cza, Ra - .01, -1, 1);
   clipCorner(seat(sm, fb - .02, St.inner - .012, reach(sm, fb - .02)), cxf, czf, Rf - .01, 1, 1);
   { // starboard: from the aisle along the bulkhead, round the forward corner, aft along the hull and round the curved aft end
-    const xF = fb - .02 - th2, xA = sx0 + .03 + th2, hull = span(xF, xA, 36).map(x => [x, hullAt(x, 1)]);
-    sweptBack(roundPath([[xF, St.inner - .02], ...hull, [xA, St.inner + .06]], { 1: Rf, [hull.length]: Ra }));
+    // the corners keep to the coaming's own arcs, so the back stays inside the curved rail
+    const xF = fb - .02 - off, xA = sx0 + off, turn = (cx, cz, R, a0, a1) => arc(cx, cz, R - off, a0, a1, 0, 12).map(([x, , z]) => [x, z]);
+    const near = x => 1 - clamp(Math.min(cxf - x, x - cxa)/.35, 0, 1), hull = span(cxf, cxa, 30).slice(1, -1).map(x => [x, lerp(hullAt(x, 1), faceZ(x) - off, near(x))]);
+    sweptBack(roundPath([[xF, St.inner - .02], ...turn(cxf, czf, Rf, 0, Math.PI/2), ...hull, ...turn(cxa, cza, Ra, Math.PI/2, Math.PI), [xA, St.inner + .06]], {}));
   }
 
   /* ---------- Lockers and bookshelves above both seats ---------- */
@@ -137,8 +150,8 @@
     rail(xs.map(xx => [xx, top + .004, s*(faceZ(xx) - .05)]), PROF.nosing, intMat.trim, P);
   }
   lockers(-1, partX + .004, fb - .02, ['door', 'door', 'door', 'shelf', 'door', 'door']);
-  lockers(1, 4.12, fb - .02, ['door', 'door', 'door', 'shelf', 'door', 'door']);
-  rail(line(4.12, sx0 + .02, 1, yB - .012), PROF.nosing);                                        // over the end of the settee, aft of the coaming
+  lockers(1, sx0 + .004, fb - .02, ['door', 'door', 'door', 'shelf', 'door', 'door']);
+  rail(line(sx0 + .01, cxa, 1, yB - .012), PROF.nosing);                                        // over the end of the settee, aft of the coaming
 
   /* ---------- Forward bulkhead: door, painting, barometer and clock, reading lights ---------- */
   const doorTop = SOLE + 1.74, ceilY = HO.roof - .045;

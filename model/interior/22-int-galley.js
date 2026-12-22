@@ -109,16 +109,19 @@
     [-.08, 0, .08].forEach(x => { iput(new T.CircleGeometry(.024, 20), intMat.white, g).position.set(x, .07, .0212); });               // fuel, water and volt meters
     [0, 1, 2].forEach(r => span(-.105, .105, 5).forEach(x => put(.016, .024, .008, x, -.005 - r*.042, .022, intMat.grey))); }           // the switches
   // the table top, in two parts: a fixed strip against the partition and the lid aft of it
-  const tx0 = N.seatFwd - .02, cx = N.drawersAft, under = tt - .03, seam = N.fwd - .13, ov = .02;
-  hullBlock(tx0, seam - .002, under, tt, z0 - ov, 1, intMat.wood); hullBlock(seam + .002, N.fwd, under, tt, z0 - ov, 1, intMat.wood);
-  igrid([tx0, N.fwd].map(x => [[x, under, z0 - ov], [x, under, hin(x, under)]]), intMat.wood, UV.xz);                                  // its underside, over the legs
-  rail([[tx0, tt - .013, hin(tx0, tt) - .01], [tx0, tt - .013, z0 - ov], [seam - .002, tt - .013, z0 - ov]], rrProf(.02, .042, .008));   // rounded lip on the lid
+  // the table top, in two parts: a fixed strip against the partition and the lid aft of it. Its inboard edge runs out at an angle,
+  // reaching furthest into the saloon at the partition (brochure plan)
+  const tx0 = N.seatFwd - .02, cx = N.drawersAft, under = tt - .03, seam = N.fwd - .11, ov = .02, zi = x => lerp(z0, N.innerFwd, clamp((x - tx0)/(N.fwd - tx0), 0, 1));
+  const edge = x => zi(x) - ov, slab = (x0, x1) => [tt, under].forEach(y => igrid(span(x0, x1, 6).map(x => [[x, y, edge(x)], [x, y, hin(x, y)]]), intMat.wood, UV.xz));
+  slab(tx0, seam - .002); slab(seam + .002, N.fwd);
+  const lip = rrProf(.02, .042, .008);
+  rail([[tx0, tt - .013, hin(tx0, tt) - .01], [tx0, tt - .013, edge(tx0)], [seam - .002, tt - .013, edge(seam)]], lip); rail([[seam + .002, tt - .013, edge(seam)], [N.fwd, tt - .013, edge(N.fwd)]], lip);
   // the partition at the settee's aft end, which the table meets
-  wall([N.fwd, INT.settee.inner + .03], [N.fwd, hin(N.fwd, s0 + INT.rail)], s0, s0 + INT.rail - .012);
-  // the drawers
-  hullBlock(cx, N.fwd, s0, under, z0, 1, intMat.wood);
-  { const y0 = footAt(cx, z0, s0, under) + .02, hd = (under - .012 - y0)/4;
-    for (let i = 0; i < 4; i++) drawer([(cx + N.fwd)/2, y0 + hd*(i + .5), z0], N.fwd - cx - .05, hd - .012, facing(0, -1), { holeY: 0 }); }
+  wall([N.fwd, INT.settee.inner - .02], [N.fwd, hin(N.fwd, s0 + INT.rail)], s0, s0 + INT.rail - .012);
+  // the drawers, in a cabinet under the forward end
+  wall([cx, zi(cx)], [N.fwd, zi(N.fwd)], s0, under); wall([cx, zi(cx)], [cx, hin(cx, under)], s0, under);
+  { const y0 = Math.max(footAt(cx, zi(cx), s0, under), s0 + .04) + .02, hd = (under - .012 - y0)/4, dx = N.fwd - cx, dz = zi(N.fwd) - zi(cx), w = Math.hypot(dx, dz);
+    for (let i = 0; i < 4; i++) drawer([(cx + N.fwd)/2, y0 + hd*(i + .5), (zi(cx) + zi(N.fwd))/2], w - .05, hd - .012, facing(dz/w, -dx/w), { holeY: 0 }); }
 
   // companionway steps from the cockpit down to the sole, in their own group so they can be lifted out
   const S = INT.steps, n = S.treads, before = IG.children.length;

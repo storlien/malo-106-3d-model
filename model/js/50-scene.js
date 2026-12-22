@@ -64,7 +64,7 @@
   const prof = new T.Mesh(new T.PlaneGeometry(gx(1800) - gx(0), (807)/150), ovMat(OVERLAYS.profile));
   prof.position.set((gx(0) + gx(1800))/2, (gy(0) + gy(807))/2, 3); prof.renderOrder = 20; overlay.add(prof);
   const planK = .989/148.85, plan = new T.Mesh(new T.PlaneGeometry(gx(1800) - gx(0), 697*planK), ovMat(OVERLAYS.plan));
-  plan.rotation.x = -Math.PI/2; plan.position.set((gx(0) + gx(1800))/2, 4, (348.5 - 305)*planK); plan.renderOrder = 20; overlay.add(plan);
+  plan.rotation.x = -Math.PI/2; plan.position.set((gx(0) + gx(1800))/2, 4, (348.5 - 309.7)*planK)   /* the drawing's centreline is at 309.7 px */; plan.renderOrder = 20; overlay.add(plan);
 
   /* Cameras: perspective to look around, orthographic for true-scale elevations */
   const persp = new T.PerspectiveCamera(32, 1, .4, 2200), ortho = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1400);

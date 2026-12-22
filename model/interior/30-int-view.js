@@ -11,10 +11,10 @@
     // inside, from where the owner's photos were taken (photos/interior/)
     ['saloon', 'Saloon, from aft', eye(4.15, s0 + 1.36, -.24, -Math.PI/2 - .08, 1.2)],          // saloon-wide.jpg
     ['dinette', 'Dinette', eye(4.64, s0 + 1.34, -.22, -.85, .8)],                             // saloon-port.jpg
-    ['settee', 'Starboard settee', eye(4.1, s0 + 1.41, .36, -1.99, .9)],                       // saloon-starboard.jpg
+    ['settee', 'Starboard settee', eye(3.86, s0 + 1.41, .32, -1.99, .9)],                       // saloon-starboard.jpg
     ['saloonAft', 'Saloon, looking aft', eye(5.85, s0 + h, .1, Math.PI/2, 1.42)],
     ['galley', 'Galley', eye(2.98, s0 + 1.3, .2, -.68, .86)],                                  // galley.jpg
-    ['nav', 'Navigation', eye(3.95, s0 + h, -.25, 2.35, 1.2)],
+    ['nav', 'Navigation', eye(3.5, s0 + 1.45, -.2, -2.98, 1.05)],
     ['head', 'Head', eye(2.71, s0 + 1.365, .50, 2.20, .83)],                                      // heads.jpg
     ['forward', 'Forward cabin', eye(7.0, INT.foreSole + 1.12, .06, -Math.PI/2, 1.0)],        // forepeak.jpg
     ['engine', 'Engine, ladder lifted out', Object.assign(eye(2.78, .48, 0, Math.PI/2, .92), { noLadder: true })],
