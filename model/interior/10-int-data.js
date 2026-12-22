@@ -51,12 +51,12 @@ const INT = {
   pole2: { x: 3.99, z: -0.12 },  // [B] second grab pole, at the inboard end of the galley partition (brochure saloon photo)
   backrest: { thick: 0.09, tilt: 0.14, height: 0.40, cols: 3, rows: 2 },        // [saloon-port.jpg] separate panels, two rows of three buttons
   cushionLook: { radius: 0.034, crown: 0.012, tuft: 0.017, pitch: 0.22 },        // [saloon-port.jpg] piped edges, buttons about 22 cm apart
-  curves: { dinetteFwd: 0.22, setteeFwd: 0.38, setteeAft: 0.42 },               // [saloon-wide.jpg][saloon-starboard.jpg] plan radius of the coaming's rounded corners
+  curves: { fwd: 0.38, aft: 0.42 },                                                           // [saloon-wide.jpg][saloon-starboard.jpg] plan radius of the coaming's rounded corners
   shelf: { width: 0.58, height: 0.25, corner: 0.075, bar: 0.085, depth: 0.24 }, // [saloon-port.jpg] stadium-shaped bookshelf openings with a bar across
   locker: { door: 0.26, stile: 0.045, hole: 0.0115 },                           // [saloon-port.jpg] raised-panel doors, round finger hole in the top rail
   tableLook: { corner: 0.08, thick: 0.034, foot: 0.17 },                        // [saloon-port.jpg] rounded corners, thick rounded edge, round grey foot
   bulkheadFittings: { painting: [-0.70, 1.33, 0.42, 0.28], clocks: [0.56, 1.30], lamps: [[-1.02, 1.12], [0.70, 1.10]] },   // [saloon-wide.jpg][saloon-starboard.jpg] z, height, size
   galleyLook: { recess: [2.99, 3.45], worktop: 0.04, sliding: [2.97, 3.53], slidingTop: 1.30 },     // [galley.jpg] cooker recess (x), worktop thickness, sliding-door locker (x) and the top of its doors, under the light
   headLook: { vanity: 0.80, toiletBase: 0.13, ledge: 1.00, mirror: 0.125 },     // [heads.jpg] white moulded top, raised toilet base, ledge under the mahogany band
-  foreLook: { chest: 0.40, lockerBottom: 1.10, lockerTop: 1.40 }, // [forepeak.jpg] chest of four drawers, lockers both sides with a flat top below the deck. The owner puts that top about 1.60 m above the sole, but the model's side deck is 1.49 m up, so it stops 9 cm under the deck [E]
+  foreLook: { chest: 0.40, lockerBottom: 1.00, lockerTop: 1.26 }, // [forepeak.jpg] chest of four drawers, lockers both sides with a flat, open top well below the deck [M owner]; the heights are [E] until measured from the model's sole
 };

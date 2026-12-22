@@ -27,11 +27,14 @@
   rblock([(partX + aftLegEnd)/2, (SOLE + base)/2, (legIn - D.inner)/2], [aftLegEnd - partX, base - SOLE, D.inner + legIn], .012, intMat.wood, 'x');
   rblock([(fwdLegStart + fb)/2, (SOLE + base)/2, (fwdIn - D.inner)/2], [fb - fwdLegStart, base - SOLE, D.inner + fwdIn], .012, intMat.wood, 'x');
   door([(partX + aftLegEnd)/2 + .02, SOLE + .19, legIn], .32, .24, facing(0, 1));            // locker in the end of the aft leg
-  // the coaming: along the hull from the galley partition, round the forward corner and along the bulkhead to the door jamb
-  const Rp = CU.dinetteFwd, cxp = fb - .02 - Rp, czp = -(faceZ(cxp) - Rp);
-  const portPath = [...line(partX + .004, cxp, -1, railY), ...arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 8).slice(1), [fb - .02, railY, fwdIn - .01]];
+  // the coaming, with the same curves as the starboard one: from the galley partition round the aft corner, along the hull, round the
+  // forward corner and along the bulkhead to the door jamb
+  const Rp = CU.fwd, cxp = fb - .02 - Rp, czp = -(faceZ(cxp) - Rp), Rq = CU.aft, xq = D.aft, cxq = xq + Rq, czq = -(faceZ(cxq) - Rq);
+  const aftArc = arc(cxq, czq, Rq, -Math.PI, -Math.PI/2, railY, 12);
+  const portPath = [[xq, railY, legIn - .01], ...aftArc, ...line(cxq, cxp, -1, railY).slice(1, -1), ...arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 12), [fb - .02, railY, fwdIn - .01]];
   coaming(portPath, true);
-  fan([fb - .005, -(faceZ(fb) - .005)], arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 8), railY - .01);
+  fan([fb - .005, -(faceZ(fb) - .005)], arc(cxp, czp, Rp, -Math.PI/2, 0, railY, 12), railY - .01);
+  igrid(aftArc.map(p => [[p[0], railY - .01, p[2]], [p[0], railY - .01, -(hin(p[0], railY - .01) - .01)]]), intMat.wood, UV.xz);   // the shelf behind the curved aft corner
   // galley partition behind the aft leg, up to its own rail, ending at the second grab pole (galley.jpg, brochure)
   const pz0 = INT.pole2.z, pOut = y => -(hin(partX, y) - .006);
   [partX, partX - .1].forEach(x => igrid(span(SOLE, partY, 8).map(y => [[x, y, pz0], [x, y, pOut(y)]]), intMat.wood, UV.zy));
@@ -48,7 +51,7 @@
     });
     return c;
   };
-  seat(partX + .006, aftLegEnd, legIn - .004, -reach(partX, aftLegEnd));
+  clipCorner(seat(partX + .006, aftLegEnd, legIn - .004, -reach(partX, aftLegEnd)), cxq, czq, Rq - .01, -1, -1);
   seat(aftLegEnd, (aftLegEnd + fwdLegStart)/2, -D.inner + .012, -reach(aftLegEnd, (aftLegEnd + fwdLegStart)/2));
   seat((aftLegEnd + fwdLegStart)/2, fwdLegStart, -D.inner + .012, -reach((aftLegEnd + fwdLegStart)/2, fwdLegStart));
   clipCorner(seat(fwdLegStart, fb - .02, fwdIn - .004, -reach(fwdLegStart, fb - .02)), cxp, czp, Rp - .008, 1, -1);
@@ -103,9 +106,16 @@
       [H*.32, H*.68].forEach(h => { const [q0, q1] = lean(T2 - .001, h), m = iput(bg, intMat.button); m.position.set(path[i][0] + o.x*q0, seatTop + q1, path[i][2] + o.z*q0); m.quaternion.setFromUnitVectors(up, nrm); });
     }
   };
+  // the seat back's plan path from the forward corner, aft along the hull and round the aft corner, the same on both sides (s: +1 starboard):
+  // the corners keep to the coaming's own arcs, so the back stays inside the curved rail
+  const hullBack = (s, cxA, czA, RA, cxF, czF, RF) => {
+    const turn = (cx, cz, R, a0, a1) => arc(cx, s*cz, R - off, a0, a1, 0, 12).map(([x, , z]) => [x, s*z]);
+    const near = x => 1 - clamp(Math.min(cxF - x, x - cxA)/.35, 0, 1), hull = span(cxF, cxA, 30).slice(1, -1).map(x => [x, s*lerp(Math.abs(hullAt(x, s)), faceZ(x) - off, near(x))]);
+    return [...turn(cxF, czF, RF, 0, Math.PI/2), ...hull, ...turn(cxA, czA, RA, Math.PI/2, Math.PI)];
+  };
   { // port: from the aft leg's inner end along the galley partition, round into the hull, along it, round the forward corner, along the bulkhead
-    const xP = partX + .006 + off, xF = fb - .02 - off, hull = span(xP, xF, 40).map(x => [x, hullAt(x, -1)]);
-    sweptBack(roundPath([[xP, legIn - .012 - CAP], ...hull, [xF, fwdIn - .012 - CAP]], { 1: .2, [hull.length]: Rp }));
+    const xP = xq + off, xF = fb - .02 - off;
+    sweptBack(roundPath([[xP, legIn - .012 - CAP], ...hullBack(-1, cxq, czq, Rq, cxp, czp, Rp).reverse(), [xF, fwdIn - .012 - CAP]], {}));
   }
 
   /* ---------- The table: rounded corners, a thick rounded edge, the leaf hanging on the aisle side, one pedestal ---------- */
@@ -119,7 +129,7 @@
   foot.position.set(tx, SOLE, tz); foot.userData.keepNormals = true;
 
   /* ---------- Starboard: the settee, curved round at both ends, drawers in its base ---------- */
-  const Rf = CU.setteeFwd, Ra = CU.setteeAft, sx0 = St.aft, cxf = fb - .02 - Rf, czf = faceZ(cxf) - Rf, cxa = sx0 + Ra, cza = faceZ(cxa) - Ra, endZ = St.inner + .03;
+  const Rf = CU.fwd, Ra = CU.aft, sx0 = St.aft, cxf = fb - .02 - Rf, czf = faceZ(cxf) - Rf, cxa = sx0 + Ra, cza = faceZ(cxa) - Ra, endZ = St.inner + .03;
   hullBlock(sx0, fb, SOLE, base, St.inner, 1, intMat.wood);
   [4.36, 4.80, 5.24, 5.68].forEach(x => drawer([x, SOLE + .175, St.inner], .38, .16, facing(0, -1)));
   const endF = St.inner - .022;                                       // the end board at the settee's forward corner
@@ -134,10 +144,8 @@
   clipCorner(seat(sx0 + .01, sm, St.inner - .012, reach(sx0, sm)), cxa, cza, Ra - .01, -1, 1);
   clipCorner(seat(sm, fb - .02, St.inner - .012, reach(sm, fb - .02)), cxf, czf, Rf - .01, 1, 1);
   { // starboard: from the aisle along the bulkhead, round the forward corner, aft along the hull and round the curved aft end
-    // the corners keep to the coaming's own arcs, so the back stays inside the curved rail
-    const xF = fb - .02 - off, xA = sx0 + off, turn = (cx, cz, R, a0, a1) => arc(cx, cz, R - off, a0, a1, 0, 12).map(([x, , z]) => [x, z]);
-    const near = x => 1 - clamp(Math.min(cxf - x, x - cxa)/.35, 0, 1), hull = span(cxf, cxa, 30).slice(1, -1).map(x => [x, lerp(hullAt(x, 1), faceZ(x) - off, near(x))]);
-    sweptBack(roundPath([[xF, endF + .013 + CAP], ...turn(cxf, czf, Rf, 0, Math.PI/2), ...hull, ...turn(cxa, cza, Ra, Math.PI/2, Math.PI), [xA, St.inner + .05 + CAP]], {}));
+    const xF = fb - .02 - off, xA = sx0 + off;
+    sweptBack(roundPath([[xF, endF + .013 + CAP], ...hullBack(1, cxa, cza, Ra, cxf, czf, Rf), [xA, St.inner + .05 + CAP]], {}));
   }
 
   /* ---------- Lockers and bookshelves above both seats ---------- */
