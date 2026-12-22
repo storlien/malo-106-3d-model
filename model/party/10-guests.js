@@ -79,7 +79,8 @@ const PARTY = (() => {
     wave: (t, g) => ({ hip: [.03 + .012*S(t*.9), .890, 0], tilt: [0, .05*S(t*.5), -.05], head: [-.04, .18*S(t*.4), .05*S(t*1.1)], foot: s => [s*.10, .06, s > 0 ? .06 : -.03], hand: s => s < 0 ? [-.34 + .11*S(t*5.2), 1.70 - .02*Math.abs(S(t*5.2)), .14] : [.235, .93, .03] }),
     chat: (t, g) => ({ hip: [.035*S(t*.45), .888, 0], tilt: [.012*S(t*1.3), .10*S(t*.4), -.05*S(t*.45)], head: [.04*S(t*1.7), .25*S(t*.6), .05*S(t*.9)], foot: s => [s*.10, .06, s*.04], hand: s => s > 0 ? [.17 + .03*S(t*.7), 1.17 + .025*S(t*1.1), .30] : [-.235, .93, .03] }),
     sit: (t, g) => ({ hip: [0, g.rise + .115, 0], tilt: [-.10 + .012*S(t*1.2), .09*S(t*.43), .03*S(t*.6)], head: [.05 + .04*S(t*.8), .32*S(t*.37), .06*S(t*.7)], foot: s => [s*.055, .06, g.reach + s*.05 + (s > 0 ? .03*Math.max(0, S(t*1.6)) : 0)], hand: s => g.drink && s > 0 ? [.19, g.rise + .38 + .05*S(t*.5), .27] : [s*.15, g.rise + .215, .24] }),
-    lie: (t, g) => ({ hip: [0, .12, 0], tilt: [-1.50 + .010*S(t*1.1), 0, 0], head: [.18 + .03*S(t*.5), .22*S(t*.33), 0], foot: s => s > 0 ? [.09, .06, .44 + .03*S(t*.6)] : [-.09, .07, .82], toes: s => s > 0 ? 0 : -1.25, hand: s => g.flat ? [s*.29, .05, .02] : s > 0 ? [.17, .10, -.78] : [-.06, .245 + .004*S(t*1.1), -.17] }),
+    read: (t, g) => ({ hip: [0, g.rise + .115, 0], tilt: [.47 + .012*S(t*1.1), .02*S(t*.4), 0], head: [.12 + .03*S(t*.7), .16*S(t*.45), .03*S(t*.6)], foot: s => [s*.11, .06, g.reach + (s > 0 ? .03*Math.max(0, S(t*1.6)) : 0)], hand: s => [s*.135, g.rise + .33 + .008*S(t*.9), .47] }),
+    lie: (t, g) => ({ hip: [0, .12, 0], tilt: [-1.50 + .010*S(t*1.1), 0, 0], head: [.18 + .03*S(t*.5), .22*S(t*.33), 0], foot: s => s > 0 ? [.09, .06, .44 + .03*S(t*.6)] : g.curl ? [-.10, .06, .50] : [-.09, .07, .82], toes: s => s > 0 || g.curl ? 0 : -1.25, hand: s => g.flat ? [s*.29, .05, .02] : s > 0 ? [.17, .10, -.78] : [-.06, .245 + .004*S(t*1.1), -.17] }),
     lounge: (t, g) => ({ hip: [0, .12, 0], tilt: [-.80 + .012*S(t*1.1), .03*S(t*.4), 0], head: [.38 + .04*S(t*.6), .35*S(t*.35), .05*S(t*.8)], foot: s => s > 0 ? [.09, .06, .46 + .04*S(t*.55)] : [-.09, .07, .82 + .01*S(t)], toes: s => s > 0 ? 0 : -1.2, hand: s => [s*.27, .04, -.40] }),
   };
 
@@ -93,8 +94,10 @@ const PARTY = (() => {
     const sides = [1, -1].map(s => ({ s, a: part('thigh'), b: part('shin'), f: part('foot'), u: part('upper'), l: part('fore') }));
     let glass = null;
     if (spot.drink) { glass = put(g, fuse([[lathe([[0, 0], [.024, 0], [.031, .085]]), i%2 ? '#f39a2d' : '#ef5a6f'], [new T.CylinderGeometry(.0025, .0025, .11, 6).translate(.012, .095, 0), '#ffffff'], [ball([-.027, .088, 0], [.018, .018, .004], 12), '#f7d34a']]), paint); }
+    // an open magazine, held in both hands
+    const mag = spot.pose === 'read' ? put(g, fuse([1, -1].flatMap(s => [[new T.BoxGeometry(.125, .004, .20).rotateZ(s*.22).translate(s*.061, 0, 0), '#d8314a'], [new T.BoxGeometry(.119, .004, .19).rotateZ(s*.22).translate(s*.060, .004, 0), '#f7f5ee'], [new T.BoxGeometry(.085, .002, .075).rotateZ(s*.22).translate(s*.060, .0075, -.035), '#3f8fb8']])), paint) : null;
     const face = spot.face*Math.PI/180; g.position.set(spot.x, spot.y, spot.z); g.rotation.y = Math.PI/2 - face; g.scale.setScalar(spot.size || .95 + (i*37%10)/10*.06); boat.updateMatrixWorld(true);
-    const me = { seed: i*1.7, rise: spot.rise || .45, reach: spot.reach || .42, drink: spot.drink, flat: spot.flat, inside }, e = new T.Euler(), p = new V3(), q = new V3(), pole = new V3();
+    const me = { seed: i*1.7, rise: spot.rise || .45, reach: spot.reach || .42, drink: spot.drink, flat: spot.flat, curl: spot.curl, inside }, e = new T.Euler(), p = new V3(), q = new V3(), pole = new V3();
     const pose = t => {
       const o = POSES[spot.pose](t + me.seed*3, me), tl = o.tilt;
       st.position.set(...o.hip); st.rotation.set(tl[0], tl[1], tl[2]); hd.rotation.set(...o.head); st.updateMatrix();
@@ -102,6 +105,7 @@ const PARTY = (() => {
         const F = reach(a, b, p.set(s*.088, -.02, 0).applyMatrix4(st.matrix), q.set(...o.foot(s)), LEG[0], LEG[1], kneePole).clone();
         f.position.copy(F); f.rotation.set(o.toes ? o.toes(s) : 0, s*.12, 0);
         const H = q.set(...o.hand(s)), sh = p.set(s*.160, .495, 0).applyMatrix4(st.matrix), E = reach(u, l, sh, H, ARM[0], ARM[1], pole.set(s*.9, -.55, -.6));
+        if (mag && s > 0) { mag.position.set(0, H.y + .045, H.z + .03); mag.rotation.x = -.95 + st.rotation.x*.3; }
         if (glass && s > 0) glass.position.copy(E).addScaledVector(v1.set(0, -1, 0).applyQuaternion(l.quaternion), .062).add(v2.set(0, -.03, .03));
       });
     };
@@ -131,7 +135,8 @@ const PARTY = (() => {
     return [
       stand(4.36, .24, { face: 10, pose: 'dance' }), stand(5.98, .30, { face: 170, pose: 'dance' }), sit(5.05, .84, { face: -90, reach: .42, drink: 1 }), sit(5.55, .84, { face: -90, reach: .40 }),
       sit(4.88, -.90, { face: 90, reach: .40 }), sit(5.42, -.90, { face: 90, reach: .40, drink: 1 }), stand(3.32, -.42, { face: -60, pose: 'chat' }), sit(3.18, .98, { face: 0, reach: .42 }),
-      lie(7.92, -.42, .95, { face: 14, pose: 'lie', flat: true }), lie(7.86, .45, .95, { face: -14, pose: 'lie' }), lie(1.86, -.78, .9, { face: 180, pose: 'lie', flat: true }),
+      { x: INT.head.toilet[0] + .04, z: INT.head.toilet[1], y: top(2.44, .60, .5), rise: INT.sole + INT.headLook.toiletBase + .40 - top(2.44, .60, .5), face: 0, pose: 'read', reach: .36, inside: true, size: .92 },     // on the closed toilet lid, leaning forward under the cockpit bench
+      lie(7.92, -.42, .95, { face: 14, pose: 'lie', flat: true }), lie(7.86, .45, .95, { face: -14, pose: 'lie' }), lie(1.63, -.80, .9, { face: 167, pose: 'lie', flat: true, curl: true }),
     ];
   };
   const crowd = spots => { const g = new T.Group(), list = spots.map(guest); list.forEach(o => g.add(o.group)); boat.add(g); return { group: g, list }; };
