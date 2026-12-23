@@ -11,7 +11,7 @@
   form.innerHTML = '<input type="text" aria-label="Cheat code" placeholder="Cheat code" maxlength="40" autocapitalize="none" spellcheck="false" enterkeyhint="go"><button type="submit">Enter</button><button type="button" hidden></button><span role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>';
   const [input, enter, end, status] = form.children;
   const CODES = { 1844316238: 'party', 3333001281: 'keelhaul', 1336686932: 'keelhaul', 4120203489: 'keelhaul' };             // the last one also as typed without a Norwegian keyboard
-  const SHOWS = { party: { end: 'End the party', hello: 'Party on: the garden gnomes have come aboard', bye: 'The gnomes have gone back to the garden' }, keelhaul: { end: 'Let him go', hello: 'A man is being keelhauled', bye: 'He has been let go' } };
+  const SHOWS = { party: { end: 'End the party', hello: 'Party on: guests have come aboard', bye: 'The guests have gone home' }, keelhaul: { end: 'Let him go', hello: 'A man is being keelhauled', bye: 'He has been let go' } };
   let now = null, out = null, inn = null, room = null, haul = null, t = 0, wait = 0;
 
   const redraw = () => { A.renderer.shadowMap.needsUpdate = true; A.wake(); };
