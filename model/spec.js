@@ -297,6 +297,7 @@ const SPEC = {
       // presets: without foot sleeves, fore pipes on the toe rail and rear pipes on the transom, stays from the cross tube out over the toe rail
       // (2026-12-07), 3 panels across, 32 mm, wedge feet, offshore: the vertical arch fails push (111 %) and hanging from the aft tube (149 %;
       // the rear truss brings hang to 106 %); knockdown 87 %, gale 92 %.
+      // (These figures predate 2026-12-23, when the panels' frames stopped sharing the bending of the tubes they lie along.)
       // The angled arch fails push (about 140 %) and the gale (about 104 %) with any preset. To be reworked with the arch design.
       presets: [['off', 'None', []], ['coastal', 'Coastal', ['knee']], ['offshore', 'Offshore', ['knee', 'stays', 'pushpit']], ['bluewater', 'Bluewater', ['knee', 'aftDiag', 'stays', 'pushpit']]],
     },

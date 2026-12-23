@@ -167,9 +167,12 @@ function archStrength(b) {
   const snap = z => { let best = z, bd = .07; railZ.forEach(r => { if (Math.abs(r - z) < bd) { bd = Math.abs(r - z); best = r; } }); return best; };
   // (a panel overhanging an end cross tube is bolted to the rails at their ends)
   const xIn = x => b.railFwd === undefined ? x : clamp(x, Math.min(b.railFwd, b.railAft), Math.max(b.railFwd, b.railAft));
+  // Where a panel's end lies along a cross tube the tube carries its own bending: the panels are bolted to the pipes at points, one panel is not joined
+  // to the next, and a load pulling down on the tube pulls it away from them. So their frames only count where no tube runs along them.
+  const tubeX = segs.filter(([p, q]) => Math.abs(p[1] - b.yRail) < .005 && Math.abs(q[1] - b.yRail) < .005 && Math.abs(p[0] - q[0]) < .001).map(([p]) => p[0]);
   b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); // (with a chosen number of inner pipes a panel also crosses pipes between its ends, and is bolted to those)
     const at = [p0, ...(b.mids ? [...new Set(railZ)].filter(z => z > Math.min(p0, p1) + .02 && z < Math.max(p0, p1) - .02).sort((q, r) => (q - r)*Math.sign(p1 - p0)) : []), p1];
-    [f, a].forEach(x => at.slice(1).forEach((z, i) => segs.push([[xIn(x), b.yRail, at[i]], [xIn(x), b.yRail, z], ST.panelFrame, D]))); });
+    [f, a].filter(x => !tubeX.some(t => Math.abs(t - xIn(x)) < .02)).forEach(x => at.slice(1).forEach((z, i) => segs.push([[xIn(x), b.yRail, at[i]], [xIn(x), b.yRail, z], ST.panelFrame, D]))); });
   // pipe ends that touch another pipe (centres within a diameter) are welded to it: move them onto its centre line
   const weld = Math.max(D, ...memberD.filter(Boolean));
   segs.forEach((sg, si) => [0, 1].forEach(e => {
@@ -196,7 +199,8 @@ function archStrength(b) {
     for (let i = 0; i < ts.length - 1; i++) {
       const p0 = a.map((v, k) => v + d[k]*ts[i]), p1 = a.map((v, k) => v + d[k]*ts[i + 1]), len = Math.sqrt(L2)*(ts[i + 1] - ts[i]);
       if (len < .003) continue;
-      const n = Math.max(1, Math.ceil(len/ST.element));
+      const aftTube = ef === 1 && [p0, p1].every(p => Math.abs(p[0] - b.railAft) < .003 && Math.abs(p[1] - b.yRail) < .003);
+      const n = Math.max(1, Math.ceil(len/ST.element/(aftTube ? 2 : 1))*(aftTube ? 2 : 1));   // on the aft tube a node midway between joints, where a person hanging from it bends it most
       for (let k = 0; k < n; k++) pieces.push([p0.map((v, j) => lerp(v, p1[j], k/n)), p0.map((v, j) => lerp(v, p1[j], (k + 1)/n)), ef, sd]);
     }
   });
@@ -230,7 +234,7 @@ function archStrength(b) {
     const a = endOf(nd, q.dir), c = q.kind === 'pass' ? endOf(nd, q.dir.map(v => -v)) : null;
     return a && (q.kind !== 'pass' || c) ? Object.assign({}, q, { nd, ends: c ? [a, c] : [a] }) : null;
   }).filter(Boolean);
-  const links = [];
+  const links = [], nBase = nodes.length;                // nodes added below are the turning ends of tubes, not places on the frame
   sockets.forEach(q => {
     if (!q.release) return;
     const nn = nodes.push(nodes[q.nd].slice()) - 1;
@@ -359,7 +363,12 @@ function archStrength(b) {
   { const F = inertia(0, -1, 0), per = q*area/panelNodes.length/4;
     panelNodes.forEach(c => c.forEach(i => add(F, i, [0, per, per*C.wind.drag]))); run('wind', `Gale on the panels, ${C.wind.speed} m/s`, F); }
   { const F = add(inertia(0, -1, 0), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, -C.person.push]); run('push', `Person thrown against a corner, ${C.person.push/1000} kN`, F); }
-  { const F = add(inertia(0, -1, 0), near(b.railAft, b.yRail, 0), [0, -C.person.hang, 0]); run('hang', `Person hanging from the aft tube, ${C.person.hang/1000} kN`, F); }
+  { // hanging anywhere along the aft tube: every node on it is tried and the worst place counts
+    const at = nodes.map((p, i) => i).filter(i => i < nBase && !fixed.has(i) && Math.abs(nodes[i][0] - b.railAft) < .004 && Math.abs(nodes[i][1] - b.yRail) < .004), k0 = out.length;
+    (at.length ? at : [near(b.railAft, b.yRail, 0)]).forEach(i => run('hang', `Person hanging anywhere on the aft tube, ${C.person.hang/1000} kN`, add(inertia(0, -1, 0), i, [0, -C.person.hang, 0])));
+    const all = out.splice(k0), w = all.reduce((m, c) => c.util > m.util ? c : m), els1 = perCase.splice(k0);
+    out.push(Object.assign({}, w, { foot: Math.max(...all.map(c => c.foot)), footM: Math.max(...all.map(c => c.footM)), sockUtil: Math.max(...all.map(c => c.sockUtil)), sockOver: Math.max(...all.map(c => c.sockOver)) }));
+    perCase.push(els1[0].map((_, e) => Math.max(...els1.map(c => c[e])))); }
   // fatigue: stress range from everyday rolling, both ways
   const fatEl = new Float64Array(Ts.length), fatR = evaluate(inertia(0, 0, C.fatigue.side), fatEl), fat = fatR.stress*2;
   perCase.push(fatEl.map(v => v*2/ST.fatigueRange));
