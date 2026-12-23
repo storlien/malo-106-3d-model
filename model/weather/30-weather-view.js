@@ -68,6 +68,11 @@
     if (d[2] > .25 && top > b.yRail - .1) return 'Rear diagonal' + side;
     return d[2] > .25 ? 'Pushpit support' + side : 'Brace' + side;
   }
+  ArchForces.nameOf = (b, p, sg) => {                     // the name of the pipe a stretch belongs to
+    const asm = b.fitView && b.fitView.visible && b.fitAsm; if (!asm) return 'Pipe'; const [q, r] = sg.ends.map(e => e.p), m = q.map((v, i) => (v + r[i])/2); let best = null, bd = .06;
+    asm.tubes.forEach(t => t.pieces.forEach(pc => { const a = pc.ends[0].joinAt || pc.ends[0].node.p, c = pc.ends[1].joinAt || pc.ends[1].node.p, d = c.map((v, i) => v - a[i]), L2 = d.reduce((s, v) => s + v*v, 0), k = clamp(d.reduce((s, v, i) => s + v*(m[i] - a[i]), 0)/L2, 0, 1), e = Math.hypot(...a.map((v, i) => v + d[i]*k - m[i])); if (e < bd) { bd = e; best = t; } }));
+    return best ? pipeName(b, best) : 'Pipe';
+  };
   async function breakOne(b, res, tell = () => {}) {
     const asm = b.fitAsm, fr = b.fitStrength.frame, rec = res.weathers.find(q => q.w.id === 'storm').cut, plain = {}; ['D', 'yRail', 'railFwd', 'railAft', 'frameHalf', 'panels', 'supports', 'sockets', 'mids'].forEach(k => { plain[k] = fr[k]; });
     const P = pool(res.F, res.S); let done = 0;
@@ -108,15 +113,16 @@
 
   /* ---------- Live: the sea trial with the arch's stress in colour ---------- */
   const box = document.createElement('div'); box.id = 'wxLive'; box.className = 'stats';
-  box.innerHTML = '<fieldset class="seg"><legend>Load on the solar arch, in colour</legend><div id="wxMode"></div></fieldset><div id="wxLegend"></div><dl id="wxNow"></dl>';
+  box.innerHTML = '<fieldset class="seg"><legend>Load on the solar arch, in colour</legend><div id="wxMode"></div></fieldset><label class="fx-live" id="wxArrowsWrap" hidden><input type="checkbox" id="wxArrows" checked> Show the forces as arrows</label><div id="wxLegend"></div><dl id="wxNow"></dl>';
   $('seaNote').before(box);
   const offer = b => { box.style.display = usable(b) ? '' : 'none'; }; archHooks.push(offer); offer(currentBuilt);
   const SCALE = { now: .5, max: 1 };                     // deep red at this share of the limit: moments are gentler than the worst
-  let mode = 'off', wind = null, eye = null, live = null, group = null, keep = null;
+  let ar = null, unit = 0; let mode = 'off', wind = null, eye = null, live = null, group = null, keep = null;
   [['off', 'Off'], ['now', 'This moment'], ['max', 'Worst so far']].forEach(([v, label]) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'wxMode'; i.value = v; i.checked = v === mode; i.addEventListener('change', () => pick(v)); l.append(i, document.createTextNode(label)); $('wxMode').append(l); });
   // wind that goes with a wave height when none was named: between the weathers of the test
   const windFor = Hs => { const p = [[0, 5], ...['breeze', 'gale', 'storm'].map(id => { const w = WX.weathers.find(q => q.id === id); return [w.Hs, w.U]; }), [12, 32]]; let i = 0; while (i < p.length - 2 && Hs > p[i + 1][0]) i++; return lerp(p[i][1], p[i + 1][1], (Hs - p[i][0])/(p[i + 1][0] - p[i][0])); };
-  function pick(v) { $('wxLegend').innerHTML = ''; const was = mode; mode = v; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === v; }); if ((was === 'off') !== (v === 'off')) { A.sea.maker = v === 'off' ? null : maker; clear(); A.sea.restart(); } if (v === 'off') { $('wxNow').innerHTML = $('wxLegend').innerHTML = ''; } }
+  $('wxArrows').addEventListener('change', () => { $('wxLegend').innerHTML = ''; });
+  function pick(v) { $('wxArrowsWrap').hidden = v !== 'now'; $('wxLegend').innerHTML = ''; const was = mode; mode = v; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === v; }); if ((was === 'off') !== (v === 'off')) { A.sea.maker = v === 'off' ? null : maker; clear(); A.sea.restart(); } if (v === 'off') { $('wxNow').innerHTML = $('wxLegend').innerHTML = ''; } }
   function maker(S, state) {                             // the sea trial's boat, with the test's own gusts, and the arch riding on it
     const b = currentBuilt, w = Object.assign({}, WX.weathers[0], { U: wind && wind.Hs === state.Hs && wind.Tp === state.Tp ? wind.U : windFor(state.Hs), Hs: state.Hs, Tp: state.Tp, mode: state.mode }), V = W.voyage(S, w, state.heading), sim = V.sim;
     if (!usable(b)) { live = null; return sim; }
@@ -129,15 +135,22 @@
     };
     return sim;
   }
-  function clear() { if (group) { group.parent.remove(group); disposeTree(group); group = null; } if (live && live.b.fitView) live.b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = true; }); if (live && frameOf(live.b) === live.b) live.b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = true; }); live = null; eye = null; }
+  function clear() { if (group) { group.parent.remove(group); if (ar) ar.g.traverse(m => { if (m.isInstancedMesh) m.dispose(); }); disposeTree(group); group = null; ar = null; } if (live && live.b.fitView) live.b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = true; }); if (live && frameOf(live.b) === live.b) live.b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = true; }); live = null; eye = null; }
   function paint() {
     if (!group) {
-      group = new T.Group(); live.b.group.add(group); const f = live.F.f; let k = 0;
-      f.els.forEach(e => { if (!e.steel) return; const r = rod(group, f.nodes[e.i], f.nodes[e.j], e.D/2 + .0015, stressColour(0), 10); r.userData.k = k; k += 2; });
+      ArchForces.hide(); group = new T.Group(); group.pipes = []; live.b.group.add(group); const f = live.F.f; let k = 0; live.G = ArchForces.segments(f); ar = ArchForces.arrows(group, live.G.segs.length*5); unit = 0;
+      f.els.forEach(e => { if (!e.steel) return; const r = rod(group, f.nodes[e.i], f.nodes[e.j], e.D/2 + .0015, stressColour(0), 10); r.userData.k = k; group.pipes.push(r); k += 2; });
       const fit = frameOf(live.b) !== live.b; if (fit) live.b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = false; }); else live.b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = false; });
       Object.values(live.b.fitStressViews || {}).concat(Object.values(live.b.stressViews || {})).forEach(g => { g.visible = false; });
     }
-    const v = mode === 'max' ? live.max : live.now; const full = SCALE[mode]; group.children.forEach(r => { r.material = stressColour(Math.max(v[r.userData.k], v[r.userData.k + 1])/full); });
+    const v = mode === 'max' ? live.max : live.now; const full = SCALE[mode]; group.pipes.forEach(r => { r.material = stressColour(Math.max(v[r.userData.k], v[r.userData.k + 1])/full); });
+    ar.clear();
+    if (mode === 'now' && $('wxArrows').checked) {
+      const { F, x, G } = live, S = live.S || (live.S = new Float32Array(F.ends.length*4)); for (let r = 0; r < S.length; r++) S[r] = W.row(F.sec, r, x);
+      unit = .5/Math.max(1000, live.big = Math.max(live.big || 0, ArchForces.biggest(G, S)));   // one scale for the whole trial: the largest force so far is 50 cm, or thicker where the pipe is short
+      ArchForces.draw(ar, G, S, unit, F.allow, .02/unit, .05);
+    }
+    ar.done();
   }
   let lastRow = 0;
   A.hooks.push((dt, now) => {
@@ -150,14 +163,14 @@
       const sw = Math.max(...[0, 1, 2, 3].map(k => Math.hypot(...[0, 1, 2].map(j => W.row(F.sway, k*3 + j, x)))))*1000, row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
       if (built) live.sway = Math.max(live.sway, sw);
       $('wxNow').innerHTML = row('Wind at the arch now', `${num(live.L.info.wind, 0)} m/s`) + row('Average there, hardest gust', `${num(live.U, 0)}, ${num(live.L.info.gust, 0)} m/s`) + row('Hardest-worked pipe now', pc(top), cls(top)) + row('Hardest-worked pipe so far', pc(live.worst), cls(live.worst)) + row('Sway of the frame now', `${num(sw, 1)} mm`);
-      if (!$('wxLegend').innerHTML) { const f = SCALE[mode]*100; $('wxLegend').innerHTML = `<div class="stress-legend"><span>Share of what the pipe may carry</span><i></i><b><em>0 %</em><em>${num(f/2, 0)} %</em><em>${num(f, 0)} % +</em></b></div>`; }
+      if (!$('wxLegend').innerHTML) { const f = SCALE[mode]*100; $('wxLegend').innerHTML = `<div class="stress-legend"><span>Share of what the pipe may carry</span><i></i><b><em>0 %</em><em>${num(f/2, 0)} %</em><em>${num(f, 0)} % +</em></b></div>${mode === 'now' && $('wxArrows').checked ? ArchForces.legend(false) : ''}`; }
     }
     // the eye rides with the arch, as she heaves and heels; turning and zooming stay free
     const p = live.b.group.localToWorld(new T.Vector3(-.3, 2, 0)); if (eye) { A.view.tx += p.x - eye.x; A.view.ty += p.y - eye.y; A.view.tz += p.z - eye.z; } else { const th = A.view.th; Object.assign(A.view, { tx: p.x - Math.cos(th)*-1.1, ty: p.y - .5, tz: p.z - Math.sin(th)*1.1 }); } eye = p;
     paint(); return true;
   });
   function watch(q) {
-    wind = q.w; mode = 'now'; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === 'now'; }); A.sea.maker = maker;
+    wind = q.w; mode = 'now'; $('wxArrowsWrap').hidden = false; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === 'now'; }); A.sea.maker = maker;
     A.sea.set({ Hs: q.w.Hs, Tp: q.w.Tp, heading: q.heading, mode: q.w.mode }); if (!A.sea.on) A.sea.button.click();
     Object.assign(A.view, { th: -2.2, ph: 1.25, r: 8.5, tx: -5, ty: 1.8, tz: 0, ortho: false }); A.wake();
   }

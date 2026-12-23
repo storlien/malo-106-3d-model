@@ -51,7 +51,7 @@ function makeArchWeather() {
     }));
     // feet: what the boat must hold, the pull of the pipe on its base (x, y, z)
     const feet = [...f.fixed].map(i => ({ i, p: nodes[i] })), foot = new Float32Array(feet.length*3*nc);
-    feet.forEach((q, k) => f.els.forEach((e, ei) => [[e.i, 0], [e.j, 6]].forEach(([nd, o]) => { if (nd !== q.i) return;
+    feet.forEach((q, k) => f.els.forEach((e, ei) => [[e.i, 0], [e.j, 6]].forEach(([nd, o]) => { if (f.footOf.get(nd) !== q.i) return;
       all.forEach((_, c) => { const v = endF[c][ei]; for (let j = 0; j < 3; j++) foot[(k*3 + j)*nc + c] -= e.R[0][j]*v[o] + e.R[1][j]*v[o + 1] + e.R[2][j]*v[o + 2]; }); })));
     // sway at the frame's four corners, and the slenderness of every tube between its far ends (pinned, so on the safe side)
     const cornerN = [[LY.lim[1], LY.lim[2]], [LY.lim[1], LY.lim[3]], [LY.lim[0], LY.lim[2]], [LY.lim[0], LY.lim[3]]].map(([x, z]) => { let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - LY.y)*3, p[2] - z); if (d < bd) { bd = d; best = i; } }); return best; });

@@ -54,6 +54,7 @@ The site is the static folder `public/`, which is committed: the front page (cop
 - `weather/`: the **Sea and wind test** of the solar arch. It rides on `sea/`, `fittings/` and `js/46-arch-strength.js`; nothing depends on it.
   - `weather/10-weather-data.js`: the five weathers, wind, plate and slamming data, yearly hours for wear, with sources and estimates marked
   - `weather/20-weather-engine.js`: gusts (ISO 19901-1), boat motion, wind and water loads over time, and the frame's answer by its natural modes; also run in background workers from its own source
+  - `weather/25-force-arrows.js`: the force on every pipe end as arrows (push, pull, sideways, bend), for one load at a time in the Solar arch panel and live in the sea trial
   - `weather/30-weather-view.js`: the test in the Solar arch panel, "What if one pipe breaks?", and the live stress colours in the sea trial
 - `interior/`: the **Interior** viewer, kept apart in the same way. Nothing in `js/` or `sea/` depends on it.
   - `interior/10-int-data.js`: layout positions and colours, from the brochure plan and the owner's photos

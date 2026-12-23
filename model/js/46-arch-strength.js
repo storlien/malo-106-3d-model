@@ -248,6 +248,7 @@ function archStrength(b) {
     let best = -1, bd = .04; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - s.p[0], p[1] - s.p[1], p[2] - s.p[2]); if (d < bd) { bd = d; best = i; } });
     if (best >= 0) fixed.add(best);
   });
+  const footOf = new Map([...fixed].map(i => [i, i])); for (let more = true; more;) { more = false; links.forEach(({ a, b: c }) => { if (footOf.has(a) && !footOf.has(c)) { footOf.set(c, footOf.get(a)); more = true; } }); }   // a pipe that can turn in its base has a node of its own there: its load is the foot's too
   // 4. element stiffness in global axes
   const K = new Float64Array(N*N), mass = new Float64Array(n), Ts = [];
   els.forEach(([i, j, ef, De]) => {
@@ -318,7 +319,7 @@ function archStrength(b) {
     for (let r = m - 1; r >= 0; r--) { const v = y[r] /= Lc[r*m + r]; for (let k = 0; k < r; k++) y[k] -= Lc[r*m + k]*v; }
     const u = new Float64Array(N); free.forEach((g, r) => { u[g] = y[r]; }); return u;
   };
-  if (b.wantFrame) return { nodes, mass, fixed, free, solve, els: Ts, sockets, kF, panelNodes, N, n };   // the solved frame itself, for the weather simulation (weather/)
+  if (b.wantFrame) return { nodes, mass, fixed, footOf, free, solve, els: Ts, sockets, kF, panelNodes, N, n };   // the solved frame itself, for the weather simulation (weather/)
   // 6. stresses and foot loads for one load vector
   const g = 9.81;
   const evaluate = (F, perEl) => {
@@ -335,10 +336,10 @@ function archStrength(b) {
         if (perEl && vm/1e6 > perEl[ei]) perEl[ei] = vm/1e6;
       });
       [[e.i, 0], [e.j, 6]].forEach(([nd, o]) => {
-        if (!fixed.has(nd)) return;
-        const r = reac.get(nd) || new Float64Array(6);
+        const ft = footOf.get(nd); if (ft === undefined) return;
+        const r = reac.get(ft) || new Float64Array(6);
         for (let blk = 0; blk < 2; blk++) for (let q = 0; q < 3; q++) { let v = 0; for (let k2 = 0; k2 < 3; k2++) v += e.R[k2][q]*f[o + blk*3 + k2]; r[blk*3 + q] += v; }
-        reac.set(nd, r);
+        reac.set(ft, r);
       });
     });
     let fMax = 0, mMax = 0; reac.forEach(r => { fMax = Math.max(fMax, Math.hypot(r[0], r[1], r[2])); mMax = Math.max(mMax, Math.hypot(r[3], r[4], r[5])); });
@@ -364,7 +365,7 @@ function archStrength(b) {
     const el = new Float64Array(Ts.length), r = evaluate(F, el); perCase.push(el.map(v => v*factor/(allow/1e6)));
     const su = r.sock.reduce((m, q) => Math.max(m, q.util*factor), 0);
     r.sock.forEach((q, k) => { if (q.util*factor > sockMax[k].util) Object.assign(sockMax[k], { util: q.util*factor, N: q.N*factor, T: q.T*factor, case: name }); });
-    out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where, sockUtil: su, sockOver: r.sock.filter(q => q.util*factor > 1).length });
+    out.push({ id, name, stress: r.stress*factor, util: r.stress*factor/(allow/1e6), foot: r.foot*factor, footM: r.footM*factor, where: r.where, sockUtil: su, sockOver: r.sock.filter(q => q.util*factor > 1).length, F, u: r.u });   // F and u: the load and the frame's answer, for the force arrows
     return r;
   };
   run('knock', `Knockdown, ${C.knock.side} g sideways`, inertia(0, -C.knock.down, C.knock.side));
@@ -389,6 +390,7 @@ function archStrength(b) {
   const freq = (ax, az) => { const u = solve(inertia(ax, 0, az)); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const d = ax ? u[i*6] : u[i*6 + 2]; s1 += mass[i]*d; s2 += mass[i]*d*d; } return Math.sqrt(9.81*Math.abs(s1)/s2)/(2*Math.PI); };
   const gov = out.reduce((a, c) => c.util > a.util ? c : a, out[0]);
   return b.strength = {
+    solved: { nodes, els: Ts, fixed, footOf, sockets },
     cases: out, governing: gov, fatigueRange: fat, fatigueAt: fatR.where, fatigueUtil: fat/ST.fatigueRange, sway: Math.abs(push[cn*6 + 2])*1000, swayFore: Math.abs(pushFore[cn*6])*1000,
     freqSide: freq(0, 1), freqFore: freq(1, 0), steelKg: mass.reduce((a, v) => a + v, 0), braceKg: b.braceKg || 0,
     sockets: sockets.map((q, k) => Object.assign({}, q, sockMax[k], { ends: undefined, link: undefined })),
