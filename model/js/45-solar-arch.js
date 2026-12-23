@@ -49,6 +49,14 @@ function panelLayout(d, count, orient) {
   return count === 3 ? [...pair(f, g/2), [row2, row2 - W, -P/2, P/2]] : [...pair(f, g/2), ...pair(row2, g/2)];
 }
 
+/* Fore-and-aft pipes under the panels, inboard of the outermost pair: as many as the panels have edges there, unless a number is chosen
+   (o.mids), which spaces them evenly. Not on the split layout, where the frame passes the backstay on each side. */
+function ownMids(d, count, orient) {
+  if (d.layout === 'split') return null;
+  const zs = []; panelLayout(d, count, orient).forEach(q => [q[2], q[3]].forEach(z => { if (!zs.some(v => Math.abs(v - z) < .06)) zs.push(z); }));
+  const w = Math.max(...zs.map(Math.abs)); return zs.filter(z => Math.abs(z) < w - .06).length;
+}
+
 /* Where the pipes and panels go on the 'straight' and 'angled' designs, for one choice of angles, panel edges and height.
    o = { rear, fore: angles in degrees, 0 = unfixed; edge: 'fore' | 'rear' | 'both' | 'none', the pipes that meet a panel edge; height: id }.
    An unfixed pipe always meets its panel edge. ok is false when the pipes cannot be placed that way. */
@@ -197,6 +205,12 @@ function buildArch(d, count, D, orient, o = {}) {
     const z = k*(straight ? foreHalf : H.half), r = rails.find(q => Math.abs(q.z - z) < .06);
     if (r) { r.frame = true; r.z = z; } else rails.push({ z, n: 1, f: railFwd, a: railAft, frame: true });   // the side rail sits right over the pipes
   });
+  const own = ownMids(d, count, orient), mids = own && o.mids && o.mids !== own ? o.mids : null;   // a chosen number of inner pipes instead of one under each panel edge
+  if (mids) {
+    for (let i = rails.length - 1; i >= 0; i--) if (!rails[i].frame && Math.abs(rails[i].z) < halfW - .06) rails.splice(i, 1);
+    const w = Math.min(...rails.map(r => Math.abs(r.z)));
+    for (let i = 1; i <= mids; i++) rails.push({ z: -w + 2*w*i/(mids + 1), n: 1, f: fwd, a: aft });
+  }
   // cross tubes; every rail runs from one to another, so no tube under the panels ends in mid-air
   const foreFoot = foreStraight ? { x: LY.foreFoot, topX: LY.foreTop } : null;
   const crossAt = (straight ? [railFwd, railAft, ...(A.onRail ? [] : [strutTop]), ...(overFore ? [H.topX] : [])] : foreStraight ? [railFwd, railAft] : [railFwd, railAft, ...(halfW > H.half - .02 ? [H.topX] : [])])
@@ -269,7 +283,7 @@ function buildArch(d, count, D, orient, o = {}) {
   // ensign under the panels; nothing stands above them [M owner 2026-12-14: no antenna on the arch]
   ensign(extras, AC.ensign.base, AC.ensign.tip);
   return { d, group, frame, count, D, rear, fore, foreLength, foreX: H.topX, uncovered: Math.max(0, railFwd - railAft - depth), area: count*AC.panel.length*AC.panel.width, steelKg, steelM,
-    braceKg: braceM*kgOf(D), members, memberD, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [], braceOK };
+    braceKg: braceM*kgOf(D), members, memberD, mids, midCount: mids || own, feet: o.feet || null, supports, panels, yRail, railFwd, railAft, frameHalf, braces: o.braces || [], braceOK };
 }
 
 /* ---------- Measurements ----------
@@ -526,7 +540,7 @@ function quickTilt(t) {
 }
 const archHooks = [], archHash0 = typeof location !== 'undefined' ? location.hash : '';   // add-ons (fittings) follow every change; the link as first opened
 // the arch the page opens with: the owner's choice [M owner 2026-12-14] (built from fittings, 50-fit-arch.js)
-const archState = { tilt: 0, stay: 'long', design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
+const archState = { mids: null, tilt: 0, stay: 'long', design: AC.designs[0].id, panels: 4, pipe: AC.pipes[1], orient: 'across', sides: 2, rear: 60, height: 'middle', fore: AC.foreAngles[0], edge: 'fore', braces: ['aftDiag', 'stays45', 'pushpit', 'rungs3'], stress: 'off', feet: null };
 let fillEdges = () => {}, edgeList = '', currentArch = 'none', lastArch = AC.designs[0].id, currentBuilt = null, currentSide = null, archKick = () => {};
 const archById = id => AC.designs.find(d => d.id === id || d.alias === id);
 const num = (v, n) => v.toLocaleString('en-GB', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -578,6 +592,7 @@ function setArch(id, opts = {}) {
   if (opts.panels && AC.panelCounts.includes(opts.panels)) archState.panels = opts.panels;
   if (opts.pipe && AC.pipes.includes(opts.pipe)) archState.pipe = opts.pipe;
   if (opts.orient === 'across' || opts.orient === 'fore') archState.orient = opts.orient;
+  if (AC.midPipes.includes(opts.mids)) archState.mids = opts.mids;
   if (AC.sidePanels.counts.includes(opts.sides)) archState.sides = opts.sides;
   if (Number.isInteger(opts.tilt) && opts.tilt >= 0 && opts.tilt <= 90) archState.tilt = opts.tilt;
   dropQuickSide();
@@ -613,6 +628,9 @@ function setArch(id, opts = {}) {
   o.height = archState.height;
   fillEdges(edges.length > 1 ? edges.map(e => [e, names[e]]) : []);
   o.braces = piped ? archState.braces : [];
+  const own = d ? ownMids(d, archState.panels, archState.orient) : null;
+  if (archState.mids === own) archState.mids = null;    // the layout's own number is no special choice: it follows the panels again
+  o.mids = own ? archState.mids : null; document.getElementById('archMidWrap').hidden = !own;
   document.getElementById('archBraceWrap').hidden = !piped;
   const preset = ST.presets.find(q => q[2].length === archState.braces.length && q[2].every(k => archState.braces.includes(k)));
   document.querySelectorAll('input[name="archBracePreset"]').forEach(el => { el.checked = preset ? el.value === preset[0] : el.value === 'custom'; });
@@ -622,7 +640,7 @@ function setArch(id, opts = {}) {
   document.getElementById('archRearWrap').hidden = !piped || !!feet; document.getElementById('archHeightWrap').hidden = !piped;
   if (d) {
     lastArch = id; archState.design = id;
-    const built = q => { const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${q.rear}|${q.fore}|${q.edge}|${q.height}|${q.braces.join('.')}|${feet}`;
+    const built = q => { const key = `${id}|${archState.panels}|${archState.pipe}|${archState.orient}|${q.rear}|${q.fore}|${q.edge}|${q.height}|${q.braces.join('.')}|${q.mids}|${feet}`;
       return archBuilt[key] || (archBuilt[key] = Object.assign(buildArch(d, archState.panels, archState.pipe, archState.orient, q), { key })); };
     const b = built(o);
     b.group.visible = true; currentBuilt = b;
@@ -651,8 +669,8 @@ function setArch(id, opts = {}) {
   renderArchStats(r, q);
   document.getElementById('archCurrent').textContent = d ? `${d.name}, ${n ? `${archState.panels} + ${n*2}` : archState.panels} panels` : n ? `No arch, ${n*2} panels` : 'No arch';
   document.getElementById('archNote').textContent = d ? d.note : 'The boat as she is today, with the ensign staff in its original place.';
-  [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archSides', n], ['archTilt', archState.tilt], ['archStay', archState.stay], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
-  try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}${n ? `&tilt=${archState.tilt}&stay=${archState.stay}` : ''}`); } catch (e) { /* not available in some file:// contexts */ }
+  [['archDesign', id], ['archPanels', archState.panels], ['archOrient', archState.orient], ['archPipe', archState.pipe], ['archMids', o.mids || own], ['archSides', n], ['archTilt', archState.tilt], ['archStay', archState.stay], ['archRear', archState.rear], ['archFore', archState.fore], ['archEdge', o.edge], ['archStress', archState.stress], ['archHeight', archState.height]].forEach(([k, v]) => { const el = document.querySelector(`input[name="${k}"][value="${v}"]`); if (el) el.checked = true; });
+  try { history.replaceState(null, '', (d ? `#arch=${id}&panels=${archState.panels}&layout=${archState.orient}&pipe=${Math.round(archState.pipe*1000)}${o.mids ? `&mids=${o.mids}` : ''}&rear=${archState.rear}&height=${archState.height}${angled ? `&fore=${archState.fore}` : ''}${edges.length > 1 ? `&edge=${o.edge}` : ''}${o.braces.length ? `&braces=${o.braces.join('.')}` : ''}` : '#arch=none') + `&sides=${n}${n ? `&tilt=${archState.tilt}&stay=${archState.stay}` : ''}`); } catch (e) { /* not available in some file:// contexts */ }
   archHooks.forEach(f => f(currentBuilt));
   archKick();
 }
@@ -670,6 +688,7 @@ function initArchUI(kick) {
   addRadios('archPick', 'archDesign', [...AC.designs.map(d => [d.id, d.name]), ['none', 'No arch']], v => setArch(v));
   addRadios('archPanelPick', 'archPanels', AC.panelCounts.map(n => [n, `${n} panels`]), v => setArch(lastArch, { panels: +v }));
   addRadios('archOrientPick', 'archOrient', [['across', 'Long side across'], ['fore', 'Long side fore-aft']], v => setArch(lastArch, { orient: v }));
+  addRadios('archMidPick', 'archMids', AC.midPipes.map(n => [n, `${n} pipe${n > 1 ? 's' : ''}`]), v => setArch(lastArch, { mids: +v }));
   addRadios('archRearPick', 'archRear', AC.rearAngles.map(a => [a, a ? `${a}°` : 'Unfixed']), v => setArch(lastArch, { rear: +v }));
   addRadios('archForePick', 'archFore', AC.foreAngles.map(a => [a, a ? `${a}°` : 'At panel edge']), v => setArch(lastArch, { fore: +v }));
   addRadios('archBracePresetPick', 'archBracePreset', [...ST.presets.map(q => [q[0], q[1]]), ['custom', 'Custom']], v => { const q = ST.presets.find(p => p[0] === v); if (q) setArch(lastArch, { braces: q[2] }); });
@@ -705,5 +724,5 @@ function initArchUI(kick) {
   addRadios('archStayPick', 'archStay', AC.sidePanels.stays.map(q => [q.id, q.name]), v => setArch(currentArch, { stay: v }));
   if (innerWidth <= 760) document.getElementById('archPanel').open = false;
   const h = new URLSearchParams(location.hash.slice(1)), a = h.get('arch'), sd = h.get('sides');
-  setArch(a === 'none' ? 'none' : archById(a) ? a : AC.designs[0].id, { panels: +h.get('panels'), pipe: +h.get('pipe')/1000, orient: h.get('layout'), rear: h.has('rear') ? +h.get('rear') : undefined, height: h.get('height'), fore: h.has('fore') ? +h.get('fore') : undefined, mount: h.get('mount'), edge: h.get('edge'), braces: h.has('braces') ? h.get('braces').split('.') : undefined, sides: sd === null ? undefined : +sd, tilt: h.has('tilt') ? +h.get('tilt') : undefined, stay: h.get('stay') });
+  setArch(a === 'none' ? 'none' : archById(a) ? a : AC.designs[0].id, { panels: +h.get('panels'), pipe: +h.get('pipe')/1000, orient: h.get('layout'), mids: +h.get('mids'), rear: h.has('rear') ? +h.get('rear') : undefined, height: h.get('height'), fore: h.has('fore') ? +h.get('fore') : undefined, mount: h.get('mount'), edge: h.get('edge'), braces: h.has('braces') ? h.get('braces').split('.') : undefined, sides: sd === null ? undefined : +sd, tilt: h.has('tilt') ? +h.get('tilt') : undefined, stay: h.get('stay') });
 }

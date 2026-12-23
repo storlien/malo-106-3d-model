@@ -16,7 +16,7 @@ The brochure drawing shows the optional 11.20 m reverse stern. Alizée has the s
 
 ## Solar arch designs
 
-In the **Solar arch** panel, choose a design, 2, 3 or 4 panels, the panel orientation, 25 or 32 mm pipe, and 0, 1 or 2 panels per side hung along the lifelines. Heights, size, clearances, power and weight are measured from the finished geometry.
+In the **Solar arch** panel, choose a design, 2, 3 or 4 panels, the panel orientation, 25 or 32 mm pipe, 1, 2 or 3 fore-aft pipes under the panels, and 0, 1 or 2 panels per side hung along the lifelines. Heights, size, clearances, power and weight are measured from the finished geometry.
 
 The vertical and angled arches are laid out so they can be built from catalogued fittings as well as welded:
 - the chosen pipe angles are true angles to the frame tube they meet;

@@ -239,6 +239,7 @@ const SPEC = {
   solarArches: {   // DESIGN PROPOSALS in stainless steel. Check against tape measurements before fabrication.
     panel: { length: 0.900, width: 0.580, thick: 0.030, watts: 100, kg: 4.7 }, // [M] owner's panels
     panelCounts: [2, 3, 4],
+    midPipes: [1, 2, 3],    // fore-and-aft pipes under the panels between the outer pair [M owner]; the panel layout gives its own number unless one is chosen
     panelGap: 0.015,        // [E] between neighbouring panels
     pipes: [0.025, 0.032],  // [M] pipe sizes available to the owner, outer diameter
     foreAngles: [60, 0],   // Angled arch: angle between the fore pipe and the frame tube it meets, degrees, as a Y fitting takes it; 0 = at the panel edge: the foot stays put and the pipe meets the forward panel edge

@@ -167,13 +167,15 @@ function archStrength(b) {
   const snap = z => { let best = z, bd = .07; railZ.forEach(r => { if (Math.abs(r - z) < bd) { bd = Math.abs(r - z); best = r; } }); return best; };
   // (a panel overhanging an end cross tube is bolted to the rails at their ends)
   const xIn = x => b.railFwd === undefined ? x : clamp(x, Math.min(b.railFwd, b.railAft), Math.max(b.railFwd, b.railAft));
-  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); [f, a].forEach(x => segs.push([[xIn(x), b.yRail, p0], [xIn(x), b.yRail, p1], ST.panelFrame, D])); });
+  b.panels.forEach(([f, a, z0, z1]) => { const p0 = snap(z0), p1 = snap(z1); // (with a chosen number of inner pipes a panel also crosses pipes between its ends, and is bolted to those)
+    const at = [p0, ...(b.mids ? [...new Set(railZ)].filter(z => z > Math.min(p0, p1) + .02 && z < Math.max(p0, p1) - .02).sort((q, r) => (q - r)*Math.sign(p1 - p0)) : []), p1];
+    [f, a].forEach(x => at.slice(1).forEach((z, i) => segs.push([[xIn(x), b.yRail, at[i]], [xIn(x), b.yRail, z], ST.panelFrame, D]))); });
   // pipe ends that touch another pipe (centres within a diameter) are welded to it: move them onto its centre line
   const weld = Math.max(D, ...memberD.filter(Boolean));
   segs.forEach((sg, si) => [0, 1].forEach(e => {
     const p = sg[e]; let best = null, bd = weld;
     segs.forEach((o, oi) => {
-      if (oi === si) return;
+      if (oi === si || b.mids && sg[2] !== 1 && o[2] !== 1) return;   // neighbouring panels are not joined to each other
       const [a, c] = o, d = c.map((v, i) => v - a[i]), L2 = d[0]*d[0] + d[1]*d[1] + d[2]*d[2], q = clamp(((p[0] - a[0])*d[0] + (p[1] - a[1])*d[1] + (p[2] - a[2])*d[2])/L2, 0, 1);
       const x = a.map((v, i) => v + d[i]*q), dist = Math.hypot(x[0] - p[0], x[1] - p[1], x[2] - p[2]);
       if (dist > 1e-4 && dist < bd) { bd = dist; best = x; }
