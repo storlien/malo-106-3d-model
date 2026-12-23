@@ -84,6 +84,9 @@ function buildRadarBeam() {
   };
   const rFull = hw/Math.tan(RB.full*Math.PI/180), rMain = hw/Math.tan(RB.main*Math.PI/180);
   ring(rFull, RB.fullColour); ring(rMain, RB.mainColour);
+  // the radar's shortest range from the installation guide: a flat red band on the water, wide enough to be seen from afar
+  const g = new T.RingGeometry(RB.minRange - RB.minWidth/2, RB.minRange + RB.minWidth/2, 256).rotateX(-Math.PI/2).translate(c.x, SPEC.hull.floatSink + .06, c.z);
+  const band = new T.Mesh(g, new T.MeshBasicMaterial({ color: C(RB.minColour), side: T.DoubleSide, fog: false, toneMapped: false })); band.name = 'minRange'; band.renderOrder = 3; G.radarBeam.add(band);
   return { c, hw, rFull, rMain, sectors: shadowSectors(sh), sh };
 }
 
@@ -94,13 +97,14 @@ function buildRadarBeam() {
   @media (max-width:760px){#radarPanel{top:auto;bottom:calc(112px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:45dvh}}
   .tack-table{width:100%;border-collapse:collapse;font-size:12px;margin:2px 0 4px}.tack-table th{text-align:left;font-weight:600;color:var(--ink2);padding:3px 2px;vertical-align:bottom}.tack-table td{padding:4px 2px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
   #tackPlay{scroll-margin-top:70px}.tack-sim h2{margin:14px 2px 0;font-size:13px}#tackGraph{display:block;width:100%;height:56px;margin-top:10px;background:rgba(20,39,95,.06);border-radius:6px}#tgArea{fill:#b8452c}#tgNow{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}#tackSeek{width:100%;margin:6px 0 2px}.tack-ctl{display:flex;align-items:center;gap:14px;font-size:13px}.tack-ctl button{padding:7px 14px;border:0;border-radius:8px;background:rgba(20,39,95,.08);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}#tackNow{display:grid;grid-template-columns:1fr auto;gap:3px 8px;margin:8px 2px 0;font-size:13px}#tackNow dt{color:var(--ink2)}#tackNow dd{margin:0;font-variant-numeric:tabular-nums}.tack-grid{table-layout:fixed}.tack-grid td,.tack-grid th{text-align:center;padding:4px 1px}.tack-grid th:first-child,.tack-grid td:first-child{text-align:left;width:31%}.tack-grid .bad{color:#a4331f;font-weight:600}.tack-grid .me{outline:2px solid var(--ink);outline-offset:-2px;border-radius:5px}
-  .radar-key{display:flex;gap:12px;margin:8px 2px 0;font-size:12px;color:var(--ink2)}.radar-key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}`;
+  .radar-key{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 2px 0;font-size:12px;color:var(--ink2)}.radar-key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}`;
   document.head.append(css);
   const panel = document.createElement('details'); panel.className = 'arch'; panel.id = 'radarPanel'; panel.open = true; panel.hidden = true;
   panel.innerHTML = `<summary>Radar beam <span id="radarCurrent"></span></summary><div class="arch-body">
     <fieldset class="pick" id="radarPick" style="grid-template-columns:1fr"><legend>Radar height on the mast</legend></fieldset>
     <fieldset class="seg"><legend>Side of the mast the radar is mounted on</legend><div id="radarAz" class="chips"></div></fieldset>
-    <div class="radar-key"><span><i style="background:${RB.fullColour}"></i>Full beam ±${RB.full}°</span><span><i style="background:${RB.mainColour}"></i>Half power ±${RB.main}°</span><span>Gaps: blocked by the rig</span></div>
+    <div class="radar-key"><span><i style="background:${RB.fullColour}"></i>Full beam ±${RB.full}°</span><span><i style="background:${RB.mainColour}"></i>Half power ±${RB.main}°</span><span><i style="background:${RB.minColour}"></i>Shortest range, ${Math.round(RB.minRange)} m</span><span>Gaps: blocked by the rig</span></div>
+    <div class="sea-run"><button id="minRangeView">See the whole red circle</button></div>
     <div class="tack-sim"><h2>Simulate a tack</h2>
       <fieldset class="seg"><legend>The genoa crosses</legend><div id="tkFrom"><label><input type="radio" name="tkFrom" value="1" checked>Starboard to port</label><label><input type="radio" name="tkFrom" value="-1">Port to starboard</label></div></fieldset>
       <fieldset class="seg"><legend>Apparent wind</legend><div id="tkWind">${TK.lazyWinds.map(w => `<label><input type="radio" name="tkWind" value="${w}"${w === 7.5 ? ' checked' : ''}>${Math.round(w*1.944)} knots</label>`).join('')}</div></fieldset>
@@ -189,6 +193,12 @@ function buildRadarBeam() {
   $('#tackPause').addEventListener('click', () => { tackAnim.toggle(); wake(); }); $('#tackSeek').addEventListener('input', e => { tackAnim.seek(+e.target.value); wake(); });
   $('#tackClear').addEventListener('change', e => { tackAnim.clear = e.target.checked; wake(); });
   $('#tackSlow').addEventListener('change', e => { tackAnim.speed = e.target.checked ? .3 : 1; });
+  $('#minRangeView').addEventListener('click', () => { if (tackAnim.on) tackAnim.stop(); A.setView('hero', true);
+    // fit the circle in the part of the window the panel leaves free: beside it, or above it on a phone
+    const box = panel.getBoundingClientRect(), low = innerWidth <= 760, x0 = low ? 0 : box.right, bottom = low ? box.top : innerHeight - 190, t = Math.tan((innerWidth < innerHeight ? 23 : 16)*Math.PI/180), th = .9, ph = .8, arch = document.getElementById('archPanel');
+    if (arch) arch.open = false;
+    const r = RB.minRange*1.2/t*Math.max(innerHeight/(innerWidth - x0), innerHeight*Math.cos(ph)*1.25/bottom), m = 2*r*t/innerHeight, right = -x0/2*m, down = (innerHeight - bottom)/2*m/Math.cos(ph);
+    Object.assign(A.view, { tx: right*Math.cos(th) + down*Math.sin(th), ty: 0, tz: -right*Math.sin(th) + down*Math.cos(th), th, ph, r }); wake(); });
   let hooked = false;
   let A = null;
   window.radarBeamLayer = on => {

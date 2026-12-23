@@ -97,12 +97,13 @@
   }
   function placeCamera() {
     const c = view.ortho ? ortho : persp, w = canvas.clientWidth || 1, hh = canvas.clientHeight || 1, a = w/hh;
+    const away = view.ortho ? 0 : Math.max(0, view.r - 60); scene.fog.near = 70 + away; scene.fog.far = 520 + away*1.5;   // the haze stays behind the boat when seen from far off
     const sp = Math.sin(view.ph), d = [view.r*sp*Math.sin(view.th), view.r*Math.cos(view.ph), view.r*sp*Math.cos(view.th)];
     c.position.set(view.tx + d[0], view.ty + d[1], view.tz + d[2]);
     c.up.set(0, 1, 0); if (view.ph < .01) c.up.set(0, 0, -1);
     c.lookAt(view.tx, view.ty, view.tz);
     if (view.ortho) { const s = Math.max(view.span/2, view.span/2/a); const sw = s*a >= view.span/2 ? s : view.span/2/a; c.left = -sw*a; c.right = sw*a; c.top = sw; c.bottom = -sw; c.updateProjectionMatrix(); }
-    else { c.aspect = a; c.fov = view.fov || (a < 1 ? 46 : 32); c.near = view.near || .4; c.updateProjectionMatrix(); }   // add-ons may widen the lens
+    else { c.aspect = a; c.fov = view.fov || (a < 1 ? 46 : 32); c.near = view.near || Math.max(.4, view.r*.02 - 1); c.updateProjectionMatrix(); }   // add-ons may widen the lens
     return c;
   }
   function resize() {
@@ -137,7 +138,7 @@
     }
     needs = 2;
   });
-  function zoom(f) { if (view.ortho) view.span = clamp(view.span*f, 1, 40); else view.r = clamp(view.r*f, view.rMin || 2.5, 60); needs = 2; }
+  function zoom(f) { if (view.ortho) view.span = clamp(view.span*f, 1, 40); else view.r = clamp(view.r*f, view.rMin || 2.5, G.radarBeam.visible ? 500 : 60); needs = 2; }
   canvas.addEventListener('wheel', e => { e.preventDefault(); anim = false; zoom(Math.exp(e.deltaY*.001)); }, { passive: false });
 
   /* Controls */

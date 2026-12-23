@@ -197,10 +197,10 @@ const SPEC = {
         // M6 x 40 bolts with nyloc nuts under white nut covers [B]
         adapter: { name: 'Scanstrut 50100 adapter kit', r0: 0.064, r1: 0.086, thick: 0.006, stack: 2, pinSpacing: 0.150, hole: 0.0065, back: 0.048,
           slot: { x: 0.0549, y: 0.0507, half: 0.0044 } } } },
-    // Lowrance Broadband 3G beam [B installation guide 2011-12-19]: full vertical beam ±25°, half power within ±12.5°, horizontal 5.2°, shortest range 200 ft.
+    // Lowrance Broadband 3G beam [B installation guide 2011-12-19]: full vertical beam ±25°, half power within ±12.5°, horizontal 5.2°, effective range from 200 ft (minRange, m; drawn as a red ring minWidth wide).
     // plate: height of the mount plate (the radome's bottom); null = the owner's position, just above the lower spreaders.
     radarBeam: {
-      full: 25, main: 12.5, minRange: 61, drawRadius: 30, upRadius: 12, shadowReach: 3.5, azSteps: 180, elSteps: 26, reportLoss: 0.05,
+      full: 25, main: 12.5, minRange: 60.96, minColour: '#e00d0d', minWidth: 0.8, drawRadius: 30, upRadius: 12, shadowReach: 3.5, azSteps: 180, elSteps: 26, reportLoss: 0.05,
       fullColour: '#f2d03b', mainColour: '#3fbf5a', shadowColour: '#2a1a2e',   // yellow: full beam, green: half power; blocked parts are not drawn
       positions: [
         { id: 'belowLower', name: 'Below the lower spreaders', plate: 6.67 },
