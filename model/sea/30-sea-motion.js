@@ -3,7 +3,7 @@
    Motion: heave, pitch and roll, each a mass-spring-damper driven by the wave pressure on the hull (Froude–Krylov,
    strip by strip along the waterline). Roll uses the full righting-arm curve, so knockdowns and capsizes come out of it.
    Surge, sway and yaw are not modelled: the boat holds her heading and speed. */
-const SeaMotion = (() => {
+function makeSeaMotion() {
   const g = SEA.g;
 
   /* Wave trains for one sea state: [kx, kz, amplitude, encounter frequency, phase, k] in the boat frame. */
@@ -44,7 +44,7 @@ const SeaMotion = (() => {
     // wind: a steady heeling moment that holds her at the mode's heel, falling with cos² of the heel, with slow gusts
     const bRad = sea.heading*Math.PI/180, side = Math.sin(bRad) < -1e-6 ? -1 : 1, heel = mode.heel*sea.heelFactor;
     const M0 = heel ? S.m*g*SeaHydro.gzAt(S, heel)/Math.cos(heel*Math.PI/180)**2 : 0;
-    const wind = (ph, t) => { if (!M0 || Math.abs(ph) > Math.PI/2) return 0; const gust = 1 + SEA.gusts*(.6*Math.sin(.21*t) + .4*Math.sin(.53*t + 1.3)); return side*M0*gust*Math.cos(ph)**2*Math.min(1, t/8); };
+    const wind = (ph, t) => { if (!M0 || Math.abs(ph) > Math.PI/2) return 0; const gust = sea.gust ? sea.gust(t) : 1 + SEA.gusts*(.6*Math.sin(.21*t) + .4*Math.sin(.53*t + 1.3)); return side*M0*gust*Math.cos(ph)**2*Math.min(1, t/8); };
     // breaking crests: watched a quarter wavelength up-wave, so a crest that breaks there reaches her as it is flagged
     const B = SEA.breaking, rnd = rng(SEA.waves.seed + 7), lam = g*sea.Tp*sea.Tp/(2*Math.PI), probe = [-Math.cos(bRad)*lam/4, -Math.sin(bRad)*lam/4];
     const beamShare = Math.max(Math.sin(bRad)**2, .04), events = [];
@@ -60,10 +60,12 @@ const SeaMotion = (() => {
       const ramp = Math.min(1, t/(2*sea.Tp));          // the sea builds up over the first two periods
       return [rg*F3*ramp, rg*M5*ramp, rg*M4*rollScale*ramp];
     }
+    // a breaking crest's blow rises and falls over the pulse (half a sine, same impulse as a steady push would give)
+    const push = t => t < wv.pulseEnd && t > wv.pulseEnd - B.pulse ? wv.pulseM*Math.PI/2*Math.sin(Math.PI*(wv.pulseEnd - t)/B.pulse) : 0;
     function deriv(y, t) {
       const [F3, M5, M4] = forces(t), [z, zd, th, thd, ph, phd] = y;
       const zdd = (F3 - c3*z - b3*zd)/m3, thdd = (M5 - c5*th - b5*thd)/m5;
-      const hit = t < wv.pulseEnd ? wv.pulseM : 0;
+      const hit = push(t);
       const phdd = (M4 + wind(ph, t) + hit - S.m*g*SeaHydro.gzAt(S, ph*180/Math.PI) - b4*phd - D.rollQuadratic*phd*Math.abs(phd))/m4;
       return [zd, zdd, thd, thdd, phd, phdd];
     }
@@ -94,7 +96,7 @@ const SeaMotion = (() => {
       events.forEach(v => { if (t - v.t < 8) v.maxHeel = Math.max(v.maxHeel, Math.abs(st.ph*180/Math.PI)); });
     }
     const elevation = (x, z, t) => { let e = 0; for (const q of trains) e += q[2]*Math.cos(q[0]*x + q[1]*z - q[3]*t + q[4]); return e; };
-    return { st, step, trains, elevation, events, side, probe, knots: mode.knots, get breaking() { return st.t < wv.pulseEnd + 2.5 ? 1 - Math.max(0, st.t - wv.pulseEnd)/2.5 : 0; } };
+    return { st, step, push, m3, m4, m5, Tp: sea.Tp, trains, elevation, events, side, probe, knots: mode.knots, get breaking() { return st.t < wv.pulseEnd + 2.5 ? 1 - Math.max(0, st.t - wv.pulseEnd)/2.5 : 0; } };
   }
 
   /* Running statistics over the trial. */
@@ -128,4 +130,5 @@ const SeaMotion = (() => {
   function erf(x) { const s = Math.sign(x), a = Math.abs(x), t = 1/(1 + .3275911*a); return s*(1 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - .284496736)*t + .254829592)*t*Math.exp(-a*a)); }
 
   return { create, stats, waveTrains };
-})();
+}
+const SeaMotion = makeSeaMotion();                       // a named maker, so the weather test can also build it in a background worker

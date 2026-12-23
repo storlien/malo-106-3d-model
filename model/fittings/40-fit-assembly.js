@@ -466,16 +466,17 @@ function fitStrength(asm, b) {
   const fb = fitFrame(asm, b), rigid = archStrength(fb);
   if (rigid.unstable) return { rigid };
   const bolt = new Set(rigid.sockets.filter(q => !q.pin && (q.N > q.hold || q.T > q.holdT)).map(q => q.id));   // a pin always turns
-  let built;
+  let built, frame;
   for (let it = 0; it < 4; it++) {   // a socket left to grub screws that still has to carry more than they hold is part of a mechanism: bolt it too
-    built = archStrength(Object.assign({}, fb, { strength: undefined, sockets: fb.sockets.map(q => Object.assign({}, q, { release: q.pin || !bolt.has(q.id) })) }));
+    frame = Object.assign({}, fb, { strength: undefined, sockets: fb.sockets.map(q => Object.assign({}, q, { release: q.pin || !bolt.has(q.id) })) });
+    built = archStrength(frame);
     if (built.unstable) return { rigid, built, bolted: bolt.size };
     const more = built.sockets.filter(q => q.release && !q.pin && (q.N > q.hold || q.T > q.holdT)); if (!more.length) break;
     more.forEach(q => bolt.add(q.id));
   }
   const socks = built.sockets.map(q => Object.assign(q, q.pin ? { use: q.N/q.hold, holder: 'pin' } : q.release ? { use: Math.max(q.N/q.hold, q.T/q.holdT), holder: 'grub' } : { use: Math.max(q.N/q.bolt, q.T/q.boltT), holder: 'bolt' }));
   const worst = k => socks.filter(q => q.holder === k).sort((x, y) => y.use - x.use)[0];
-  return { rigid, built, bolted: bolt.size, sockets: socks, worstGrub: worst('grub'), worstBolt: worst('bolt'), worstPin: worst('pin') };
+  return { rigid, built, frame, bolted: bolt.size, sockets: socks, worstGrub: worst('grub'), worstBolt: worst('bolt'), worstPin: worst('pin') };
 }
 
 /* ---------- 3D ---------- */

@@ -20,6 +20,7 @@ parts += [p.read_text('utf-8') for p in ints if p.name >= '30']
 parts += [p.read_text('utf-8') for p in sorted((here/'radio').glob('*.js'))]   # HF antenna viewer, kept in its own files; builds nothing until opened
 parts += [p.read_text('utf-8') for p in sorted((here/'party').glob('*.js'))]   # beach party behind a cheat code, kept in its own files; builds nothing until unlocked
 parts += [p.read_text('utf-8') for p in sorted((here/'fittings').glob('[0-9]*.js'))]   # tube fitting catalog (check.js is a node script, not bundled)
+parts += [p.read_text('utf-8') for p in sorted((here/'weather').glob('*.js'))]   # the arch in waves and gusts, kept in its own files; runs when asked
 
 html = (here/'template.html').read_text('utf-8')
 html = html.replace('/*THREE*/', safe((here/'vendor/three.min.js').read_text('utf-8')))

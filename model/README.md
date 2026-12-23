@@ -51,6 +51,10 @@ The site is the static folder `public/`, which is committed: the front page (cop
   - `sea/20-sea-hydro.js`: weight, hydrostatics and the righting-arm curve from the hull lines
   - `sea/30-sea-motion.js`: irregular waves and the heave, pitch and roll solver
   - `sea/40-sea-view.js`: the wave surface, the boat's motion and the panel
+- `weather/`: the **Sea and wind test** of the solar arch. It rides on `sea/`, `fittings/` and `js/46-arch-strength.js`; nothing depends on it.
+  - `weather/10-weather-data.js`: the five weathers, wind, plate and slamming data, yearly hours for wear, with sources and estimates marked
+  - `weather/20-weather-engine.js`: gusts (ISO 19901-1), boat motion, wind and water loads over time, and the frame's answer by its natural modes; also run in background workers from its own source
+  - `weather/30-weather-view.js`: the test in the Solar arch panel, "What if one pipe breaks?", and the live stress colours in the sea trial
 - `interior/`: the **Interior** viewer, kept apart in the same way. Nothing in `js/` or `sea/` depends on it.
   - `interior/10-int-data.js`: layout positions and colours, from the brochure plan and the owner's photos
   - `interior/20-int-build.js`: procedural mahogany, teak-and-holly and fabric textures, varnish materials, joinery helpers, the hull lining, sole, headliner, port lights, hatches and cabin lights

@@ -3058,12 +3058,21 @@ function archStrength(b) {
       });
     }
   });
-  // panels: each panel's weight and wind load go to the frame nodes nearest its four corners
-  const panelNodes = b.panels.map(([f, a, z0, z1]) => [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => {
-    let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - b.yRail)*3, p[2] - z); if (d < bd) { bd = d; best = i; } });
-    return best;
-  }));
-  panelNodes.forEach(c => c.forEach(i => { mass[i] += AC.panel.kg/4; }));
+  // panels: each corner's share of weight and wind goes into the pipes the panel is bolted to, as [node, share]. With pipes under both ends that is
+  // the nearest node at the corner. With a chosen number of inner pipes a panel can end past the last pipe under it: on two pipes the corner's load
+  // is shared by leverage (the pipe nearer the overhang takes most), on three or more by how much of the panel's half lies nearest each
+  const nodeNear = (x, z) => { let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - b.yRail)*3, p[2] - z); if (d < bd) { bd = d; best = i; } }); return best; };
+  const panelNodes = b.panels.map(([f, a, z0, z1]) => {
+    const lo = Math.min(z0, z1), hi = Math.max(z0, z1), on = [...new Set(railZ.map(z => +z.toFixed(4)))].filter(z => z > lo - .07 && z < hi + .07).sort((p, q) => p - q);
+    const share = z => {
+      if (on.length === 2) { const t = (clamp(z, lo, hi) - on[0])/(on[1] - on[0]), k = Math.abs(t) < .13 ? 0 : Math.abs(t - 1) < .13 ? 1 : t; return [[on[0], 1 - k], [on[1], k]].filter(q => q[1]); }
+      const m = (lo + hi)/2, w = on.map(() => 0), N = 40;
+      for (let i = 0; i < N; i++) { const p = lerp(z, m, (i + .5)/N); let k = 0; while (k < on.length - 2 && p > on[k + 1]) k++; const t = (p - on[k])/(on[k + 1] - on[k]); w[k] += (1 - t)/N; w[k + 1] += t/N; }
+      return on.map((q, k) => [q, w[k]]).filter(q => q[1]);
+    };
+    return [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => b.mids && on.length > 1 ? share(z).map(([q, w]) => [nodeNear(xIn(x), q), w]) : [[nodeNear(x, z), 1]]);
+  });
+  panelNodes.forEach(c => c.forEach(l => l.forEach(([i, w]) => { mass[i] += AC.panel.kg/4*w; })));
   ST.extraKg && nodes.forEach((p, i) => { if (Math.abs(p[1] - b.yRail) < .01) mass[i] += ST.extraKg/nodes.filter(q => Math.abs(q[1] - b.yRail) < .01).length; });
 
   // 5. Cholesky factor of the free part
@@ -3079,9 +3088,10 @@ function archStrength(b) {
   }
   const solve = F => {
     const y = new Float64Array(m); for (let r = 0; r < m; r++) { let v = F[free[r]]; for (let k = 0; k < r; k++) v -= Lc[r*m + k]*y[k]; y[r] = v/Lc[r*m + r]; }
-    for (let r = m - 1; r >= 0; r--) { let v = y[r]; for (let k = r + 1; k < m; k++) v -= Lc[k*m + r]*y[k]; y[r] = v/Lc[r*m + r]; }
+    for (let r = m - 1; r >= 0; r--) { const v = y[r] /= Lc[r*m + r]; for (let k = 0; k < r; k++) y[k] -= Lc[r*m + k]*v; }
     const u = new Float64Array(N); free.forEach((g, r) => { u[g] = y[r]; }); return u;
   };
+  if (b.wantFrame) return { nodes, mass, fixed, free, solve, els: Ts, sockets, kF, panelNodes, N, n };   // the solved frame itself, for the weather simulation (weather/)
   // 6. stresses and foot loads for one load vector
   const g = 9.81;
   const evaluate = (F, perEl) => {
@@ -3134,7 +3144,7 @@ function archStrength(b) {
   run('slam', `Slamming, ${C.slam.down} g down`, inertia(0, -C.slam.down, C.slam.side));
   run('pitch', `Pitching, ${C.pitch.fore} g fore and aft`, inertia(C.pitch.fore, -C.pitch.down, 0));
   { const F = inertia(0, -1, 0), per = q*area/panelNodes.length/4;
-    panelNodes.forEach(c => c.forEach(i => add(F, i, [0, per, per*C.wind.drag]))); run('wind', `Gale on the panels, ${C.wind.speed} m/s`, F); }
+    panelNodes.forEach(c => c.forEach(l => l.forEach(([i, w]) => add(F, i, [0, per*w, per*w*C.wind.drag])))); run('wind', `Gale on the panels, ${C.wind.speed} m/s`, F); }
   { const F = add(inertia(0, -1, 0), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, -C.person.push]); run('push', `Person thrown against a corner, ${C.person.push/1000} kN`, F); }
   { // hanging anywhere along the aft tube: every node on it is tried and the worst place counts
     const at = nodes.map((p, i) => i).filter(i => i < nBase && !fixed.has(i) && Math.abs(nodes[i][0] - b.railAft) < .004 && Math.abs(nodes[i][1] - b.yRail) < .004), k0 = out.length;
@@ -4143,7 +4153,7 @@ const SeaHydro = (() => {
    Motion: heave, pitch and roll, each a mass-spring-damper driven by the wave pressure on the hull (Froude–Krylov,
    strip by strip along the waterline). Roll uses the full righting-arm curve, so knockdowns and capsizes come out of it.
    Surge, sway and yaw are not modelled: the boat holds her heading and speed. */
-const SeaMotion = (() => {
+function makeSeaMotion() {
   const g = SEA.g;
 
   /* Wave trains for one sea state: [kx, kz, amplitude, encounter frequency, phase, k] in the boat frame. */
@@ -4184,7 +4194,7 @@ const SeaMotion = (() => {
     // wind: a steady heeling moment that holds her at the mode's heel, falling with cos² of the heel, with slow gusts
     const bRad = sea.heading*Math.PI/180, side = Math.sin(bRad) < -1e-6 ? -1 : 1, heel = mode.heel*sea.heelFactor;
     const M0 = heel ? S.m*g*SeaHydro.gzAt(S, heel)/Math.cos(heel*Math.PI/180)**2 : 0;
-    const wind = (ph, t) => { if (!M0 || Math.abs(ph) > Math.PI/2) return 0; const gust = 1 + SEA.gusts*(.6*Math.sin(.21*t) + .4*Math.sin(.53*t + 1.3)); return side*M0*gust*Math.cos(ph)**2*Math.min(1, t/8); };
+    const wind = (ph, t) => { if (!M0 || Math.abs(ph) > Math.PI/2) return 0; const gust = sea.gust ? sea.gust(t) : 1 + SEA.gusts*(.6*Math.sin(.21*t) + .4*Math.sin(.53*t + 1.3)); return side*M0*gust*Math.cos(ph)**2*Math.min(1, t/8); };
     // breaking crests: watched a quarter wavelength up-wave, so a crest that breaks there reaches her as it is flagged
     const B = SEA.breaking, rnd = rng(SEA.waves.seed + 7), lam = g*sea.Tp*sea.Tp/(2*Math.PI), probe = [-Math.cos(bRad)*lam/4, -Math.sin(bRad)*lam/4];
     const beamShare = Math.max(Math.sin(bRad)**2, .04), events = [];
@@ -4200,10 +4210,12 @@ const SeaMotion = (() => {
       const ramp = Math.min(1, t/(2*sea.Tp));          // the sea builds up over the first two periods
       return [rg*F3*ramp, rg*M5*ramp, rg*M4*rollScale*ramp];
     }
+    // a breaking crest's blow rises and falls over the pulse (half a sine, same impulse as a steady push would give)
+    const push = t => t < wv.pulseEnd && t > wv.pulseEnd - B.pulse ? wv.pulseM*Math.PI/2*Math.sin(Math.PI*(wv.pulseEnd - t)/B.pulse) : 0;
     function deriv(y, t) {
       const [F3, M5, M4] = forces(t), [z, zd, th, thd, ph, phd] = y;
       const zdd = (F3 - c3*z - b3*zd)/m3, thdd = (M5 - c5*th - b5*thd)/m5;
-      const hit = t < wv.pulseEnd ? wv.pulseM : 0;
+      const hit = push(t);
       const phdd = (M4 + wind(ph, t) + hit - S.m*g*SeaHydro.gzAt(S, ph*180/Math.PI) - b4*phd - D.rollQuadratic*phd*Math.abs(phd))/m4;
       return [zd, zdd, thd, thdd, phd, phdd];
     }
@@ -4234,7 +4246,7 @@ const SeaMotion = (() => {
       events.forEach(v => { if (t - v.t < 8) v.maxHeel = Math.max(v.maxHeel, Math.abs(st.ph*180/Math.PI)); });
     }
     const elevation = (x, z, t) => { let e = 0; for (const q of trains) e += q[2]*Math.cos(q[0]*x + q[1]*z - q[3]*t + q[4]); return e; };
-    return { st, step, trains, elevation, events, side, probe, knots: mode.knots, get breaking() { return st.t < wv.pulseEnd + 2.5 ? 1 - Math.max(0, st.t - wv.pulseEnd)/2.5 : 0; } };
+    return { st, step, push, m3, m4, m5, Tp: sea.Tp, trains, elevation, events, side, probe, knots: mode.knots, get breaking() { return st.t < wv.pulseEnd + 2.5 ? 1 - Math.max(0, st.t - wv.pulseEnd)/2.5 : 0; } };
   }
 
   /* Running statistics over the trial. */
@@ -4268,7 +4280,8 @@ const SeaMotion = (() => {
   function erf(x) { const s = Math.sign(x), a = Math.abs(x), t = 1/(1 + .3275911*a); return s*(1 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - .284496736)*t + .254829592)*t*Math.exp(-a*a)); }
 
   return { create, stats, waveTrains };
-})();
+}
+const SeaMotion = makeSeaMotion();                       // a named maker, so the weather test can also build it in a background worker
 
 /* ===== Sea trial, part 4: the viewer =====
    A button in the view bar opens the sea trial. It weighs the boat as she is configured right now (solar arch and
@@ -4319,7 +4332,7 @@ const SeaMotion = (() => {
   function restart() {
     const hd = SEA.headings.find(h => h[0] === state.heading)[2];
     const mode = SEA.modes.find(m => m.id === state.mode);
-    sim = SeaMotion.create(S, { Hs: state.Hs, Tp: state.Tp, heading: hd, mode, heelFactor: SEA.heelByHeading[state.heading] });
+    sim = A.sea && A.sea.maker ? A.sea.maker(S, state) : SeaMotion.create(S, { Hs: state.Hs, Tp: state.Tp, heading: hd, mode, heelFactor: SEA.heelByHeading[state.heading] });   // the weather test (weather/) brings its own wind
     if (on) { A.setLayer('sail', mode.sails); A.setLayer('genoa', mode.sails); }
     const b = hd*Math.PI/180; uBreakPos.value.set(S.LCF - Math.cos(b)*4, -Math.sin(b)*4);
     stats = SeaMotion.stats(S); lastUi = 0;
@@ -4346,7 +4359,7 @@ const SeaMotion = (() => {
     if (!on) return false;
     if (state.running) {
       const h = 1/120, steps = Math.round(dt*state.rate/h);
-      for (let k = 0; k < steps; k++) { sim.step(h); if (sim.st.t > 2*state.Tp) stats.add(sim.st, h); }
+      for (let k = 0; k < steps; k++) { sim.step(h); if (sim.after) sim.after(h); if (sim.st.t > 2*state.Tp) stats.add(sim.st, h); }
     }
     pushWaves(); placeBoat();
     const now = performance.now(); if (now - lastUi > 400) { lastUi = now; render(false); }
@@ -4489,7 +4502,7 @@ const SeaMotion = (() => {
   btn.addEventListener('click', () => { const v = !on; btn.setAttribute('aria-pressed', v); v ? enter() : leave(); });
   const bar = document.querySelector('.bar'), grp = document.createElement('div'); grp.className = 'group'; grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', 'Sea trial'); grp.append(btn); bar.append(grp);
 
-  A.sea = { enter, leave, set(o) { Object.assign(state, o); if (on) restart(); }, analyse: () => SeaHydro.analyse(archMasses()), get S() { return S; }, get sim() { return sim; }, report: () => stats && stats.report() };
+  A.sea = { enter, leave, button: btn, restart() { if (on) restart(); }, get state() { return state; }, get on() { return on; }, set(o) { Object.assign(state, o); if (on) restart(); }, analyse: () => SeaHydro.analyse(archMasses()), get S() { return S; }, get sim() { return sim; }, report: () => stats && stats.report() };
 })();
 
 /* ===== Interior, part 1: layout =====
@@ -8223,16 +8236,17 @@ function fitStrength(asm, b) {
   const fb = fitFrame(asm, b), rigid = archStrength(fb);
   if (rigid.unstable) return { rigid };
   const bolt = new Set(rigid.sockets.filter(q => !q.pin && (q.N > q.hold || q.T > q.holdT)).map(q => q.id));   // a pin always turns
-  let built;
+  let built, frame;
   for (let it = 0; it < 4; it++) {   // a socket left to grub screws that still has to carry more than they hold is part of a mechanism: bolt it too
-    built = archStrength(Object.assign({}, fb, { strength: undefined, sockets: fb.sockets.map(q => Object.assign({}, q, { release: q.pin || !bolt.has(q.id) })) }));
+    frame = Object.assign({}, fb, { strength: undefined, sockets: fb.sockets.map(q => Object.assign({}, q, { release: q.pin || !bolt.has(q.id) })) });
+    built = archStrength(frame);
     if (built.unstable) return { rigid, built, bolted: bolt.size };
     const more = built.sockets.filter(q => q.release && !q.pin && (q.N > q.hold || q.T > q.holdT)); if (!more.length) break;
     more.forEach(q => bolt.add(q.id));
   }
   const socks = built.sockets.map(q => Object.assign(q, q.pin ? { use: q.N/q.hold, holder: 'pin' } : q.release ? { use: Math.max(q.N/q.hold, q.T/q.holdT), holder: 'grub' } : { use: Math.max(q.N/q.bolt, q.T/q.boltT), holder: 'bolt' }));
   const worst = k => socks.filter(q => q.holder === k).sort((x, y) => y.use - x.use)[0];
-  return { rigid, built, bolted: bolt.size, sockets: socks, worstGrub: worst('grub'), worstBolt: worst('bolt'), worstPin: worst('pin') };
+  return { rigid, built, frame, bolted: bolt.size, sockets: socks, worstGrub: worst('grub'), worstBolt: worst('bolt'), worstPin: worst('pin') };
 }
 
 /* ---------- 3D ---------- */
@@ -8416,6 +8430,496 @@ if (typeof module !== 'undefined') module.exports = { FIT_ASM, fitAssemble, fitF
   archHooks.push(b => update(b));
   update(currentBuilt, true);
   if (window.alizee) window.alizee.archAssembly = () => currentBuilt && currentBuilt.fitAsm;
+})();
+
+/* ===== Weather test of the solar arch, part 1: data =====
+   The arch rides on the sea trial's boat (sea/), through irregular waves and gusty wind, and its frame (js/46-arch-strength.js) answers
+   in time: every pipe's stress, every joint's load, every foot's pull. Nothing outside model/weather/ depends on it.
+   [E] marks estimates. Sources: ISO 19901-1 Frøya wind (profile, turbulence and gust factor, as printed in Jeans 2024, Wind Energ. Sci. 9, 2001),
+   Kaimal spectra for the sideways and vertical gusts, flat plates in wind (Ortiz, Rival and Wood 2015, Energies 8, 2438; Torres and Mueller 2004;
+   Holmes), Wagner's wedge impact for slamming, Ochi's threshold speed for a slam. */
+const WX = {
+  // U: mean wind over an hour at 10 m, m/s; Hs, Tp: the sea; mode: how she is sailed (SEA.modes)
+  weathers: [
+    { id: 'breeze', name: 'Fresh breeze, F6', note: 'sailing hard', U: 12, Hs: 2, Tp: 7, mode: 'heavy' },
+    { id: 'gale', name: 'Gale, F8', note: 'sailing on, reefed', U: 19, Hs: 4, Tp: 8, mode: 'light' },
+    { id: 'storm', name: 'Storm, F10', note: 'bare poles', U: 26, Hs: 8, Tp: 12, mode: 'drift' },
+    { id: 'breaking', name: 'Storm, F10, steep breaking seas', note: 'bare poles, knockdowns', U: 26, Hs: 8, Tp: 10, mode: 'drift' },
+    { id: 'anchor', name: 'Violent storm, F11, at anchor', note: 'sheltered water, wind from any side', U: 30.5, Hs: .5, Tp: 4, mode: 'drift' },
+  ],
+  minutes: 4, more: 12, warm: 25, dt: 1/60, seed: 5,   // minutes of weather from each of the five directions, and more from the worst, after s of build-up
+  horizon: 3*3600,                                 // the largest load is given for this long in that weather, s
+  // the usual extreme-value line (Gumbel) from minutes to hours reads high here, since hard gusts stall the panels: its slope is cut to what
+  // full three-hour runs gave [C 2026-12-23: 0.73-1.0 over eight cases, so good to about 15 %]
+  slope: .85,
+  zeta: .015,                                      // structural damping, fraction of critical, tubes in fittings [E]
+  air: 1.225, z: 3,                                // height of the panels above the sea, for the wind
+  // Under bare poles the wind on mast, rigging, furled sails, hull and house still heels her: drag area times height above the hull's grip on the water, m³ [E]:
+  // mast 2.5 m² x 7.5 m, furled genoa 2 x 8, rigging 0.6 x 7, boom and cover 1.4 x 2.5, hull and house 11 x 0.9
+  windage: 52,
+  upwash: { beam: 10, along: 5 },                  // degrees the air is turned up over the hull side, and over bow or stern, where the panels are [E]
+  tubeCd: 1.2, fittingShare: 1.15,                 // drag of a round tube, and the fittings' extra area [E]
+  plate: { kp: { ahead: 2.1, beam: 1.05 }, stall: 35, full: 45, max: 1.6, cn: 1.15 },   // C_N = sin a (kp cos a + pi sin a), at most max, to the stall, then falling to cn
+  crest: { arm: .9, sway: .9 },                    // m above the centre of gravity where a breaking crest pushes; added mass in sway [E]
+  // where the hull slams: station, length and half-width of bottom that hits, its deadrise (degrees), from the hull lines; least speed for a slam (Ochi)
+  slams: [{ x: 7.4, len: 1.8, b: .85, rise: 37 }, { x: .8, len: 1.2, b: .8, rise: 16 }], slamSpeed: .95,
+  // S-N line, stress range in MPa at 2 million cycles and slope m, with no lower limit since salt water takes that away. Welded tube joints 40;
+  // tube clamped by set screws or with an M6 bolt through it 55 [E]. Life halved for salt spray (a third is measured for steel under water) [E]
+  fatigue: { fat: { welded: 40, fitted: 55 }, cycles: 2e6, m: 3, salt: 2,
+    // hours a year in each weather, for a boat that is used hard [E]
+    year: [{ U: 8, Hs: 1, Tp: 5, mode: 'light', h: 700 }, { U: 11, Hs: 2, Tp: 7, mode: 'heavy', h: 400 }, { U: 15, Hs: 3, Tp: 8, mode: 'heavy', h: 100 }, { U: 20, Hs: 5, Tp: 10, mode: 'light', h: 20 }, { U: 26, Hs: 8, Tp: 12, mode: 'drift', h: 2 }], headings: ['bow', 'beam', 'stern'], minutes: 3 },
+};
+
+/* ===== Weather test, part 2: loads and response =====
+   Loads are written as a short list of numbers that change in time (gravity and acceleration of the boat, wind on each panel corner and on the
+   tubes, water on what is dipped), each with a fixed pattern on the frame. The frame is solved once for each pattern and each of its own
+   ways of vibrating; a moment's stresses are then a sum. */
+function makeArchWeather() {
+  const g = 9.81, rad = Math.PI/180, dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2], cross = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+
+  /* ---------- Where the loads act: the same for a frame with or without one of its pipes ---------- */
+  function layout(b) {
+    const P = b.panels, y = b.yRail, xs = P.flatMap(p => [p[0], p[1]]), zs = P.flatMap(p => [p[2], p[3]]);
+    const lim = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)], cx = (lim[0] + lim[1])/2, cz = (lim[2] + lim[3])/2;
+    // each panel in four quarters, each quarter's load shared by the panel's corners by leverage
+    const quarters = P.flatMap(([f, a, z0, z1], pi) => [[.25, .25], [.25, .75], [.75, .25], [.75, .75]].map(([u, w]) => ({
+      p: [f + (a - f)*u, y + .035, z0 + (z1 - z0)*w], area: Math.abs((a - f)*(z1 - z0))/4, share: [[0, (1 - u)*(1 - w)], [1, (1 - u)*w], [2, u*(1 - w)], [3, u*w]].map(([k, s]) => [pi*4 + k, s]) })));
+    const mx = quarters.reduce((s, q) => s + (q.p[0] - cx)**2, 0)/quarters.length, mz = quarters.reduce((s, q) => s + (q.p[2] - cz)**2, 0)/quarters.length;
+    const yMid = (y + 1)/2, groups = [1, -1].flatMap(s => [0, 1].map(up => ({ s, up, p: [-.2, up ? (y + yMid)/2 : (1 + yMid)/2, s*.8] })));
+    return { nP: P.length, y, lim, cx, cz, dx: lim[1] - lim[0], dz: lim[3] - lim[2], mx, mz, quarters, yMid, groups, nb: 12 + P.length*4 + 2 + 12 };
+  }
+
+  /* ---------- The frame: answers to every load pattern, and its lowest ways of vibrating ---------- */
+  function frame(b, LY, pivot, nModes = 16) {
+    const f = archStrength(Object.assign({}, b, { strength: undefined, wantFrame: true })); if (f.unstable) return f;
+    const { nodes, mass, N, n } = f, B = Array.from({ length: LY.nb }, () => new Float64Array(N));
+    const put = (k, i, v) => { B[k][i*6] += v[0]; B[k][i*6 + 1] += v[1]; B[k][i*6 + 2] += v[2]; };
+    const E3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let i = 0; i < n; i++) {
+      const m = mass[i], r = nodes[i].map((v, k) => v - pivot[k]); if (!m) continue;
+      E3.forEach((e, k) => { put(k, i, e.map(v => v*m)); put(3 + k, i, cross(e, r).map(v => -v*m)); });
+      [[0, r[1], r[2]], [r[0], 0, r[2]], [r[0], r[1], 0], [-r[1], -r[0], 0], [-r[2], 0, -r[0]], [0, -r[2], -r[1]]].forEach((v, k) => put(6 + k, i, v.map(q => q*m)));   // −ω×(ω×r) for ωx², ωy², ωz², ωxωy, ωxωz, ωyωz
+    }
+    const o1 = 12, o2 = o1 + LY.nP*4, o3 = o2 + 2;
+    f.panelNodes.forEach((c, pi) => c.forEach((l, k) => l.forEach(([i, w]) => { put(o1 + pi*4 + k, i, [0, w, 0]); put(o2, i, [w/(LY.nP*4), 0, 0]); put(o2 + 1, i, [0, 0, w/(LY.nP*4)]); })));
+    f.els.forEach(e => {
+      if (!e.steel) return;
+      const a = nodes[e.i], c = nodes[e.j], t = e.R[0], mid = a.map((v, k) => (v + c[k])/2), gi = (mid[2] >= 0 ? 0 : 2) + (mid[1] > LY.yMid ? 1 : 0), CdA = WX.tubeCd*WX.fittingShare*e.D*e.L;
+      E3.forEach((ek, k) => { const v = ek.map((q, j) => (q - t[k]*t[j])*CdA/2); put(o3 + gi*3 + k, e.i, v); put(o3 + gi*3 + k, e.j, v); });
+    });
+    const U = B.map(F => f.solve(F)), M = modes(f, nModes);
+    const steel = f.els.map((e, i) => i).filter(i => f.els[i].steel), nb = LY.nb, nm = M.w.length, nc = nb + nm, all = U.concat(M.phi);
+    // section forces at both ends of every steel element: [N, Mz-ish, My-ish, T] for each load pattern and mode
+    const endF = all.map(u => f.els.map(e => force(e, u))), sec = new Float32Array(steel.length*2*4*nc);
+    const ends = steel.flatMap(ei => [0, 6].map(o => ({ ei, o, A: f.els[ei].A, W: f.els[ei].W, D: f.els[ei].D, p: nodes[o ? f.els[ei].j : f.els[ei].i] })));
+    ends.forEach((q, k) => all.forEach((_, c) => { const v = endF[c][q.ei], s = q.o ? 1 : -1; sec[(k*4)*nc + c] = v[q.o]*s; sec[(k*4 + 1)*nc + c] = v[q.o + 4]*s; sec[(k*4 + 2)*nc + c] = v[q.o + 5]*s; sec[(k*4 + 3)*nc + c] = v[q.o + 3]*s; }));
+    // joints: pull along the tube and twist, as archStrength reads them
+    const NT = (c, { ei, at }) => { const v = endF[c][ei]; return at ? [v[6], -v[9]] : [-v[0], -v[3]]; };
+    const sock = new Float32Array(f.sockets.length*2*nc);
+    f.sockets.forEach((q, k) => all.forEach((u, c) => {
+      const a = NT(c, q.ends[0]), d = q.ends[1] ? NT(c, q.ends[1]) : null, ax = q.axis || q.dir;
+      sock[k*2*nc + c] = d ? a[0] - d[0] : a[0];
+      sock[(k*2 + 1)*nc + c] = q.link ? f.kF*[0, 1, 2].reduce((s, j) => s + (u[q.link.b*6 + 3 + j] - u[q.link.a*6 + 3 + j])*ax[j], 0) : d ? a[1] + d[1] : a[1];
+    }));
+    // feet: what the boat must hold, the pull of the pipe on its base (x, y, z)
+    const feet = [...f.fixed].map(i => ({ i, p: nodes[i] })), foot = new Float32Array(feet.length*3*nc);
+    feet.forEach((q, k) => f.els.forEach((e, ei) => [[e.i, 0], [e.j, 6]].forEach(([nd, o]) => { if (nd !== q.i) return;
+      all.forEach((_, c) => { const v = endF[c][ei]; for (let j = 0; j < 3; j++) foot[(k*3 + j)*nc + c] -= e.R[0][j]*v[o] + e.R[1][j]*v[o + 1] + e.R[2][j]*v[o + 2]; }); })));
+    // sway at the frame's four corners, and the slenderness of every tube between its far ends (pinned, so on the safe side)
+    const cornerN = [[LY.lim[1], LY.lim[2]], [LY.lim[1], LY.lim[3]], [LY.lim[0], LY.lim[2]], [LY.lim[0], LY.lim[3]]].map(([x, z]) => { let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - LY.y)*3, p[2] - z); if (d < bd) { bd = d; best = i; } }); return best; });
+    const sway = new Float32Array(12*nc); cornerN.forEach((i, k) => [0, 1, 2].forEach(j => all.forEach((u, c) => { sway[(k*3 + j)*nc + c] = u[i*6 + j]; })));
+    const load = new Float64Array(nm*nb); for (let j = 0; j < nm; j++) for (let c = 0; c < nb; c++) { let v = 0; for (let i = 0; i < N; i++) v += M.phi[j][i]*B[c][i]; load[j*nb + c] = v; }
+    const ncr = euler(f), kinds = f.sockets.map(q => q.pin ? 'pin' : b.sockets && q.release ? 'grub' : 'bolt');
+    return { f, LY, B, nb, nm, nc, w: M.w, load, ends, sec, sock, sockets: f.sockets, kinds, feet, foot, sway, all, ncr, allow: ST.yield/ST.gamma };
+  }
+  function force(e, u) {
+    const ul = new Float64Array(12), out = new Float64Array(12);
+    for (let k = 0; k < 4; k++) for (let r = 0; r < 3; r++) ul[k*3 + r] = e.R[r][0]*u[e.dof[k*3]] + e.R[r][1]*u[e.dof[k*3 + 1]] + e.R[r][2]*u[e.dof[k*3 + 2]];
+    for (let r = 0; r < 12; r++) { let v = 0; for (let q = 0; q < 12; q++) v += e.k[r*12 + q]*ul[q]; out[r] = v; }
+    return out;
+  }
+  /* Euler load of the straight tube each element belongs to. */
+  function euler(f) {
+    const par = f.els.map((_, i) => i), find = i => par[i] === i ? i : par[i] = find(par[i]), at = new Map();
+    f.els.forEach((e, i) => { if (e.steel) [e.i, e.j].forEach(nd => { const l = at.get(nd) || at.set(nd, []).get(nd); l.forEach(j => { if (Math.abs(dot(f.els[j].R[0], e.R[0])) > .999) par[find(i)] = find(j); }); l.push(i); }); });
+    const len = new Map(); f.els.forEach((e, i) => { if (e.steel) len.set(find(i), (len.get(find(i)) || 0) + e.L); });
+    return f.els.map((e, i) => e.steel ? Math.PI**2*ST.E*e.W*e.D/2/len.get(find(i))**2 : Infinity);
+  }
+  /* Lowest natural modes by subspace iteration; shapes scaled to unit modal mass. */
+  function modes(f, want) {
+    const { N, n, mass, solve } = f, p = want + 8, r = rng(3), mv = u => { const o = new Float64Array(N); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i*6 + k] = mass[i]*u[i*6 + k]; return o; };
+    let X = Array.from({ length: p }, () => { const u = new Float64Array(N); f.free.forEach(d => { if (d%6 < 3) u[d] = r() - .5; }); return u; }), lam = null;
+    const ip = (a, b) => { let s = 0; for (let i = 0; i < N; i++) s += a[i]*b[i]; return s; };
+    for (let it = 0; it < 30; it++) {
+      const MX = X.map(mv), Y = MX.map(solve), MY = Y.map(mv), K = Y.map((_, i) => Y.map((_, j) => ip(Y[i], MX[j]))), M = Y.map((_, i) => Y.map((_, j) => ip(Y[i], MY[j])));
+      const { val, vec } = eigen(K, M), order = val.map((v, i) => i).sort((a, b) => val[a] - val[b]);
+      X = order.map(k => { const u = new Float64Array(N); Y.forEach((y, i) => { const c = vec[i][k]; for (let d = 0; d < N; d++) u[d] += c*y[d]; }); return u; });
+      const now = order.map(k => val[k]), done = lam && now.slice(0, want).every((v, i) => Math.abs(v - lam[i]) < 1e-5*v); lam = now; if (done) break;
+    }
+    return { w: lam.slice(0, want).map(Math.sqrt), phi: X.slice(0, want) };
+  }
+  /* K v = λ M v for small symmetric matrices: Cholesky of M, then Jacobi. */
+  function eigen(K, M) {
+    const n = K.length, Lc = M.map(r => r.slice());
+    for (let j = 0; j < n; j++) { for (let k = 0; k < j; k++) Lc[j][j] -= Lc[j][k]**2; Lc[j][j] = Math.sqrt(Math.max(Lc[j][j], 1e-300)); for (let i = j + 1; i < n; i++) { for (let k = 0; k < j; k++) Lc[i][j] -= Lc[i][k]*Lc[j][k]; Lc[i][j] /= Lc[j][j]; } }
+    const fw = v => { const y = v.slice(); for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) y[i] -= Lc[i][k]*y[k]; y[i] /= Lc[i][i]; } return y; };
+    const T1 = K[0].map((_, j) => fw(K.map(r => r[j]))), A = T1[0].map((_, i) => fw(T1.map(c => c[i]))), V = A.map((_, i) => A.map((_, j) => i === j ? 1 : 0));
+    for (let s = 0; s < 40; s++) {
+      let off = 0, dg = 0; for (let i = 0; i < n; i++) { dg += A[i][i]**2; for (let j = 0; j < i; j++) off += A[i][j]**2; } if (off < 1e-22*dg) break;
+      for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
+        if (Math.abs(A[p][q]) < 1e-300) continue;
+        const th = (A[q][q] - A[p][p])/(2*A[p][q]), t = Math.sign(th || 1)/(Math.abs(th) + Math.sqrt(th*th + 1)), c = 1/Math.sqrt(t*t + 1), sn = t*c;
+        for (let k = 0; k < n; k++) { const a = A[k][p], b = A[k][q]; A[k][p] = c*a - sn*b; A[k][q] = sn*a + c*b; }
+        for (let k = 0; k < n; k++) { const a = A[p][k], b = A[q][k]; A[p][k] = c*a - sn*b; A[q][k] = sn*a + c*b; const x = V[k][p], y = V[k][q]; V[k][p] = c*x - sn*y; V[k][q] = sn*x + c*y; }
+      }
+    }
+    for (let j = 0; j < n; j++) for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) V[i][j] -= Lc[k][i]*V[k][j]; V[i][j] /= Lc[i][i]; }
+    return { val: A.map((r, i) => r[i]), vec: V };
+  }
+
+  /* ---------- Gusty wind ---------- */
+  function wind(U10, seed) {
+    const z = WX.z, prof = 1 + .0573*Math.sqrt(1 + .15*U10)*Math.log(z/10), U = U10*prof, r = rng(seed), nf = 90, f0 = 1/1200, f1 = 8, q = Math.pow(f1/f0, 1/nf);
+    const us = U10*.4/(Math.log(10/.0005)), W = [];     // friction speed for the sideways and vertical gusts, over open sea [E]
+    for (let i = 0; i < nf; i++) {
+      const fa = f0*q**i, df = fa*(q - 1), f = fa + df*r(), ft = 172*f*(z/10)**(2/3)*(U10/10)**-.75, nz = f*z/U;
+      const Su = 320*(U10/10)**2*(z/10)**.45/(1 + ft**.468)**(5/(3*.468)), Sv = us*us*17*nz/(1 + 9.5*nz)**(5/3)/f, Sw = us*us*2.1*nz/(1 + 5.3*nz**(5/3))/f;
+      const small = 1/(1 + (2*f*.8/U)**(4/3)), coh = Math.exp(-10*f*.9/U), amp = S => Math.sqrt(2*S*df*small);   // gusts smaller than a panel average out over it; the two sides feel them apart
+      W.push([2*Math.PI*f, amp(Su)*Math.sqrt((1 + coh)/2), amp(Su)*Math.sqrt((1 - coh)/2), amp(Sv), amp(Sw), r()*6.2832, r()*6.2832, r()*6.2832, r()*6.2832]);
+    }
+    const out = [0, 0, 0, 0];                            // along the wind on both sides, the difference between the sides, sideways, up
+    return { U, U10, at(t) { out[0] = out[1] = out[2] = out[3] = 0; for (const w of W) { const a = w[0]*t; out[0] += w[1]*Math.cos(a + w[5]); out[1] += w[2]*Math.cos(a + w[6]); out[2] += w[3]*Math.cos(a + w[7]); out[3] += w[4]*Math.cos(a + w[8]); } return out; } };
+  }
+  function plateCn(a, kp) {
+    const P = WX.plate, s = Math.sin(a), up = x => Math.min(P.max, Math.sin(x)*(kp*Math.cos(x) + Math.PI*Math.sin(x))), st = P.stall*rad, fu = P.full*rad;
+    return a <= st ? up(a) : a >= fu ? P.cn : lerp(Math.max(up(st), P.cn), P.cn, (a - st)/(fu - st));
+  }
+
+  /* ---------- Loads: one set of numbers for each moment of the sea trial's motion ---------- */
+  function loads(S, LY, sim, w, headingDeg) {
+    const b = headingDeg*rad, dir = [Math.cos(b), 0, Math.sin(b)], lat = [-Math.sin(b), 0, Math.cos(b)], rise = Math.tan(lerp(WX.upwash.along, WX.upwash.beam, Math.sin(b)**2)*rad), pivot = [S.LCF, S.yG, 0], st = sim.st;
+    const c = new Float64Array(LY.nb), info = { wind: 0, gust: 0, dip: 0, slam: 0 };
+    // surge and sway: a boat much shorter than the waves is carried round with the water, averaged over her length and beam
+    const follow = sim.trains.map(q => { const s = v => Math.abs(v) < 1e-6 ? 1 : Math.sin(v)/v; return g*Math.exp(-q[5]*.35)*s(q[0]*S.lwl/2)*s(q[1]*S.bwl/2)*q[2]; });
+    const lever = WX.slams.map(q => { const ex = q.x - S.LCF, me = 1/(1/sim.m3 + ex*ex/sim.m5), ma = .5*SEA.rho*Math.PI*q.b**2*q.len; return Object.assign({ ex, me, k: 1/(1 + ma/me)**2, bottom: Math.min(keelY(q.x), S.d0) - S.d0, rel: 0, out: false, t0: -9, F: 0, tb: .1 }, q); });
+    const elev = (x, z, t) => sim.elevation(x, z, t)*Math.min(1, t/(2*sim.Tp));
+    let e0 = 0, ed = 0;
+    function at(dt) {
+      const t = st.t, sp = Math.sin(st.ph), cp = Math.cos(st.ph), sh = Math.sin(st.th), ch = Math.cos(st.th), ramp = Math.min(1, t/(2*sim.Tp)); c.fill(0);
+      // the hull slams where its bottom has left the water and comes back fast
+      let zdd = st.zdd, thdd = st.thdd; info.slam = 0;
+      lever.forEach(q => {
+        const rel = st.z + q.ex*st.th + q.bottom*cp - elev(q.x, 0, t), v = -(rel - q.rel)/dt; q.rel = rel;
+        if (rel > 0) q.out = true;
+        else if (q.out) { q.out = false; if (v > WX.slamSpeed && t > 1) { const tn = Math.tan(q.rise*rad); q.F = SEA.rho*Math.PI**2*q.b*v*v/(2*tn)*q.len*q.k; q.tb = 2*q.b*tn/(Math.PI*v); q.t0 = t; } }
+        const a = (t - q.t0)/q.tb, F = a < 0 || a > 2.5 ? 0 : q.F*(a < 1 ? a : (2.5 - a)/1.5); zdd += F/sim.m3; thdd += F*q.ex/sim.m5; info.slam = Math.max(info.slam, F);
+      });
+      let ax = 0, az = 0; for (let i = 0; i < follow.length; i++) { const q = sim.trains[i], s = follow[i]*Math.sin(q[3]*t - q[4] - q[0]*S.LCF); ax -= s*q[0]; az -= s*q[1]; }
+      ax *= ramp; az *= ramp; az += sim.push(t)/WX.crest.arm/(S.m*(1 + WX.crest.sway));
+      // weight and acceleration, felt along the boat's own axes. R: boat to world, pitch after roll
+      const R = [[ch, -sh*cp, sh*sp], [sh, ch*cp, -ch*sp], [0, sp, cp]], G = [-ax, -g - zdd, -az], back = v => [0, 1, 2].map(k => R[0][k]*v[0] + R[1][k]*v[1] + R[2][k]*v[2]);
+      const f0 = back(G), om = [st.phd, st.thd*sp, st.thd*cp], al = [st.phdd, thdd*sp, thdd*cp]; let k = 0;
+      c[k++] = f0[0]; c[k++] = f0[1]; c[k++] = f0[2]; c[k++] = al[0]; c[k++] = al[1]; c[k++] = al[2];
+      c[k++] = om[0]**2; c[k++] = om[1]**2; c[k++] = om[2]**2; c[k++] = om[0]*om[1]; c[k++] = om[0]*om[2]; c[k++] = om[1]*om[2];
+      // the wind as the arch feels it: gusts, her speed, and the arch's own swing through the air
+      const u = w.at(t), base = s => back([dir[0]*(w.U + u[0] + s*u[1]) + lat[0]*u[2] - sim.knots*.5144, u[3] + (w.U + u[0] + s*u[1])*rise - st.zd, dir[2]*(w.U + u[0] + s*u[1]) + lat[2]*u[2]]), side = { 1: base(1), '-1': base(-1) };
+      info.wind = w.U + u[0]; info.gust = Math.max(info.gust, info.wind); info.dip = 0;
+      const deep = Math.abs(st.ph) > .7; if (deep) { const e = elev(-.3, Math.sign(st.ph)*2, t); ed = (e - e0)/dt; e0 = e; if (Math.abs(ed) > 6) ed = 0; }
+      const wet = p => { if (!deep) return 0; const r = [p[0] - pivot[0], p[1] - pivot[1], p[2]], Y = S.yG - S.d0 + st.z + dot(R[1], r); return clamp((e0 - Y)/.2 + .5, 0, 1); };
+      const move = p => cross(om, [p[0] - pivot[0], p[1] - pivot[1], p[2]]), sea = deep ? back([0, ed - st.zd, 0]) : null, o1 = 12, o2 = o1 + LY.nP*4, o3 = o2 + 2;
+      const press = (q, V, rho) => {                     // on one quarter of a panel, square to it, more on the edge that meets the flow
+        const vh = Math.hypot(V[0], V[2]), v2 = vh*vh + V[1]*V[1]; if (v2 < 1e-6) return 0;
+        const a = Math.atan2(Math.abs(V[1]), vh), hx = V[0]/(vh || 1), hz = V[2]/(vh || 1), kp = lerp(WX.plate.kp.beam, WX.plate.kp.ahead, hx*hx), e = .2*Math.cos(a);   // centre of pressure from 30 % of the width at small angles to the middle at 90°
+        return .5*rho*v2*plateCn(a, kp)*q.area*Math.sign(V[1])*(1 - e*(hx*(q.p[0] - LY.cx)*LY.dx/LY.mx + hz*(q.p[2] - LY.cz)*LY.dz/LY.mz));
+      };
+      LY.quarters.forEach(q => {
+        const m = move(q.p), bV = side[q.p[2] >= 0 ? 1 : -1], V = [bV[0] - m[0], bV[1] - m[1], bV[2] - m[2]], h = wet(q.p); info.dip = Math.max(info.dip, h);
+        let F = press(q, V, WX.air)*(1 - h); if (h) F += press(q, [sea[0] - m[0], sea[1] - m[1], sea[2] - m[2]], SEA.rho)*h;
+        q.share.forEach(([i, s]) => { c[o1 + i] += F*s; });
+      });
+      { const m = move([LY.cx, LY.y, LY.cz]), V = [side[1][0] - m[0], side[1][1] - m[1], side[1][2] - m[2]], q = .5*WX.air*Math.hypot(...V)*1.2*AC.panel.thick; c[o2] = q*V[0]*LY.dz*2; c[o2 + 1] = q*V[2]*LY.dx*2; }   // edges of the panels, two rows
+      LY.groups.forEach((G2, gi) => {
+        const m = move(G2.p), bV = side[G2.s], V = bV.map((v, j) => v - m[j]), h = wet(G2.p), q = .5*WX.air*Math.hypot(...V)*(1 - h); for (let j = 0; j < 3; j++) c[o3 + gi*3 + j] = q*V[j];
+        if (h) { const Vw = sea.map((v, j) => v - m[j]), qw = .5*SEA.rho*Math.hypot(...Vw)*h; for (let j = 0; j < 3; j++) c[o3 + gi*3 + j] += qw*Vw[j]; }
+      });
+      return c;
+    }
+    return { at, info, c };
+  }
+
+  /* ---------- The frame's answer in time ---------- */
+  /* Each mode is a damped spring driven by a load that changes in a straight line over the step: exact for that load. */
+  function shaker(F, h) {
+    const nm = F.nm, q = new Float64Array(nm), qd = new Float64Array(nm), p0 = new Float64Array(nm), full = new Float64Array(F.nc);
+    const co = Array.from(F.w).map(w => { const z = WX.zeta, wd = w*Math.sqrt(1 - z*z), e = Math.exp(-z*w*h); return { w, z, wd, e, s: Math.sin(wd*h), c: Math.cos(wd*h) }; });
+    let first = true;
+    return function step(c) {
+      for (let j = 0; j < nm; j++) {
+        let p = 0; const o = j*F.nb; for (let k = 0; k < F.nb; k++) p += F.load[o + k]*c[k];
+        const { w, z, wd, e, s, c: cs } = co[j], w2 = w*w;
+        if (first) { q[j] = p/w2; qd[j] = 0; }
+        else {
+          const a = (p - p0[j])/h, b0 = p0[j]/w2 - 2*z*a/(w2*w), b1 = a/w2, A = q[j] - b0, B = (qd[j] - b1 + z*w*A)/wd;
+          q[j] = e*(A*cs + B*s) + b0 + b1*h; qd[j] = e*((B*wd - z*w*A)*cs - (A*wd + z*w*B)*s) + b1;
+        }
+        p0[j] = p; full[F.nb + j] = q[j] - p/w2;         // only what differs from the still answer: the patterns carry that
+      }
+      for (let k = 0; k < F.nb; k++) full[k] = c[k]; first = false; return full;
+    };
+  }
+  const row = (M, r, x) => { let v = 0; const n = x.length, o = r*n; for (let k = 0; k < n; k++) v += M[o + k]*x[k]; return v; };
+  function stressAt(F, k, x) {                           // share of what the tube may carry, at one end of one element
+    const e = F.ends[k], N = row(F.sec, k*4, x), M = Math.hypot(row(F.sec, k*4 + 1, x), row(F.sec, k*4 + 2, x)), Tq = row(F.sec, k*4 + 3, x), grow = N < 0 ? 1/Math.max(.25, 1 + N/F.ncr[e.ei]) : 1;   // a tube pressed end to end bows, and bends more
+    const s = Math.abs(N)/e.A + M/e.W*grow, t = Tq/(2*e.W); return Math.sqrt(s*s + 3*t*t)/F.allow;
+  }
+
+  /* The boat in that weather: heeled by her sails as the sea trial has it, or by the wind on her rig under bare poles, both following the gusts. */
+  function voyage(S, w, headingId, seed = WX.seed) {
+    const hd = SEA.headings.find(h => h[0] === headingId)[2], mode = Object.assign({}, SEA.modes.find(m => m.id === w.mode)), air = wind(w.U, seed), sails = mode.heel > 0;
+    let factor = SEA.heelByHeading[headingId];
+    if (!sails) {
+      const M = .5*WX.air*air.U**2*WX.windage*Math.abs(Math.sin(hd*rad)); let a = 0, z = 60;
+      for (let i = 0; i < 30; i++) { const m = (a + z)/2; if (S.m*g*SeaHydro.gzAt(S, m) < M*Math.cos(m*rad)**2) a = m; else z = m; } mode.heel = (a + z)/2; factor = 1;
+    }
+    const gust = t => { const r = Math.max(0, 1 + air.at(t)[0]/air.U)**2; return sails ? Math.min(1.5, r) : r; };   // sails are eased in the hardest gusts [E]
+    const sim = SeaMotion.create(S, { Hs: w.Hs, Tp: w.Tp, heading: hd, mode, heelFactor: factor, gust });
+    return { sim, air, hd, heel: mode.heel*factor };
+  }
+
+  /* Loads through one weather from one side: rec.c holds them step by step. */
+  function record(S, LY, w, headingId, minutes, seed = WX.seed) {
+    const dt = WX.dt, { sim, air, hd } = voyage(S, w, headingId, seed), L = loads(S, LY, sim, air, hd), nw = Math.round(Math.max(WX.warm, 2*w.Tp)/dt), n = Math.round(minutes*60/dt), c = new Float32Array(n*LY.nb);
+    const acc = { side: 0, down: 0, up: 0, heel: 0, gust: 0, dip: 0, slam: 0 }, top = [-.3 - S.LCF, LY.y - S.yG, 0], T0 = (nw)*dt;
+    for (let i = 0; i < nw + n; i++) {
+      sim.step(dt); const v = L.at(dt); if (i < nw) { L.info.gust = 0; continue; } c.set(v, (i - nw)*LY.nb);
+      const fz = v[2] - v[3]*top[1], fy = v[1] - v[5]*top[0];   // sideways and downward push on what sits at the arch top, m/s²
+      acc.side = Math.max(acc.side, Math.abs(fz)); acc.down = Math.max(acc.down, -fy); acc.up = Math.max(acc.up, fy); acc.heel = Math.max(acc.heel, Math.abs(sim.st.ph)/rad); acc.dip = Math.max(acc.dip, L.info.dip); acc.slam = Math.max(acc.slam, L.info.slam);
+    }
+    return { c, n, dt, nb: LY.nb, heading: headingId, weather: w, side: acc.side/g, down: acc.down/g, up: acc.up/g, heel: acc.heel, gust: L.info.gust, dip: acc.dip, slam: acc.slam, crests: sim.events.filter(e => e.t > T0).length };
+  }
+
+  /* The frame through a recorded weather. */
+  function respond(F, rec, o = {}) {
+    const { nb, nc } = F, h = rec.dt/2, shake = shaker(F, h), c = new Float64Array(nb), prev = new Float64Array(nb), nE = F.ends.length;
+    // first the whole answer in time, then the hardest-worked places looked at every step
+    const X = new Float32Array(rec.n*2*nc); for (let i = 0; i < rec.n; i++) { const o0 = i*nb;
+      for (let s = 0; s < 2; s++) { for (let k = 0; k < nb; k++) { const v = rec.c[o0 + k]; c[k] = s || !i ? v : (prev[k] + v)/2; } X.set(shake(c), (i*2 + s)*nc); } for (let k = 0; k < nb; k++) prev[k] = rec.c[o0 + k]; }
+    const steps = rec.n*2, probe = new Set(); for (let i = 0; i < 160; i++) probe.add(Math.floor((i + .5)*steps/160));
+    for (let k = 0; k < nc; k++) { let a = 0, b = 0, va = -1e30, vb = 1e30; for (let i = 0; i < steps; i++) { const v = X[i*nc + k]; if (v > va) { va = v; a = i; } if (v < vb) { vb = v; b = i; } } probe.add(a); probe.add(b); }
+    const peak = new Float32Array(nE), P = [...probe]; P.forEach(i => { const x = X.subarray(i*nc, i*nc + nc); for (let k = 0; k < nE; k++) { const v = stressAt(F, k, x); if (v > peak[k]) peak[k] = v; } });
+    const hot = Array.from(peak.keys()).sort((a, b) => peak[b] - peak[a]).slice(0, o.hot || 24), block = Math.round(10/h), blocks = [];
+    let best = { util: 0, k: hot[0], i: 0 }, sum = 0;
+    for (let i = 0; i < steps; i++) { const x = X.subarray(i*nc, i*nc + nc); let m = 0, mk = 0; for (const k of hot) { const v = stressAt(F, k, x); if (v > m) { m = v; mk = k; } if (v > peak[k]) peak[k] = v; }
+      sum += m; const bi = Math.floor(i/block); blocks[bi] = Math.max(blocks[bi] || 0, m); if (m > best.util) best = { util: m, k: mk, i }; }
+    // the same for joints, feet and sway
+    const track = (M, rows) => { const hi = new Float32Array(rows).fill(-1e30), lo = new Float32Array(rows).fill(1e30); for (let i = 0; i < steps; i += 1) { const x = X.subarray(i*nc, i*nc + nc); for (let r = 0; r < rows; r++) { const v = row(M, r, x); if (v > hi[r]) hi[r] = v; if (v < lo[r]) lo[r] = v; } } return { hi, lo, max: Array.from(hi).map((v, r) => Math.max(v, -lo[r])) }; };
+    const out = { util: best.util, where: F.ends[best.k].p, D: F.ends[best.k].D, at: best.i*h, mean: sum/steps, peak, likely: likely(blocks, WX.horizon/10), hot, blocks };
+    if (o.keep) out.X = X;
+    if (o.brief) return out;
+    const js = track(F.sock, F.sockets.length*2).max, ft = track(F.foot, F.feet.length*3), sw = track(F.sway, 12);
+    out.joints = F.sockets.map((q, k) => { const kind = F.kinds[k], cap = kind === 'bolt' ? [q.bolt, q.boltT] : [q.hold, q.holdT]; return { kind, N: js[k*2], T: js[k*2 + 1], use: Math.max(js[k*2]/cap[0], js[k*2 + 1]/cap[1]), p: q.p }; });
+    out.feet = F.feet.map((q, k) => ({ p: q.p, up: Math.max(0, ft.hi[k*3 + 1]), down: Math.max(0, -ft.lo[k*3 + 1]), side: Math.hypot(ft.hi[k*3] > -ft.lo[k*3] ? ft.hi[k*3] : ft.lo[k*3], Math.max(ft.hi[k*3 + 2], -ft.lo[k*3 + 2])) }));
+    out.sway = Math.max(...[0, 1, 2, 3].map(k => Math.hypot(...[0, 1, 2].map(j => sw.max[k*3 + j]))))*1000;
+    let lift = 0; for (let i = 0; i < rec.n; i++) for (let k = 0; k < F.LY.nP*4; k++) { const v = rec.c[i*nb + 12 + k] + AC.panel.kg/4*(rec.c[i*nb + 1]); if (v > lift) lift = v; }
+    out.lift = lift;                                     // the hardest pull up on one corner of a panel, N
+    return out;
+  }
+  /* Largest value expected in n blocks, from the largest in each block seen (Gumbel, by moments); never less than seen. */
+  function likely(b, n) { const m = b.reduce((a, v) => a + v, 0)/b.length, s = Math.sqrt(b.reduce((a, v) => a + (v - m)**2, 0)/(b.length - 1)), beta = s*Math.sqrt(6)/Math.PI; return Math.max(...b, m - .5772*beta + WX.slope*beta*Math.log(n)); }
+
+  /* ---------- Wear: stress ranges counted by the rainflow method ---------- */
+  function rainflow(s) {
+    const tp = [], out = []; for (let i = 0; i < s.length; i++) { const n = tp.length; if (n > 1 && (tp[n - 1] - tp[n - 2])*(s[i] - tp[n - 1]) >= 0) tp[n - 1] = s[i]; else if (!n || s[i] !== tp[n - 1]) tp.push(s[i]); }
+    const q = []; tp.forEach(v => { q.push(v); while (q.length >= 3) { const n = q.length, a = Math.abs(q[n - 1] - q[n - 2]), b = Math.abs(q[n - 2] - q[n - 3]); if (a < b) break; if (n === 3) { out.push([b, .5]); q.shift(); } else { out.push([b, 1]); q.splice(n - 3, 2); } } });
+    for (let i = 1; i < q.length; i++) out.push([Math.abs(q[i] - q[i - 1]), .5]); return out;
+  }
+  /* Damage a second at the hot places of one recorded weather: 8 points round each tube end. */
+  function wear(F, X, steps, h, ks) {
+    const nc = F.nc, Q = WX.fatigue, s = new Float32Array(steps), C = Q.cycles*(F.sockets.length ? Q.fat.fitted : Q.fat.welded)**Q.m/Q.salt;
+    return ks.map(k => { const e = F.ends[k]; let worst = 0;
+      const N = new Float32Array(steps), A = new Float32Array(steps), B = new Float32Array(steps); for (let i = 0; i < steps; i++) { const x = X.subarray(i*nc, i*nc + nc); N[i] = row(F.sec, k*4, x)/e.A/1e6; A[i] = row(F.sec, k*4 + 1, x)/e.W/1e6; B[i] = row(F.sec, k*4 + 2, x)/e.W/1e6; }
+      for (let a = 0; a < 8; a++) { const ca = Math.cos(a*Math.PI/4), sa = Math.sin(a*Math.PI/4); for (let i = 0; i < steps; i++) s[i] = N[i] + ca*A[i] + sa*B[i]; let d = 0; rainflow(s).forEach(([r, n]) => { d += n*r**Q.m; }); worst = Math.max(worst, d/C/(steps*h)); }
+      return worst; });
+  }
+  /* ---------- One piece of work, here or in a background worker ---------- */
+  function job(q, F, S) {
+    if (q.do === 'break') {                              // the frame without some of its members, through a recorded stretch
+      const F2 = frame(q.frame, q.LY, [S.LCF, S.yG, 0]); return { util: F2.unstable ? Infinity : respond(F2, q.rec, { brief: true }).util };
+    }
+    const rec = record(S, F.LY, q.w, q.h, q.minutes, q.seed), sum = Object.assign({}, rec, { c: null }), rolled = rec.heel > 120; if (rolled) return { h: q.h, rec: sum, rolled, wear: q.ks && q.ks.map(() => 0) };
+    const r = respond(F, rec, q.ks ? { keep: true, brief: true, hot: 4 } : {}); if (q.ks) return { h: q.h, wear: wear(F, r.X, rec.n*2, rec.dt/2, q.ks) };
+    // the 90 s round the hardest moment go back too, for trying the frame with a pipe gone
+    const i0 = Math.round(clamp(r.at - 45, 0, Math.max(0, rec.n*rec.dt - 90))/rec.dt), n = Math.min(rec.n - i0, Math.round(90/rec.dt));
+    return { h: q.h, rec: sum, rolled, r, cut: Object.assign({}, sum, { n, c: rec.c.slice(i0*rec.nb, (i0 + n)*rec.nb) }) };
+  }
+  return { job, layout, frame, voyage, modes, eigen, wind, plateCn, loads, shaker, record, respond, rainflow, wear, likely, stressAt, row, force };
+}
+const ArchWeather = makeArchWeather();
+
+/* ===== Weather test, part 3: the panel and the live view =====
+   "Sea and wind test" in the Solar arch panel runs the chosen arch through five weathers from five directions. "Watch" opens the sea trial in
+   the worst of one weather, with every pipe coloured by its stress from moment to moment. */
+(function archWeather() {
+  const A = window.alizee, W = ArchWeather; if (!A || !A.sea) return;
+  const host = document.createElement('fieldset'); host.className = 'seg'; host.id = 'wxWrap';
+  host.innerHTML = '<legend>Sea and wind test</legend><p class="note" style="margin-top:0">Runs this arch through waves and gusts from a fresh breeze to a violent storm, from five directions, and follows the stress in every pipe. Takes about half a minute.</p><button type="button" class="wx-go" id="wxRun">Run the test</button><div id="wxOut" class="stats" aria-live="polite"></div>';
+  document.getElementById('archStressWrap').after(host);
+  const css = document.createElement('style');
+  css.textContent = `.wx-go{display:block;width:100%;background:rgba(20,39,95,.08);color:var(--ink);border-radius:9px;padding:9px}.wx-go:disabled{opacity:.6;cursor:default}
+  .seg>#wxOut{display:block;padding:0;background:none}.wx-card{padding:8px 2px;border-top:1px solid var(--line);font-size:13px;line-height:1.4;color:var(--ink2)}.wx-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;color:var(--ink);font-weight:600;font-size:13.5px}
+  .wx-top b{font-variant-numeric:tabular-nums}.wx-top b.hit{color:#fff;background:#a4331f;padding:0 6px;border-radius:5px}.wx-top b.warn{color:#a4331f}
+  .wx-bar{position:relative;height:6px;margin:5px 0;border-radius:4px;background:rgba(20,39,95,.1);overflow:hidden}.wx-bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:#5c7fb8}.wx-bar i.warn{background:#d98a4a}.wx-bar i.hit{background:#a4331f}
+  #wxOut dd.warn::before,#wxNow dd.warn::before{content:none}#wxOut dd,#wxNow dd{align-self:center}#archFitStats dd{white-space:normal;text-align:right}#wxNow{margin:4px 0 0}
+  .wx-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.wx-row button{padding:5px 11px;background:rgba(20,39,95,.08);color:var(--ink);font-size:12.5px;flex:none}`;
+  document.head.append(css);
+  const $ = id => document.getElementById(id), out = $('wxOut'), cache = new Map(), pc = v => v > 3 ? 'over 300 %' : `${num(v*100, 0)} %`, cls = u => u > 1 ? 'hit' : u > ST.warnUtil ? 'warn' : '';
+  const from = { head: 'from ahead', bow: 'from the bow quarter', beam: 'from the side', stern: 'from the stern quarter', following: 'from astern' }, rest = () => new Promise(r => setTimeout(r, 0));
+  const frameOf = b => b.fitView && b.fitView.visible && b.fitStrength && b.fitStrength.frame ? b.fitStrength.frame : b;
+  const keyOf = b => `${b.key}|${frameOf(b) === b ? 'w' : 'f'}|${archState.sides}`, usable = b => !!(b && b.members && b.supports && b.strength && !b.strength.unstable && !(b.fitStrength && b.fitStrength.built && b.fitStrength.built.unstable));
+  const seaS = () => A.sea.S || A.sea.analyse();
+
+  /* ---------- Background workers: the engine's own source, with the few numbers of the boat it needs ---------- */
+  function pool(F, S) {
+    const lite = {}; ['LY', 'nb', 'nm', 'nc', 'w', 'load', 'ends', 'sec', 'sock', 'sockets', 'kinds', 'feet', 'foot', 'sway', 'ncr', 'allow'].forEach(k => { lite[k] = F[k]; });
+    let ws = [], url = null; const wait = [], idle = [];
+    try {
+      const js = v => JSON.stringify(v), src = `const SEA=${js(SEA)},WX=${js(WX)},AC=${js({ pipeWall: AC.pipeWall, panel: AC.panel })},ST=${js(Object.assign({}, ST, { presets: 0, braceNames: 0, braces: 0 }))},L=${L},SPEC=${js({ rig: SPEC.rig })};
+        const clamp=${clamp},lerp=${lerp},keels=${js(WX.slams.map(q => [q.x, keelY(q.x)]))},keelY=x=>keels.find(k=>k[0]===x)[1],SeaHydro={gzAt:${SeaHydro.gzAt}};\n${rng}\n${archStrength}\n${makeSeaMotion}\n${makeArchWeather}\nconst SeaMotion=makeSeaMotion(),W=makeArchWeather();let F,S;
+        onmessage=e=>{const m=e.data;if(m.F){F=m.F;S=m.S;return;}let r;try{r={ok:W.job(m,F,S)};}catch(x){r={err:String(x&&x.stack)};}postMessage(r);};`;
+      url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      const n = clamp((navigator.hardwareConcurrency || 4) - 1, 1, 6); for (let i = 0; i < n; i++) { const w = new Worker(url); w.postMessage({ F: lite, S }); idle.push(w); ws.push(w); }
+    } catch (e) { ws = []; }
+    const next = () => { while (idle.length && wait.length) { const w = idle.pop(), t = wait.shift(); w.onmessage = e => { idle.push(w); e.data.err ? t.no(new Error(e.data.err)) : t.yes(e.data.ok); next(); }; w.onerror = e => t.no(new Error(e.message)); w.postMessage(t.q); } };
+    return { n: ws.length, run: q => ws.length ? new Promise((yes, no) => { wait.push({ q, yes, no }); next(); }) : rest().then(() => W.job(q, F, S)), end() { ws.forEach(w => w.terminate()); if (url) URL.revokeObjectURL(url); } };
+  }
+
+  /* ---------- The test ---------- */
+  async function test(b, tell = () => {}, o = {}) {
+    const S = seaS(), LY = W.layout(b), fr = frameOf(b); await rest(); const F = W.frame(fr, LY, [S.LCF, S.yG, 0]); if (F.unstable) return null;
+    const res = { key: keyOf(b), S, LY, F, weathers: [], minutes: o.minutes || WX.minutes, more: o.more || WX.more }, heads = SEA.headings.map(h => h[0]), Y = WX.fatigue, total = WX.weathers.length*(heads.length*res.minutes + res.more) + Y.year.length*Y.headings.length*Y.minutes; let done = 0;
+    const P = pool(F, S), run = (q, min) => P.run(q).then(r => { done += min; tell(done/total); return r; }), hot = new Set();
+    try {
+      res.weathers = await Promise.all(WX.weathers.map(async w => {
+        const runs = await Promise.all(heads.map(h => run({ w, h, minutes: res.minutes, seed: WX.seed }, res.minutes)));
+        const ok = runs.filter(q => !q.rolled), worst = ok.reduce((a, q) => q.r.likely > a.r.likely ? q : a), long = await run({ w, h: worst.h, minutes: res.more, seed: WX.seed + 1 }, res.more);
+        const all = long.rolled ? [worst] : [worst, long], good = long.rolled ? ok : [...ok, long], blocks = all.flatMap(q => Array.from(q.r.blocks)), top = all.reduce((a, q) => q.r.util > a.r.util ? q : a), each = f => Math.max(...good.map(f));
+        all.forEach(q => q.r.hot.slice(0, 12).forEach(k => hot.add(k)));
+        return { w, heading: worst.h, util: Math.max(...ok.map(q => q === worst ? W.likely(blocks, WX.horizon/10) : q.r.likely)), seen: top.r.util, where: top.r.where, joint: good.flatMap(q => q.r.joints).reduce((a, q) => !a || q.use > a.use ? q : a, null),
+          sway: each(q => q.r.sway), lift: each(q => q.r.lift), pull: each(q => Math.max(...q.r.feet.map(f => f.up))), press: each(q => Math.max(...q.r.feet.map(f => f.down))), gust: Math.max(...runs.map(q => q.rec.gust), long.rec.gust),
+          side: each(q => q.rec.side), down: each(q => q.rec.down), heel: each(q => q.rec.heel), crests: runs.reduce((a, q) => a + q.rec.crests, 0), rolled: runs.filter(q => q.rolled).map(q => q.h).concat(long.rolled ? [worst.h] : []), byHeading: runs.map(q => [q.h, q.rolled ? null : q.r.likely]), cut: top.cut };
+      }));
+      // wear: hours a year in each weather, damage added up where the arch works hardest
+      const ks = [...hot], dmg = ks.map(() => 0), by = Y.year.map(() => ks.map(() => 0));
+      await Promise.all(Y.year.flatMap((y, yi) => Y.headings.map(h => run({ w: y, h, minutes: Y.minutes, seed: WX.seed, ks }, Y.minutes).then(r => r.wear.forEach((d, i) => { const v = d*y.h*3600/Y.headings.length; dmg[i] += v; by[yi][i] += v; })))));
+      const wi = dmg.reduce((a, d, i) => d > dmg[a] ? i : a, 0); res.years = 1/dmg[wi]; res.wearBy = by.map(v => v[wi]/dmg[wi]); res.wearAt = F.ends[ks[wi]].p;
+    } finally { P.end(); }
+    return res;
+  }
+
+  /* ---------- One pipe gone ---------- */
+  function pipeName(b, t) {
+    const p = t.pieces[0].ends[0].endAt, q = t.pieces[t.pieces.length - 1].ends[1].endAt, d = p.map((v, i) => Math.abs(v - q[i])), z = (p[2] + q[2])/2, top = Math.max(p[1], q[1]), side = z < 0 ? ', port' : ', starboard', flat = Math.min(p[1], q[1]) > b.yRail - .02;
+    if (flat) return d[2] < .05 ? (Math.abs(z) < .02 ? 'Fore-aft pipe under the panels, centre' : `${Math.abs(z) > .8 ? 'Outer' : 'Inner'} fore-aft pipe under the panels${side}`) : d[0] > .05 ? 'Diagonal under the panels' : (p[0] + q[0])/2 > -.2 ? 'Fore cross pipe' : 'Aft cross pipe';
+    if (Math.max(p[0], q[0]) > .75 && Math.min(p[1], q[1]) < 1.4 && d[1] > .5) return 'Forward stay' + side;
+    if (d[1] > .9 && top > b.yRail - .25 && Math.min(p[1], q[1]) < 1.3) return ((p[0] + q[0])/2 > .1 ? 'Fore pipe' : 'Rear pipe') + side;
+    if (d[1] < .06 && d[2] < .3) return `Side rung ${num((p[1] + q[1])/2, 1)} m up${side}`;
+    if (d[2] > .25 && top > b.yRail - .1) return 'Rear diagonal' + side;
+    return d[2] > .25 ? 'Pushpit support' + side : 'Brace' + side;
+  }
+  async function breakOne(b, res, tell = () => {}) {
+    const asm = b.fitAsm, fr = b.fitStrength.frame, rec = res.weathers.find(q => q.w.id === 'storm').cut, plain = {}; ['D', 'yRail', 'railFwd', 'railAft', 'frameHalf', 'panels', 'supports', 'sockets', 'mids'].forEach(k => { plain[k] = fr[k]; });
+    const P = pool(res.F, res.S); let done = 0;
+    const go = cut => { const keep = (_, i) => !cut.has(i); return P.run({ do: 'break', LY: res.LY, rec, frame: Object.assign({}, plain, { members: fr.members.filter(keep), memberD: fr.memberD.filter(keep) }) }).then(r => { tell(++done/(asm.tubes.length + 1)); return r.util; }); };
+    try {
+      const [base, ...us] = await Promise.all([go(new Set()), ...asm.tubes.map(t => go(new Set(t.pieces.map(p => asm.pieces.indexOf(p)))))]);
+      const by = new Map(); asm.tubes.forEach((t, k) => { const n = pipeName(b, t).replace(/, (port|starboard)$/, ''); by.set(n, Math.max(by.get(n) || 0, us[k])); });   // a storm can come from either side: the worse of the two counts
+      return res.broken = { base, list: [...by].map(([name, util]) => ({ name, util })).sort((x, y) => y.util - x.util) };
+    } finally { P.end(); }
+  }
+
+  /* ---------- What the panel shows ---------- */
+  function show(b) {
+    const res = b && cache.get(keyOf(b)); host.hidden = !usable(b); if (busy) return;
+    $('wxRun').textContent = res ? 'Run again' : 'Run the test'; if (!res) { out.innerHTML = ''; return; }
+    const row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`, w = res.weathers, big = f => Math.max(...w.map(f)), J = w.map(q => q.joint).filter(Boolean).reduce((a, q) => !a || q.use > a.use ? q : a, null);   // a welded arch has no joints to slip
+    const where = p => `${p[2] > .05 ? 'starboard' : p[2] < -.05 ? 'port' : 'centre'}, ${num(p[1], 1)} m up`;
+    out.innerHTML = `<h2>Hardest load in 3 hours of each weather</h2>` + w.map((q, i) => `<div class="wx-card"><div class="wx-top"><span>${q.w.name}</span><b class="${cls(q.util)}">${pc(q.util)}</b></div><div class="wx-bar"><i class="${cls(q.util)}" style="width:${Math.min(100, q.util*100/1.5)}%"></i></div>
+        <div class="wx-row"><span>${num(q.w.U, 0)} m/s, gusts ${num(q.gust, 0)}, waves ${num(q.w.Hs, 1)} m, ${q.w.note}. Worst ${from[q.heading]}.${q.rolled.length ? ` <b>Waves ${[...new Set(q.rolled)].map(h => from[h]).join(' and ')} rolled her right over</b>: no arch is counted on after that.` : ''}</span><button type="button" data-wx="${i}">Watch</button></div></div>`).join('') +
+      `<p class="fine">100 % is the design limit. The pipe starts to bend for good at about ${num(ST.gamma*100, 0)} %.</p><h2>Largest over all five</h2><dl>
+      ${row('Sway at a corner of the frame', `${num(big(q => q.sway), 1)} mm`)}${row('Upward pull on one foot', `${num(big(q => q.pull)/1000, 1)} kN`)}${row('Downward push on one foot', `${num(big(q => q.press)/1000, 1)} kN`)}${row('Wind lifting one corner of a panel', `${num(big(q => q.lift), 0)} N`)}
+      ${J ? row(`Hardest-worked joint, ${{ pin: 'jaw slide pin', grub: 'grub screws', bolt: 'M6 bolt through' }[J.kind]} (${where(J.p)})`, pc(J.use), cls(J.use)) : ''}
+      ${row('Sideways push at the top of the arch', `${num(big(q => q.side), 1)} g`)}${row('Natural sway', `${num(res.F.w[0]/2/Math.PI, 0)} Hz`)}
+      ${row('Wear: years to a first crack, used hard', res.years > 60 ? 'over 60' : `about ${num(res.years, 0)}`, res.years < 10 ? 'hit' : '')}</dl>` +
+      (res.F.sockets.length ? `<button type="button" class="wx-go" id="wxBreak" style="margin-top:10px">${res.broken ? 'Check again' : 'What if one pipe breaks?'}</button><div id="wxBroken"></div>` : '') +
+      `<p class="fine">Waves and boat motion from the sea trial; offshore gusts to ISO 19901-1; heel under bare poles, breaking crests, slamming and the wind's angle over the hull are estimates. The three-hour figures are good to about 15 % on top of that. Years of wear are rough, within a factor of three, for some 1,200 hours at sea a year; look for cracks where the forward stays and rungs meet the fore pipes. A breaking crest landing straight on the panels is not included.</p>`;
+    if (res.broken) $('wxBroken').innerHTML = `<h2>Force 10, with one pipe gone (all in place: ${pc(res.broken.base)})</h2><dl>${res.broken.list.map(q => row(q.name, q.util === Infinity ? 'Folds' : pc(q.util), cls(q.util))).join('')}</dl><p class="fine">The hardest 90 seconds of the storm above. Of a pair, the one whose loss is worse.</p>`;
+    out.querySelectorAll('[data-wx]').forEach(el => el.addEventListener('click', () => watch(res.weathers[+el.dataset.wx])));
+    const bb = $('wxBreak'); if (bb) bb.addEventListener('click', async () => { if (busy) return; busy = true; bb.disabled = true; try { await breakOne(b, res, f => { bb.textContent = `Breaking pipes, ${num(f*100, 0)} %`; }); } finally { busy = false; show(currentBuilt); } });
+  }
+  let busy = false;
+  $('wxRun').addEventListener('click', async () => {
+    const b = currentBuilt, btn = $('wxRun'); if (busy || !usable(b)) return; busy = true; btn.disabled = true; out.innerHTML = '';
+    try { const res = await test(b, f => { btn.textContent = `Testing, ${num(f*100, 0)} %`; }); if (res) { if (cache.size > 5) cache.delete(cache.keys().next().value); cache.set(res.key, res); } }
+    finally { busy = false; btn.disabled = false; show(currentBuilt); }
+  });
+  archHooks.push(show); show(currentBuilt);
+
+  /* ---------- Live: the sea trial with the arch's stress in colour ---------- */
+  const box = document.createElement('div'); box.id = 'wxLive'; box.className = 'stats';
+  box.innerHTML = '<fieldset class="seg"><legend>Load on the solar arch, in colour</legend><div id="wxMode"></div></fieldset><div id="wxLegend"></div><dl id="wxNow"></dl>';
+  $('seaNote').before(box);
+  const offer = b => { box.style.display = usable(b) ? '' : 'none'; }; archHooks.push(offer); offer(currentBuilt);
+  const SCALE = { now: .5, max: 1 };                     // deep red at this share of the limit: moments are gentler than the worst
+  let mode = 'off', wind = null, eye = null, live = null, group = null, keep = null;
+  [['off', 'Off'], ['now', 'This moment'], ['max', 'Worst so far']].forEach(([v, label]) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'radio'; i.name = 'wxMode'; i.value = v; i.checked = v === mode; i.addEventListener('change', () => pick(v)); l.append(i, document.createTextNode(label)); $('wxMode').append(l); });
+  // wind that goes with a wave height when none was named: between the weathers of the test
+  const windFor = Hs => { const p = [[0, 5], ...['breeze', 'gale', 'storm'].map(id => { const w = WX.weathers.find(q => q.id === id); return [w.Hs, w.U]; }), [12, 32]]; let i = 0; while (i < p.length - 2 && Hs > p[i + 1][0]) i++; return lerp(p[i][1], p[i + 1][1], (Hs - p[i][0])/(p[i + 1][0] - p[i][0])); };
+  function pick(v) { $('wxLegend').innerHTML = ''; const was = mode; mode = v; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === v; }); if ((was === 'off') !== (v === 'off')) { A.sea.maker = v === 'off' ? null : maker; clear(); A.sea.restart(); } if (v === 'off') { $('wxNow').innerHTML = $('wxLegend').innerHTML = ''; } }
+  function maker(S, state) {                             // the sea trial's boat, with the test's own gusts, and the arch riding on it
+    const b = currentBuilt, w = Object.assign({}, WX.weathers[0], { U: wind && wind.Hs === state.Hs && wind.Tp === state.Tp ? wind.U : windFor(state.Hs), Hs: state.Hs, Tp: state.Tp, mode: state.mode }), V = W.voyage(S, w, state.heading), sim = V.sim;
+    if (!usable(b)) { live = null; return sim; }
+    if (!keep || keep.key !== keyOf(b)) { const LY = W.layout(b), F = W.frame(frameOf(b), LY, [S.LCF, S.yG, 0]); if (F.unstable) return sim; keep = { key: keyOf(b), LY, F, b }; }
+    const { F, LY } = keep, L = W.loads(S, LY, sim, V.air, V.hd), shake = W.shaker(F, 1/120), nE = F.ends.length;
+    live = { sim, L, F, b, x: null, now: new Float32Array(nE), max: new Float32Array(nE), hot: [], gust: 0, sway: 0, worst: 0, U: V.air.U };
+    sim.after = dt => {
+      live.x = shake(L.at(dt)); if (sim.st.t < 2*sim.Tp) return;
+      for (const k of live.hot) { const v = W.stressAt(F, k, live.x); if (v > live.max[k]) live.max[k] = v; if (v > live.worst) live.worst = v; }   // the hardest-worked places at every step, the rest at every picture
+    };
+    return sim;
+  }
+  function clear() { if (group) { group.parent.remove(group); disposeTree(group); group = null; } if (live && live.b.fitView) live.b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = true; }); if (live && frameOf(live.b) === live.b) live.b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = true; }); live = null; eye = null; }
+  function paint() {
+    if (!group) {
+      group = new T.Group(); live.b.group.add(group); const f = live.F.f; let k = 0;
+      f.els.forEach(e => { if (!e.steel) return; const r = rod(group, f.nodes[e.i], f.nodes[e.j], e.D/2 + .0015, stressColour(0), 10); r.userData.k = k; k += 2; });
+      const fit = frameOf(live.b) !== live.b; if (fit) live.b.fitView.children.forEach(o => { if (o.userData.tube) o.visible = false; }); else live.b.frame.traverse(m => { if (m.isMesh && m.material === mat.steel) m.visible = false; });
+      Object.values(live.b.fitStressViews || {}).concat(Object.values(live.b.stressViews || {})).forEach(g => { g.visible = false; });
+    }
+    const v = mode === 'max' ? live.max : live.now; const full = SCALE[mode]; group.children.forEach(r => { r.material = stressColour(Math.max(v[r.userData.k], v[r.userData.k + 1])/full); });
+  }
+  let lastRow = 0;
+  A.hooks.push((dt, now) => {
+    if (!A.sea.on && live) { clear(); archHooks.forEach(f => f(currentBuilt)); return true; }   // the trial was closed: the arch gets its own look back
+    if (!A.sea.on || mode === 'off' || !live || !live.x || A.sea.sim !== live.sim) return false;
+    const { F, x } = live, built = live.sim.st.t >= 2*live.sim.Tp; let top = 0;
+    for (let k = 0; k < F.ends.length; k++) { const s = W.stressAt(F, k, x); live.now[k] = s; if (built && s > live.max[k]) live.max[k] = s; if (s > top) top = s; }
+    if (built) live.worst = Math.max(live.worst, top); if (now - lastRow > 250 || !group) {
+      lastRow = now; live.hot = Array.from(live.max.keys()).sort((a, b) => live.max[b] - live.max[a]).slice(0, 12);
+      const sw = Math.max(...[0, 1, 2, 3].map(k => Math.hypot(...[0, 1, 2].map(j => W.row(F.sway, k*3 + j, x)))))*1000, row = (k, v, c) => `<div><dt>${k}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd></div>`;
+      if (built) live.sway = Math.max(live.sway, sw);
+      $('wxNow').innerHTML = row('Wind at the arch now', `${num(live.L.info.wind, 0)} m/s`) + row('Average there, hardest gust', `${num(live.U, 0)}, ${num(live.L.info.gust, 0)} m/s`) + row('Hardest-worked pipe now', pc(top), cls(top)) + row('Hardest-worked pipe so far', pc(live.worst), cls(live.worst)) + row('Sway of the frame now', `${num(sw, 1)} mm`);
+      if (!$('wxLegend').innerHTML) { const f = SCALE[mode]*100; $('wxLegend').innerHTML = `<div class="stress-legend"><span>Share of what the pipe may carry</span><i></i><b><em>0 %</em><em>${num(f/2, 0)} %</em><em>${num(f, 0)} % +</em></b></div>`; }
+    }
+    // the eye rides with the arch, as she heaves and heels; turning and zooming stay free
+    const p = live.b.group.localToWorld(new T.Vector3(-.3, 2, 0)); if (eye) { A.view.tx += p.x - eye.x; A.view.ty += p.y - eye.y; A.view.tz += p.z - eye.z; } else { const th = A.view.th; Object.assign(A.view, { tx: p.x - Math.cos(th)*-1.1, ty: p.y - .5, tz: p.z - Math.sin(th)*1.1 }); } eye = p;
+    paint(); return true;
+  });
+  function watch(q) {
+    wind = q.w; mode = 'now'; document.querySelectorAll('input[name="wxMode"]').forEach(i => { i.checked = i.value === 'now'; }); A.sea.maker = maker;
+    A.sea.set({ Hs: q.w.Hs, Tp: q.w.Tp, heading: q.heading, mode: q.w.mode }); if (!A.sea.on) A.sea.button.click();
+    Object.assign(A.view, { th: -2.2, ph: 1.25, r: 8.5, tx: -5, ty: 1.8, tz: 0, ortho: false }); A.wake();
+  }
+  A.weather = { test, breakOne, watch, show, cache, frameOf, get live() { return live; } };
 })();
 </script>
 </body>

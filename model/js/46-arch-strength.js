@@ -285,12 +285,21 @@ function archStrength(b) {
       });
     }
   });
-  // panels: each panel's weight and wind load go to the frame nodes nearest its four corners
-  const panelNodes = b.panels.map(([f, a, z0, z1]) => [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => {
-    let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - b.yRail)*3, p[2] - z); if (d < bd) { bd = d; best = i; } });
-    return best;
-  }));
-  panelNodes.forEach(c => c.forEach(i => { mass[i] += AC.panel.kg/4; }));
+  // panels: each corner's share of weight and wind goes into the pipes the panel is bolted to, as [node, share]. With pipes under both ends that is
+  // the nearest node at the corner. With a chosen number of inner pipes a panel can end past the last pipe under it: on two pipes the corner's load
+  // is shared by leverage (the pipe nearer the overhang takes most), on three or more by how much of the panel's half lies nearest each
+  const nodeNear = (x, z) => { let best = 0, bd = 9; nodes.forEach((p, i) => { const d = Math.hypot(p[0] - x, (p[1] - b.yRail)*3, p[2] - z); if (d < bd) { bd = d; best = i; } }); return best; };
+  const panelNodes = b.panels.map(([f, a, z0, z1]) => {
+    const lo = Math.min(z0, z1), hi = Math.max(z0, z1), on = [...new Set(railZ.map(z => +z.toFixed(4)))].filter(z => z > lo - .07 && z < hi + .07).sort((p, q) => p - q);
+    const share = z => {
+      if (on.length === 2) { const t = (clamp(z, lo, hi) - on[0])/(on[1] - on[0]), k = Math.abs(t) < .13 ? 0 : Math.abs(t - 1) < .13 ? 1 : t; return [[on[0], 1 - k], [on[1], k]].filter(q => q[1]); }
+      const m = (lo + hi)/2, w = on.map(() => 0), N = 40;
+      for (let i = 0; i < N; i++) { const p = lerp(z, m, (i + .5)/N); let k = 0; while (k < on.length - 2 && p > on[k + 1]) k++; const t = (p - on[k])/(on[k + 1] - on[k]); w[k] += (1 - t)/N; w[k + 1] += t/N; }
+      return on.map((q, k) => [q, w[k]]).filter(q => q[1]);
+    };
+    return [[f, z0], [f, z1], [a, z0], [a, z1]].map(([x, z]) => b.mids && on.length > 1 ? share(z).map(([q, w]) => [nodeNear(xIn(x), q), w]) : [[nodeNear(x, z), 1]]);
+  });
+  panelNodes.forEach(c => c.forEach(l => l.forEach(([i, w]) => { mass[i] += AC.panel.kg/4*w; })));
   ST.extraKg && nodes.forEach((p, i) => { if (Math.abs(p[1] - b.yRail) < .01) mass[i] += ST.extraKg/nodes.filter(q => Math.abs(q[1] - b.yRail) < .01).length; });
 
   // 5. Cholesky factor of the free part
@@ -306,9 +315,10 @@ function archStrength(b) {
   }
   const solve = F => {
     const y = new Float64Array(m); for (let r = 0; r < m; r++) { let v = F[free[r]]; for (let k = 0; k < r; k++) v -= Lc[r*m + k]*y[k]; y[r] = v/Lc[r*m + r]; }
-    for (let r = m - 1; r >= 0; r--) { let v = y[r]; for (let k = r + 1; k < m; k++) v -= Lc[k*m + r]*y[k]; y[r] = v/Lc[r*m + r]; }
+    for (let r = m - 1; r >= 0; r--) { const v = y[r] /= Lc[r*m + r]; for (let k = 0; k < r; k++) y[k] -= Lc[r*m + k]*v; }
     const u = new Float64Array(N); free.forEach((g, r) => { u[g] = y[r]; }); return u;
   };
+  if (b.wantFrame) return { nodes, mass, fixed, free, solve, els: Ts, sockets, kF, panelNodes, N, n };   // the solved frame itself, for the weather simulation (weather/)
   // 6. stresses and foot loads for one load vector
   const g = 9.81;
   const evaluate = (F, perEl) => {
@@ -361,7 +371,7 @@ function archStrength(b) {
   run('slam', `Slamming, ${C.slam.down} g down`, inertia(0, -C.slam.down, C.slam.side));
   run('pitch', `Pitching, ${C.pitch.fore} g fore and aft`, inertia(C.pitch.fore, -C.pitch.down, 0));
   { const F = inertia(0, -1, 0), per = q*area/panelNodes.length/4;
-    panelNodes.forEach(c => c.forEach(i => add(F, i, [0, per, per*C.wind.drag]))); run('wind', `Gale on the panels, ${C.wind.speed} m/s`, F); }
+    panelNodes.forEach(c => c.forEach(l => l.forEach(([i, w]) => add(F, i, [0, per*w, per*w*C.wind.drag])))); run('wind', `Gale on the panels, ${C.wind.speed} m/s`, F); }
   { const F = add(inertia(0, -1, 0), near(b.railFwd, b.yRail, b.frameHalf), [0, 0, -C.person.push]); run('push', `Person thrown against a corner, ${C.person.push/1000} kN`, F); }
   { // hanging anywhere along the aft tube: every node on it is tried and the worst place counts
     const at = nodes.map((p, i) => i).filter(i => i < nBase && !fixed.has(i) && Math.abs(nodes[i][0] - b.railAft) < .004 && Math.abs(nodes[i][1] - b.yRail) < .004), k0 = out.length;

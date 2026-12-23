@@ -47,7 +47,7 @@
   function restart() {
     const hd = SEA.headings.find(h => h[0] === state.heading)[2];
     const mode = SEA.modes.find(m => m.id === state.mode);
-    sim = SeaMotion.create(S, { Hs: state.Hs, Tp: state.Tp, heading: hd, mode, heelFactor: SEA.heelByHeading[state.heading] });
+    sim = A.sea && A.sea.maker ? A.sea.maker(S, state) : SeaMotion.create(S, { Hs: state.Hs, Tp: state.Tp, heading: hd, mode, heelFactor: SEA.heelByHeading[state.heading] });   // the weather test (weather/) brings its own wind
     if (on) { A.setLayer('sail', mode.sails); A.setLayer('genoa', mode.sails); }
     const b = hd*Math.PI/180; uBreakPos.value.set(S.LCF - Math.cos(b)*4, -Math.sin(b)*4);
     stats = SeaMotion.stats(S); lastUi = 0;
@@ -74,7 +74,7 @@
     if (!on) return false;
     if (state.running) {
       const h = 1/120, steps = Math.round(dt*state.rate/h);
-      for (let k = 0; k < steps; k++) { sim.step(h); if (sim.st.t > 2*state.Tp) stats.add(sim.st, h); }
+      for (let k = 0; k < steps; k++) { sim.step(h); if (sim.after) sim.after(h); if (sim.st.t > 2*state.Tp) stats.add(sim.st, h); }
     }
     pushWaves(); placeBoat();
     const now = performance.now(); if (now - lastUi > 400) { lastUi = now; render(false); }
@@ -217,5 +217,5 @@
   btn.addEventListener('click', () => { const v = !on; btn.setAttribute('aria-pressed', v); v ? enter() : leave(); });
   const bar = document.querySelector('.bar'), grp = document.createElement('div'); grp.className = 'group'; grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', 'Sea trial'); grp.append(btn); bar.append(grp);
 
-  A.sea = { enter, leave, set(o) { Object.assign(state, o); if (on) restart(); }, analyse: () => SeaHydro.analyse(archMasses()), get S() { return S; }, get sim() { return sim; }, report: () => stats && stats.report() };
+  A.sea = { enter, leave, button: btn, restart() { if (on) restart(); }, get state() { return state; }, get on() { return on; }, set(o) { Object.assign(state, o); if (on) restart(); }, analyse: () => SeaHydro.analyse(archMasses()), get S() { return S; }, get sim() { return sim; }, report: () => stats && stats.report() };
 })();
